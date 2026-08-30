@@ -142,7 +142,7 @@ html.theme-transitioning [class*="shadow-"] {
   box-sizing: border-box !important;
 }
 
-/* Individual A4 Page Paper Sheets */
+/* Individual A4 Page Paper Sheets with Virtualized Lazy Rendering */
 .docx-wrapper > section.docx,
 section.docx {
   /* Crisp pure white A4 presentation with natural elevation shadow */
@@ -156,6 +156,9 @@ section.docx {
   border-radius: 2px !important;
   box-sizing: border-box !important;
   position: relative !important;
+  /* Modern browser virtualized page windowing */
+  content-visibility: auto;
+  contain-intrinsic-size: 794px 1123px;
 }
 
 @media (min-width: 640px) {

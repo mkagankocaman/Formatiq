@@ -7,6 +7,7 @@ import {
   Maximize2,
   Minimize2,
   Download,
+  EyeOff,
   X
 } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
@@ -15,12 +16,14 @@ export interface ViewerToolbarProps {
   fileName: string;
   effectiveScale: number;
   isFullscreen: boolean;
+  isStarted?: boolean;
   onOpenNameModal: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onResetZoom: () => void;
   onToggleFullscreen: () => void;
   onDownloadDocx?: () => void;
+  onStopPreview?: () => void;
   onClose?: () => void;
 }
 
@@ -28,12 +31,14 @@ export const ViewerToolbar: React.FC<ViewerToolbarProps> = ({
   fileName,
   effectiveScale,
   isFullscreen,
+  isStarted = true,
   onOpenNameModal,
   onZoomIn,
   onZoomOut,
   onResetZoom,
   onToggleFullscreen,
   onDownloadDocx,
+  onStopPreview,
   onClose
 }) => {
   return (
@@ -60,43 +65,47 @@ export const ViewerToolbar: React.FC<ViewerToolbarProps> = ({
 
       {/* Action and Zoom Controls */}
       <div className="flex items-center space-x-1.5 shrink-0">
-        {/* Zoom Controls */}
-        <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/60 dark:bg-slate-800 border border-slate-300/60 dark:border-slate-700">
-          <button
-            type="button"
-            onClick={onZoomOut}
-            className="p-1 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded hover:bg-white dark:hover:bg-slate-700 cursor-pointer"
-            title="Küçült"
-          >
-            <ZoomOut className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={onResetZoom}
-            className="px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
-            title="Ölçeği Sıfırla"
-          >
-            %{Math.round(effectiveScale * 100)}
-          </button>
-          <button
-            type="button"
-            onClick={onZoomIn}
-            className="p-1 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded hover:bg-white dark:hover:bg-slate-700 cursor-pointer"
-            title="Büyüt"
-          >
-            <ZoomIn className="w-3.5 h-3.5" />
-          </button>
-        </div>
+        {/* Zoom Controls (only active when preview is started) */}
+        {isStarted && (
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/60 dark:bg-slate-800 border border-slate-300/60 dark:border-slate-700">
+            <button
+              type="button"
+              onClick={onZoomOut}
+              className="p-1 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded hover:bg-white dark:hover:bg-slate-700 cursor-pointer"
+              title="Küçült"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onResetZoom}
+              className="px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+              title="Ölçeği Sıfırla"
+            >
+              %{Math.round(effectiveScale * 100)}
+            </button>
+            <button
+              type="button"
+              onClick={onZoomIn}
+              className="p-1 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded hover:bg-white dark:hover:bg-slate-700 cursor-pointer"
+              title="Büyüt"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
-        {/* Fullscreen Button */}
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          onClick={onToggleFullscreen}
-          title={isFullscreen ? 'Tam Ekrandan Çık (ESC)' : 'Tam Ekran Önizleme'}
-        >
-          {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-        </Button>
+        {/* Fullscreen Toggle Button */}
+        {isStarted && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            onClick={onToggleFullscreen}
+            title={isFullscreen ? 'Tam Ekrandan Çık (ESC)' : 'Tam Ekran Önizleme'}
+          >
+            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          </Button>
+        )}
 
         {/* Download Button */}
         {onDownloadDocx && (
@@ -110,8 +119,22 @@ export const ViewerToolbar: React.FC<ViewerToolbarProps> = ({
           </Button>
         )}
 
-        {/* Close Button (if custom modal/fullscreen close requested) */}
-        {onClose && (
+        {/* Stop Preview Button (only shown in regular mode when started) */}
+        {!isFullscreen && isStarted && onStopPreview && (
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={onStopPreview}
+            title="Önizlemeyi Durdur ve Belleği Boşalt"
+            leftIcon={<EyeOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />}
+            className="text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 border border-amber-200/60 dark:border-amber-900/60"
+          >
+            <span className="hidden sm:inline text-[11px] font-medium">Önizlemeyi Durdur</span>
+          </Button>
+        )}
+
+        {/* Close Button: Only shown if custom onClose provided AND NOT in fullscreen */}
+        {!isFullscreen && onClose && (
           <Button
             variant="ghost"
             size="icon-xs"

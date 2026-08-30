@@ -112,6 +112,7 @@ export const SampleDocxPreviewModal: React.FC<SampleDocxPreviewModalProps> = ({
                   fileName={`${sample.title}.docx`}
                   className="w-full h-full shadow-sm flex-1"
                   isActive={true}
+                  autoStart={true}
                 />
               ) : (
                 <div className="flex items-center justify-center py-16 text-slate-400 text-xs">

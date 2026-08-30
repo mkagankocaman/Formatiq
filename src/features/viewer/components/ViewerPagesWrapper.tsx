@@ -1,5 +1,5 @@
 import React from 'react';
-import { Loader2, AlertCircle, FileText } from 'lucide-react';
+import { Loader2, AlertCircle, FileText, Play, Sparkles } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 
 export interface ViewerPagesWrapperProps {
@@ -9,6 +9,9 @@ export interface ViewerPagesWrapperProps {
   error: string | null;
   effectiveScale: number;
   isFullscreen: boolean;
+  isStarted: boolean;
+  fileName?: string;
+  onStartPreview?: () => void;
   onRetry?: () => void;
 }
 
@@ -19,6 +22,9 @@ export const ViewerPagesWrapper: React.FC<ViewerPagesWrapperProps> = ({
   error,
   effectiveScale,
   isFullscreen,
+  isStarted,
+  fileName = 'Tez_Belgesi.docx',
+  onStartPreview,
   onRetry
 }) => {
   return (
@@ -32,16 +38,55 @@ export const ViewerPagesWrapper: React.FC<ViewerPagesWrapperProps> = ({
         WebkitOverflowScrolling: 'touch'
       }}
     >
+      {/* Unstarted / Manual Trigger Card */}
+      {!isStarted && !loading && !error && (
+        <div className="my-auto max-w-md w-full bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 text-center space-y-4 shadow-sm">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-blue-50 dark:bg-blue-950/80 border border-blue-100 dark:border-blue-800/80 flex items-center justify-center text-blue-600 dark:text-blue-400 shadow-xs">
+            <FileText className="w-7 h-7" />
+          </div>
+
+          <div className="space-y-1.5">
+            <h4 className="font-bold text-slate-900 dark:text-white text-base">
+              Canlı Word (.docx) Önizleme
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+              Belgenizin orijinal OpenXML sayfa düzeni, kenar boşlukları ve tipografisi tarayıcınızda canlı işlenir. Akıcı bir deneyim için istediğiniz an başlatabilirsiniz.
+            </p>
+          </div>
+
+          <div className="pt-2">
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              onClick={onStartPreview}
+              leftIcon={<Play className="w-4 h-4 fill-current" />}
+              className="w-full sm:w-auto shadow-md"
+            >
+              <span>Önizlemeyi Başlat</span>
+            </Button>
+          </div>
+
+          <div className="text-[11px] text-slate-400 dark:text-slate-500 flex items-center justify-center gap-1.5 pt-1">
+            <Sparkles className="w-3 h-3 text-amber-500" />
+            <span>Sayfa sanallaştırma ve bellek optimizasyonu etkindir</span>
+          </div>
+        </div>
+      )}
+
       {/* Loading Overlay */}
       {loading && (
-        <div className="absolute inset-0 z-20 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xs flex flex-col items-center justify-center p-6 space-y-3">
-          <Loader2 className="w-8 h-8 text-blue-600 dark:text-blue-400 animate-spin" />
-          <div className="text-center">
+        <div className="absolute inset-0 z-20 bg-white/85 dark:bg-slate-900/85 backdrop-blur-xs flex flex-col items-center justify-center p-6 space-y-3">
+          <div className="relative">
+            <Loader2 className="w-10 h-10 text-blue-600 dark:text-blue-400 animate-spin" />
+            <div className="absolute inset-0 rounded-full border-2 border-blue-500/20 animate-ping pointer-events-none" />
+          </div>
+          <div className="text-center space-y-0.5">
             <span className="font-bold text-slate-800 dark:text-slate-200 text-xs block">
               Word Belgesi İşleniyor...
             </span>
-            <span className="text-[10px] text-slate-500 dark:text-slate-400">
-              OpenXML yapısı ve sayfa marjları render ediliyor
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              OpenXML yapısı ve A4 sayfaları render ediliyor
             </span>
           </div>
         </div>
@@ -67,7 +112,9 @@ export const ViewerPagesWrapper: React.FC<ViewerPagesWrapperProps> = ({
 
       {/* Scaled Preview Host Container */}
       <div
-        className="w-full min-w-fit flex flex-col items-center transition-transform duration-100 ease-out origin-top pb-12"
+        className={`w-full min-w-fit flex flex-col items-center transition-transform duration-100 ease-out origin-top pb-12 ${
+          !isStarted ? 'hidden' : ''
+        }`}
         style={{
           transform: `scale(${effectiveScale})`,
           transformOrigin: 'top center',

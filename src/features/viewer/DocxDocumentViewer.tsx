@@ -9,6 +9,7 @@ export interface DocxDocumentViewerProps {
   onDownloadDocx?: () => void;
   onClose?: () => void;
   isActive?: boolean;
+  autoStart?: boolean;
 }
 
 export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
@@ -17,13 +18,15 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
   className = '',
   onDownloadDocx,
   onClose,
-  isActive = true
+  isActive = true,
+  autoStart = false
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const previewHostRef = useRef<HTMLDivElement>(null);
   const renderSeqRef = useRef(0);
   const lastRenderedSourceRef = useRef<File | Blob | string | ArrayBuffer | null>(null);
 
+  const [isStarted, setIsStarted] = useState(autoStart);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -69,7 +72,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
       resizeObserver.disconnect();
       window.removeEventListener('resize', handleWindowResize);
     };
-  }, [updateAutoFitScale, isFullscreen, isActive]);
+  }, [updateAutoFitScale, isFullscreen, isActive, isStarted]);
 
   // Fullscreen ESC handler
   useEffect(() => {
@@ -82,10 +85,10 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFullscreen]);
 
-  // Render docx-preview with smart caching and style isolation
+  // Render docx-preview with smart caching, async micro-task yielding, and style isolation
   const renderDocx = useCallback(async (force = false) => {
     const host = previewHostRef.current;
-    if (!host || !fileOrUrlOrBuffer || !isActive) return;
+    if (!host || !fileOrUrlOrBuffer || !isActive || !isStarted) return;
 
     // Cache check: If source hasn't changed and DOM has rendered content, avoid costly re-render
     const isSameSource = lastRenderedSourceRef.current === fileOrUrlOrBuffer;
@@ -101,6 +104,10 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     setLoading(true);
     setError(null);
     host.innerHTML = '';
+
+    // Yield to browser event loop to let loading spinner render at 60 FPS before heavy OpenXML parse
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    if (currentSeq !== renderSeqRef.current) return;
 
     try {
       let arrayBuffer: ArrayBuffer;
@@ -129,7 +136,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
         ignoreHeight: false,
         ignoreFonts: false,
         breakPages: true,
-        experimental: true,
+        experimental: false,
         useBase64URL: true
       });
 
@@ -147,11 +154,13 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
         setLoading(false);
       }
     }
-  }, [fileOrUrlOrBuffer, isActive, updateAutoFitScale]);
+  }, [fileOrUrlOrBuffer, isActive, isStarted, updateAutoFitScale]);
 
   useEffect(() => {
-    renderDocx();
-  }, [renderDocx]);
+    if (isStarted) {
+      renderDocx();
+    }
+  }, [renderDocx, isStarted]);
 
   const effectiveScale = Math.round(autoFitScale * userZoomMultiplier * 100) / 100;
 
@@ -175,6 +184,19 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     });
   };
 
+  const handleStart = () => {
+    setIsStarted(true);
+  };
+
+  const handleStop = () => {
+    setIsStarted(false);
+    setIsFullscreen(false);
+    lastRenderedSourceRef.current = null;
+    if (previewHostRef.current) {
+      previewHostRef.current.innerHTML = '';
+    }
+  };
+
   return (
     <div
       className={`bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 rounded-2xl overflow-hidden shadow-xs flex flex-col transition-all duration-150 ${
@@ -187,12 +209,14 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
         fileName={fileName}
         effectiveScale={effectiveScale}
         isFullscreen={isFullscreen}
+        isStarted={isStarted}
         onOpenNameModal={() => setIsNameModalOpen(true)}
         onZoomIn={handleZoomIn}
         onZoomOut={handleZoomOut}
         onResetZoom={handleResetZoom}
         onToggleFullscreen={handleToggleFullscreen}
         onDownloadDocx={onDownloadDocx}
+        onStopPreview={handleStop}
         onClose={isFullscreen ? () => setIsFullscreen(false) : onClose}
       />
 
@@ -203,6 +227,9 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
         error={error}
         effectiveScale={effectiveScale}
         isFullscreen={isFullscreen}
+        isStarted={isStarted}
+        fileName={fileName}
+        onStartPreview={handleStart}
         onRetry={() => renderDocx(true)}
       />
 
