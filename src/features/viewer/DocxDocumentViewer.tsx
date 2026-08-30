@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { motion } from 'motion/react';
 import * as docx from 'docx-preview';
 import { DocumentNameModal, ViewerToolbar, ViewerPagesWrapper } from './components';
 
@@ -211,11 +212,19 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
   };
 
   return (
-    <div
-      className={`bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 rounded-2xl overflow-hidden shadow-xs flex flex-col viewer-fullscreen-transition ${
+    <motion.div
+      layout
+      transition={{
+        duration: 0.32,
+        ease: [0.16, 1, 0.3, 1]
+      }}
+      onLayoutAnimationComplete={() => {
+        updateAutoFitScale();
+      }}
+      className={`bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 overflow-hidden shadow-xs flex flex-col will-change-transform ${
         isFullscreen
           ? 'fixed inset-0 z-[100] rounded-none border-none shadow-2xl h-screen w-screen bg-slate-900'
-          : className
+          : `rounded-2xl ${className}`
       }`}
     >
       <ViewerToolbar
@@ -251,6 +260,6 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
         onClose={() => setIsNameModalOpen(false)}
         fileName={fileName}
       />
-    </div>
+    </motion.div>
   );
 };
