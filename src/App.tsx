@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, startTransition } from 'react';
 import { motion } from 'motion/react';
 import { Navbar, Footer } from './components/layout';
 import { ThesisAuditView } from './features/audit';
@@ -22,8 +22,10 @@ export default function App() {
 
   const handleTabChange = (newTab: 'audit' | 'library' | 'samples') => {
     if (newTab !== activeTab) {
-      setActiveTab(newTab);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      startTransition(() => {
+        setActiveTab(newTab);
+      });
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     }
   };
 

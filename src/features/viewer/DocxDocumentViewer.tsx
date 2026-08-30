@@ -35,6 +35,8 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
   const [autoFitScale, setAutoFitScale] = useState(1);
   const [isNameModalOpen, setIsNameModalOpen] = useState(false);
 
+  const lastWidthRef = useRef<number>(0);
+
   // Auto-fit calculation based on container clientWidth (optimized for mobile 360px-430px up to 4K)
   const updateAutoFitScale = useCallback(() => {
     const el = containerRef.current;
@@ -42,6 +44,8 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
 
     const availableWidth = el.clientWidth;
     if (availableWidth <= 0) return; // Skip calculation if tab is hidden (width is 0)
+    if (Math.abs(availableWidth - lastWidthRef.current) < 4) return;
+    lastWidthRef.current = availableWidth;
 
     const standardPageWidth = 794; // approx A4 width in px at 96 DPI
     const isMobile = availableWidth < 640;
@@ -56,20 +60,29 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     }
   }, []);
 
-  // ResizeObserver for reliable dimension tracking across tabs and fullscreen
+  // ResizeObserver for reliable dimension tracking across tabs and fullscreen with inactivity suspension
   useEffect(() => {
+    if (!isActive || !isStarted) return;
     const el = containerRef.current;
     if (!el) return;
 
-    updateAutoFitScale();
+    requestAnimationFrame(() => {
+      updateAutoFitScale();
+    });
 
     const resizeObserver = new ResizeObserver(() => {
-      updateAutoFitScale();
+      requestAnimationFrame(() => {
+        updateAutoFitScale();
+      });
     });
 
     resizeObserver.observe(el);
 
-    const handleWindowResize = () => updateAutoFitScale();
+    const handleWindowResize = () => {
+      requestAnimationFrame(() => {
+        updateAutoFitScale();
+      });
+    };
     window.addEventListener('resize', handleWindowResize);
 
     return () => {
@@ -253,7 +266,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
         setLoading(false);
       }
     }
-  }, [fileOrUrlOrBuffer, isActive, isStarted, updateAutoFitScale]);
+  }, [fileOrUrlOrBuffer, isStarted, updateAutoFitScale]);
 
   useEffect(() => {
     if (isStarted) {

@@ -16,7 +16,8 @@ export const InstituteGuideLibrary: React.FC<InstituteGuideLibraryProps> = ({
   onOpenLegal
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [activeInstituteId, setActiveInstituteId] = useState<string>(selectedInstituteId || 'gazi_ebe');
+  const allKeys = Object.keys(ALL_INSTITUTES);
+  const [activeInstituteId, setActiveInstituteId] = useState<string>(selectedInstituteId || allKeys[0] || 'gazi_ebe');
   const [isContributeModalOpen, setIsContributeModalOpen] = useState(false);
   const detailsRef = useRef<HTMLDivElement>(null);
 
@@ -36,7 +37,7 @@ export const InstituteGuideLibrary: React.FC<InstituteGuideLibraryProps> = ({
     }
   }, [selectedInstituteId, scrollToDetails]);
 
-  const activeRules = ALL_INSTITUTES[activeInstituteId] || ALL_INSTITUTES.gazi_ebe;
+  const activeRules = ALL_INSTITUTES[activeInstituteId] || ALL_INSTITUTES[allKeys[0]] || ALL_INSTITUTES.gazi_ebe;
 
   const term = searchTerm.trim().toLowerCase();
   const allRules = Object.values(ALL_INSTITUTES);

@@ -508,7 +508,7 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
     <div className="max-w-5xl mx-auto space-y-5 pb-6">
       {/* 1. TOP HEADER & INSTITUTE STATUS BAR */}
       <AuditHeroBanner
-        institute={activeRules}
+        institute={propInstitute || null}
         fileInfo={store.fileDetails}
         fileName={store.fileName}
         hasFile={hasFile}

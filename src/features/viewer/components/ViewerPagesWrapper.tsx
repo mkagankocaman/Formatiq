@@ -113,12 +113,13 @@ export const ViewerPagesWrapper: React.FC<ViewerPagesWrapperProps> = ({
 
       {/* Scaled Preview Host Container */}
       <div
-        className={`w-full min-w-fit flex flex-col items-center transition-transform duration-100 ease-out origin-top pb-12 ${
+        className={`w-full min-w-fit flex flex-col items-center origin-top pb-12 ${
           !isStarted ? 'hidden' : ''
         }`}
         style={{
           transform: `scale(${effectiveScale})`,
-          transformOrigin: 'top center'
+          transformOrigin: 'top center',
+          willChange: 'transform'
         }}
       >
         <div

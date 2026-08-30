@@ -129,6 +129,10 @@ html.theme-transitioning [class*="shadow-"] {
 }
 
 /* Docx Preview Document Workspace Canvas */
+.docx-render-host {
+  contain: layout;
+}
+
 .docx-wrapper {
   background-color: transparent !important;
   padding: 0 !important;
@@ -140,6 +144,7 @@ html.theme-transitioning [class*="shadow-"] {
   max-width: 100% !important;
   margin: 0 auto !important;
   box-sizing: border-box !important;
+  contain: layout;
 }
 
 /* Individual A4 Page Paper Sheets with Virtualized Lazy Rendering */
