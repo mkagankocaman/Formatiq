@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { createPortal } from 'react-dom';
 import * as docx from 'docx-preview';
 import { DocumentNameModal, ViewerToolbar, ViewerPagesWrapper } from './components';
 
@@ -23,6 +22,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const previewHostRef = useRef<HTMLDivElement>(null);
   const renderSeqRef = useRef(0);
+  const lastRenderedSourceRef = useRef<File | Blob | string | ArrayBuffer | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,12 +31,14 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
   const [autoFitScale, setAutoFitScale] = useState(1);
   const [isNameModalOpen, setIsNameModalOpen] = useState(false);
 
-  // Auto-fit calculation
+  // Auto-fit calculation based on container clientWidth
   const updateAutoFitScale = useCallback(() => {
     const el = containerRef.current;
     if (!el) return;
 
     const availableWidth = el.clientWidth;
+    if (availableWidth <= 0) return; // Skip calculation if tab is hidden (width is 0)
+
     const standardPageWidth = 794; // approx A4 width in px at 96 DPI
 
     if (availableWidth < standardPageWidth + 48) {
@@ -47,12 +49,27 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     }
   }, []);
 
+  // ResizeObserver for reliable dimension tracking across tabs and fullscreen
   useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
     updateAutoFitScale();
-    const handleResize = () => updateAutoFitScale();
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, [updateAutoFitScale, isFullscreen]);
+
+    const resizeObserver = new ResizeObserver(() => {
+      updateAutoFitScale();
+    });
+
+    resizeObserver.observe(el);
+
+    const handleWindowResize = () => updateAutoFitScale();
+    window.addEventListener('resize', handleWindowResize);
+
+    return () => {
+      resizeObserver.disconnect();
+      window.removeEventListener('resize', handleWindowResize);
+    };
+  }, [updateAutoFitScale, isFullscreen, isActive]);
 
   // Fullscreen ESC handler
   useEffect(() => {
@@ -65,12 +82,22 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFullscreen]);
 
-  // Render docx-preview
-  const renderDocx = useCallback(async () => {
-    const currentSeq = ++renderSeqRef.current;
+  // Render docx-preview with smart caching and style isolation
+  const renderDocx = useCallback(async (force = false) => {
     const host = previewHostRef.current;
     if (!host || !fileOrUrlOrBuffer || !isActive) return;
 
+    // Cache check: If source hasn't changed and DOM has rendered content, avoid costly re-render
+    const isSameSource = lastRenderedSourceRef.current === fileOrUrlOrBuffer;
+    const hasRenderedContent = host.children.length > 0;
+
+    if (!force && isSameSource && hasRenderedContent) {
+      // Just recalculate scale, don't re-render
+      requestAnimationFrame(() => updateAutoFitScale());
+      return;
+    }
+
+    const currentSeq = ++renderSeqRef.current;
     setLoading(true);
     setError(null);
     host.innerHTML = '';
@@ -94,7 +121,8 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
 
       if (currentSeq !== renderSeqRef.current) return;
 
-      await docx.renderAsync(arrayBuffer, host, undefined, {
+      // Pass host as styleContainer (3rd argument) to isolate document styles and prevent <head> pollution
+      await docx.renderAsync(arrayBuffer, host, host, {
         className: 'docx-page-rendered',
         inWrapper: true,
         ignoreWidth: false,
@@ -106,7 +134,8 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
       });
 
       if (currentSeq === renderSeqRef.current) {
-        updateAutoFitScale();
+        lastRenderedSourceRef.current = fileOrUrlOrBuffer;
+        requestAnimationFrame(() => updateAutoFitScale());
       }
     } catch (err: any) {
       if (currentSeq === renderSeqRef.current) {
@@ -139,11 +168,18 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     updateAutoFitScale();
   };
 
-  const viewerContent = (
+  const handleToggleFullscreen = () => {
+    setIsFullscreen((prev) => !prev);
+    requestAnimationFrame(() => {
+      updateAutoFitScale();
+    });
+  };
+
+  return (
     <div
-      className={`bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 rounded-2xl overflow-hidden shadow-xs flex flex-col ${
+      className={`bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 rounded-2xl overflow-hidden shadow-xs flex flex-col transition-all duration-150 ${
         isFullscreen
-          ? 'fixed inset-0 z-[90] rounded-none border-none shadow-2xl h-screen w-screen'
+          ? 'fixed inset-0 z-[100] rounded-none border-none shadow-2xl h-screen w-screen bg-slate-900'
           : className
       }`}
     >
@@ -155,7 +191,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
         onZoomIn={handleZoomIn}
         onZoomOut={handleZoomOut}
         onResetZoom={handleResetZoom}
-        onToggleFullscreen={() => setIsFullscreen(!isFullscreen)}
+        onToggleFullscreen={handleToggleFullscreen}
         onDownloadDocx={onDownloadDocx}
         onClose={isFullscreen ? () => setIsFullscreen(false) : onClose}
       />
@@ -167,7 +203,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
         error={error}
         effectiveScale={effectiveScale}
         isFullscreen={isFullscreen}
-        onRetry={renderDocx}
+        onRetry={() => renderDocx(true)}
       />
 
       <DocumentNameModal
@@ -177,10 +213,4 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
       />
     </div>
   );
-
-  if (isFullscreen && typeof document !== 'undefined') {
-    return createPortal(viewerContent, document.body);
-  }
-
-  return viewerContent;
 };

@@ -138,39 +138,30 @@ html.theme-transitioning [class*="shadow-"] {
   justify-content: flex-start !important;
   width: 100% !important;
   max-width: 100% !important;
-  min-height: 100% !important;
   margin: 0 auto !important;
   box-sizing: border-box !important;
-}
-
-@media (min-width: 640px) {
-  .docx-wrapper {
-    padding: 0 !important;
-  }
 }
 
 /* Individual A4 Page Paper Sheets */
 .docx-wrapper > section.docx,
 section.docx {
-  /* Natural A4 paper shadow and crisp pure white presentation */
+  /* Crisp pure white A4 presentation with natural elevation shadow */
   background-color: #ffffff !important;
   color: #1e293b !important;
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.08), 0 2px 4px -2px rgba(0, 0, 0, 0.04), 0 0 0 1px rgba(0, 0, 0, 0.06) !important;
   margin-top: 0 !important;
-  margin-bottom: 16px !important;
+  margin-bottom: 20px !important;
   margin-left: auto !important;
   margin-right: auto !important;
   border-radius: 2px !important;
   box-sizing: border-box !important;
-  min-height: 297mm;
-  height: auto !important;
-  overflow: visible !important;
+  position: relative !important;
 }
 
 @media (min-width: 640px) {
   .docx-wrapper > section.docx,
   section.docx {
-    margin-bottom: 24px !important;
+    margin-bottom: 28px !important;
   }
 }
 
@@ -179,23 +170,9 @@ section.docx {
   box-shadow: 0 12px 30px -5px rgba(0, 0, 0, 0.7), 0 8px 12px -6px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
 }
 
-/* Ensure no unwanted gray background between lines, paragraphs, articles or spans inside A4 paper */
-section.docx article,
-section.docx p,
-section.docx span,
-section.docx div,
-section.docx h1,
-section.docx h2,
-section.docx h3,
-section.docx h4,
-section.docx h5,
-section.docx h6 {
-  background-color: transparent !important;
-}
-
-/* Ensure document tables preserve their formatting */
-section.docx table {
-  background-color: transparent;
+/* Document content default color enforcement on pure white paper */
+section.docx article {
+  color: #1e293b;
 }
 
 

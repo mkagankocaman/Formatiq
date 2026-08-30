@@ -38,6 +38,8 @@ export const PageLayoutSimulator: React.FC<PageLayoutSimulatorProps> = ({
     if (!el) return;
 
     const availableWidth = el.clientWidth;
+    if (availableWidth <= 0) return;
+
     const baseWidth = 420;
 
     if (availableWidth < baseWidth + 48) {
@@ -49,10 +51,23 @@ export const PageLayoutSimulator: React.FC<PageLayoutSimulatorProps> = ({
   }, []);
 
   useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
     updateAutoFitScale();
+
+    const resizeObserver = new ResizeObserver(() => {
+      updateAutoFitScale();
+    });
+
+    resizeObserver.observe(el);
+
     const handleResize = () => updateAutoFitScale();
     window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    return () => {
+      resizeObserver.disconnect();
+      window.removeEventListener('resize', handleResize);
+    };
   }, [updateAutoFitScale, isFullscreen]);
 
   useEffect(() => {
@@ -80,11 +95,18 @@ export const PageLayoutSimulator: React.FC<PageLayoutSimulatorProps> = ({
     updateAutoFitScale();
   };
 
-  const simulatorContent = (
+  const handleToggleFullscreen = () => {
+    setIsFullscreen((prev) => !prev);
+    requestAnimationFrame(() => {
+      updateAutoFitScale();
+    });
+  };
+
+  return (
     <div
-      className={`space-y-4 ${
+      className={`space-y-4 transition-all duration-150 ${
         isFullscreen
-          ? 'fixed inset-0 z-[90] bg-white dark:bg-[#0f172a] p-4 sm:p-6 overflow-y-auto h-screen w-screen'
+          ? 'fixed inset-0 z-[100] bg-white dark:bg-[#0f172a] p-4 sm:p-6 overflow-y-auto h-screen w-screen'
           : ''
       }`}
     >
@@ -94,7 +116,7 @@ export const PageLayoutSimulator: React.FC<PageLayoutSimulatorProps> = ({
         onZoomIn={handleZoomIn}
         onZoomOut={handleZoomOut}
         onResetZoom={handleResetZoom}
-        onToggleFullscreen={() => setIsFullscreen(!isFullscreen)}
+        onToggleFullscreen={handleToggleFullscreen}
       />
 
       {/* Scaled Interactive Canvas Area */}
@@ -130,10 +152,4 @@ export const PageLayoutSimulator: React.FC<PageLayoutSimulatorProps> = ({
       />
     </div>
   );
-
-  if (isFullscreen && typeof document !== 'undefined') {
-    return createPortal(simulatorContent, document.body);
-  }
-
-  return simulatorContent;
 };
