@@ -103,6 +103,77 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFullscreen]);
 
+  // Fullscreen In-App Pinch-to-Zoom (Touch Gesture & Desktop Trackpad Wheel)
+  const pinchStartDistRef = useRef<number | null>(null);
+  const pinchStartZoomRef = useRef<number>(1);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || !isFullscreen) return;
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        const dist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        pinchStartDistRef.current = dist;
+        pinchStartZoomRef.current = userZoomMultiplier;
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchStartDistRef.current !== null) {
+        // Prevent default browser viewport pinch-to-zoom
+        if (e.cancelable) {
+          e.preventDefault();
+        }
+        const currentDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        if (pinchStartDistRef.current > 0) {
+          const factor = currentDist / pinchStartDistRef.current;
+          const newZoom = Math.max(0.35, Math.min(2.5, Math.round(pinchStartZoomRef.current * factor * 100) / 100));
+          setUserZoomMultiplier(newZoom);
+        }
+      }
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        pinchStartDistRef.current = null;
+      }
+    };
+
+    const handleWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) {
+        // Prevent browser page zoom from trackpad pinch or Ctrl+Wheel
+        if (e.cancelable) {
+          e.preventDefault();
+        }
+        setUserZoomMultiplier((prev) => {
+          const delta = -e.deltaY * 0.005;
+          return Math.max(0.35, Math.min(2.5, Math.round((prev + delta) * 100) / 100));
+        });
+      }
+    };
+
+    el.addEventListener('touchstart', handleTouchStart, { passive: true });
+    el.addEventListener('touchmove', handleTouchMove, { passive: false });
+    el.addEventListener('touchend', handleTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+    el.addEventListener('wheel', handleWheel, { passive: false });
+
+    return () => {
+      el.removeEventListener('touchstart', handleTouchStart);
+      el.removeEventListener('touchmove', handleTouchMove);
+      el.removeEventListener('touchend', handleTouchEnd);
+      el.removeEventListener('touchcancel', handleTouchEnd);
+      el.removeEventListener('wheel', handleWheel);
+    };
+  }, [isFullscreen, userZoomMultiplier]);
+
   // Render docx-preview using Detached Offscreen DOM to eliminate layout thrashing and prevent tab freeze
   const renderDocx = useCallback(async (force = false) => {
     const host = previewHostRef.current;
