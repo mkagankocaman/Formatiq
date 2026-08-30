@@ -77,6 +77,20 @@ export const PageLayoutSimulator: React.FC<PageLayoutSimulatorProps> = ({
       }
     };
     window.addEventListener('keydown', handleKeyDown);
+
+    if (isFullscreen) {
+      const originalBodyOverflow = document.body.style.overflow;
+      const originalHtmlOverflow = document.documentElement.style.overflow;
+      document.body.style.overflow = 'hidden';
+      document.documentElement.style.overflow = 'hidden';
+
+      return () => {
+        window.removeEventListener('keydown', handleKeyDown);
+        document.body.style.overflow = originalBodyOverflow;
+        document.documentElement.style.overflow = originalHtmlOverflow;
+      };
+    }
+
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFullscreen]);
 
@@ -106,7 +120,7 @@ export const PageLayoutSimulator: React.FC<PageLayoutSimulatorProps> = ({
     <div
       className={`space-y-4 transition-all duration-150 ${
         isFullscreen
-          ? 'fixed inset-0 z-[100] bg-white dark:bg-[#0f172a] p-4 sm:p-6 overflow-y-auto h-screen w-screen'
+          ? 'fixed inset-0 z-[100] bg-white dark:bg-[#0f172a] p-3 sm:p-6 overflow-y-auto h-[100dvh] w-full max-w-none'
           : ''
       }`}
     >

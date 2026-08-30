@@ -78,7 +78,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     };
   }, [updateAutoFitScale, isFullscreen, isActive, isStarted]);
 
-  // Fullscreen ESC handler
+  // Fullscreen ESC handler & Body Scroll Lock for Mobile
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isFullscreen) {
@@ -86,6 +86,20 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
       }
     };
     window.addEventListener('keydown', handleKeyDown);
+
+    if (isFullscreen) {
+      const originalBodyOverflow = document.body.style.overflow;
+      const originalHtmlOverflow = document.documentElement.style.overflow;
+      document.body.style.overflow = 'hidden';
+      document.documentElement.style.overflow = 'hidden';
+
+      return () => {
+        window.removeEventListener('keydown', handleKeyDown);
+        document.body.style.overflow = originalBodyOverflow;
+        document.documentElement.style.overflow = originalHtmlOverflow;
+      };
+    }
+
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFullscreen]);
 
@@ -234,7 +248,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
         }}
         className={`bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 overflow-hidden shadow-xs flex flex-col will-change-transform ${
           isFullscreen
-            ? 'fixed inset-0 z-[100] rounded-none border-none shadow-2xl h-screen w-screen bg-slate-900'
+            ? 'fixed inset-0 z-[100] rounded-none border-none shadow-2xl h-[100dvh] w-full max-w-none bg-slate-900'
             : 'rounded-2xl w-full h-full'
         }`}
       >

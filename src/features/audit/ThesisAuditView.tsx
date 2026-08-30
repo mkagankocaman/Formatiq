@@ -616,9 +616,9 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
           {/* TAB 3: CANLI WORD (.DOCX) ÖNİZLEME */}
           <div className={store.activeMainTab === 'preview' ? 'block' : 'hidden'}>
             <motion.div
-              animate={store.activeMainTab === 'preview' ? { opacity: 1, y: 0 } : { opacity: 0, y: 10 }}
-              initial={{ opacity: 0, y: 10 }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              animate={store.activeMainTab === 'preview' ? { opacity: 1 } : { opacity: 0 }}
+              initial={{ opacity: 0 }}
+              transition={{ duration: 0.18, ease: 'easeOut' }}
               className="w-full"
             >
               <div className="space-y-4">
@@ -731,9 +731,9 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
           {/* TAB 4: A4 MARJ SİMÜLATÖRÜ */}
           <div className={store.activeMainTab === 'simulator' ? 'block' : 'hidden'}>
             <motion.div
-              animate={store.activeMainTab === 'simulator' ? { opacity: 1, y: 0 } : { opacity: 0, y: 10 }}
-              initial={{ opacity: 0, y: 10 }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              animate={store.activeMainTab === 'simulator' ? { opacity: 1 } : { opacity: 0 }}
+              initial={{ opacity: 0 }}
+              transition={{ duration: 0.18, ease: 'easeOut' }}
               className="w-full"
             >
               <div className="bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-5 sm:p-6 shadow-xs">
