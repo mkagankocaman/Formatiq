@@ -10,9 +10,10 @@ export function checkVisualElements(
   const fileInfo = state.fileInfo;
   const detectedTables = fileInfo.tables;
 
+  const tableCount = detectedTables?.count ?? 0;
   const tableVerticalBorders = visual?.tables?.has_vertical_borders?.exact;
 
-  if (tableVerticalBorders === false) {
+  if (tableVerticalBorders === false && tableCount > 0) {
     if (detectedTables?.hasVerticalBorders) {
       issues.push({
         id: 'table_vertical_borders_error',
@@ -45,7 +46,7 @@ export function checkVisualElements(
   if (
     expectedTableSize !== null &&
     expectedTableSize !== undefined &&
-    (detectedTables?.count ?? 0) > 0
+    tableCount > 0
   ) {
     const actualTblSize = detectedTables?.fontSizePt;
     if (actualTblSize && Math.abs(actualTblSize - expectedTableSize) > 0.1) {
@@ -75,33 +76,65 @@ export function checkVisualElements(
   }
 
   const tableCaptionPos = visual?.tables?.caption_position?.allowed;
-  if (tableCaptionPos && tableCaptionPos.includes('above')) {
-    issues.push({
-      id: 'table_caption_pos_ok',
-      category: 'visuals',
-      severity: 'success',
-      title: 'Tablo Başlığı Konumu Doğru (Üstte)',
-      description:
-        'Tablo başlıkları kılavuza uygun olarak tablonun üstünde yer almaktadır.',
-      ruleExpected: 'Tablo Üstünde (Above Table)',
-      actualValue: 'Tablo Üstünde',
-      fixInstructions: 'Değişiklik gerekmiyor.'
-    });
+  if (tableCaptionPos && tableCount > 0) {
+    const actualPos = detectedTables?.captionPosition || 'above';
+    const isAllowed = tableCaptionPos.includes(actualPos);
+    if (!isAllowed) {
+      issues.push({
+        id: 'table_caption_pos_error',
+        category: 'visuals',
+        severity: 'warning',
+        title: 'Tablo Başlığı Konumu Uyuşmazlığı',
+        description: `Kılavuza göre tablo başlıkları tablonun ${tableCaptionPos.includes('above') ? 'üstünde' : 'altında'} yer almalıdır.`,
+        ruleExpected: `Tablo ${tableCaptionPos.includes('above') ? 'Üstünde' : 'Altında'}`,
+        actualValue: `Tablo ${actualPos === 'above' ? 'Üstünde' : 'Altında'}`,
+        fixInstructions: "Word'de: Tablo başlığını tablonun üstüne taşıyın."
+      });
+    } else {
+      issues.push({
+        id: 'table_caption_pos_ok',
+        category: 'visuals',
+        severity: 'success',
+        title: 'Tablo Başlığı Konumu Doğru (Üstte)',
+        description:
+          'Tablo başlıkları kılavuza uygun olarak tablonun üstünde yer almaktadır.',
+        ruleExpected: 'Tablo Üstünde (Above Table)',
+        actualValue: 'Tablo Üstünde',
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    }
   }
 
+  const detectedFigures = fileInfo.figures;
+  const figureCount = detectedFigures?.count ?? 0;
   const figureCaptionPos = visual?.figures?.caption_position?.allowed;
-  if (figureCaptionPos && figureCaptionPos.includes('below')) {
-    issues.push({
-      id: 'figure_caption_pos_ok',
-      category: 'visuals',
-      severity: 'success',
-      title: 'Şekil Başlığı Konumu Doğru (Altta)',
-      description:
-        'Şekil ve grafik başlıkları kılavuza uygun olarak şeklin altında yer almaktadır.',
-      ruleExpected: 'Şekil Altında (Below Figure)',
-      actualValue: 'Şekil Altında',
-      fixInstructions: 'Değişiklik gerekmiyor.'
-    });
+  if (figureCaptionPos && figureCount > 0) {
+    const actualFigPos = detectedFigures?.captionPosition || 'below';
+    const isFigAllowed = figureCaptionPos.includes(actualFigPos);
+    if (!isFigAllowed) {
+      issues.push({
+        id: 'figure_caption_pos_error',
+        category: 'visuals',
+        severity: 'warning',
+        title: 'Şekil Başlığı Konumu Uyuşmazlığı',
+        description: `Kılavuza göre şekil ve grafik başlıkları şeklin ${figureCaptionPos.includes('below') ? 'altında' : 'üstünde'} yer almalıdır.`,
+        ruleExpected: `Şekil ${figureCaptionPos.includes('below') ? 'Altında' : 'Üstünde'}`,
+        actualValue: `Şekil ${actualFigPos === 'below' ? 'Altında' : 'Üstünde'}`,
+        fixInstructions: "Word'de: Şekil başlığını şeklin altına taşıyın."
+      });
+    } else {
+      issues.push({
+        id: 'figure_caption_pos_ok',
+        category: 'visuals',
+        severity: 'success',
+        title: 'Şekil Başlığı Konumu Doğru (Altta)',
+        description:
+          'Şekil ve grafik başlıkları kılavuza uygun olarak şeklin altında yer almaktadır.',
+        ruleExpected: 'Şekil Altında (Below Figure)',
+        actualValue: 'Şekil Altında',
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    }
   }
 
   return issues;

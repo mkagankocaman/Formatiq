@@ -538,6 +538,7 @@ export async function autoFixDocxWithRules(
       });
     } else if (!isInsideTable) {
       bodyParagraphsFixedCount++;
+      const isNumberedOrBulletList = pPr.getElementsByTagName('w:numPr').length > 0;
 
       if (
         !isCoverOrTitleElement &&
@@ -571,6 +572,7 @@ export async function autoFixDocxWithRules(
         targetFirstLineTwips !== null &&
         targetFirstLineTwips > 0 &&
         !isCoverOrTitleElement &&
+        !isNumberedOrBulletList &&
         pText.length > 50
       ) {
         const ind = getOrCreateChild(xmlDoc, pPr, 'w:ind');

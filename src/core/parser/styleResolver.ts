@@ -85,7 +85,12 @@ export function parseStylesXml(stylesXmlStr: string | undefined): StyleResolver 
     });
   }
 
+  const styleResolutionCache = new Map<string, { fontFamily: string; fontSizePt: number }>();
+
   const resolveStyleProperties = (styleId: string): { fontFamily: string; fontSizePt: number } => {
+    const cached = styleResolutionCache.get(styleId);
+    if (cached) return cached;
+
     let currentId: string | undefined = styleId;
     let resolvedFont: string | undefined;
     let resolvedSize: number | undefined;
@@ -113,10 +118,13 @@ export function parseStylesXml(stylesXmlStr: string | undefined): StyleResolver 
         resolvedSize = styleMap['Normal'].fontSizePt;
     }
 
-    return {
+    const result = {
       fontFamily: resolvedFont || defaultFont,
       fontSizePt: resolvedSize !== undefined ? resolvedSize : defaultFontSizePt,
     };
+
+    styleResolutionCache.set(styleId, result);
+    return result;
   };
 
   return {

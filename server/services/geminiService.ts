@@ -82,9 +82,10 @@ Lütfen aşağıdaki JSON formatında Türkçe bir akademik denetim raporu üret
   };
 
   const candidateModels = [
-    'gemini-3.6-flash',
+    'gemini-2.5-flash',
+    'gemini-2.0-flash',
+    'gemini-1.5-flash',
     'gemini-flash-latest',
-    'gemini-3.1-flash-lite',
   ];
   let response: any = null;
 

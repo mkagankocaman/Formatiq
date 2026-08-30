@@ -14,7 +14,19 @@ export function checkContentConstraints(
   const maxAbstractWords = constraints?.abstract_words?.max;
   const minAbstractWords = constraints?.abstract_words?.min;
 
-  if (
+  if (abstractWords === 0 && (maxAbstractWords !== null || minAbstractWords !== null)) {
+    issues.push({
+      id: 'abstract_missing_error',
+      category: 'content',
+      severity: 'critical',
+      title: 'Türkçe Özet Bölümü Tespit Edilemedi',
+      description: `${meta.university} ${meta.institute} tez formatına göre tezin ön kısmında 'ÖZET' bölümü zorunludur.`,
+      ruleExpected: 'Özet Bölümü Mevcut',
+      actualValue: 'Özet Bulunamadı',
+      location: 'Ön Kısım',
+      fixInstructions: "Word'de: 1. Düzey 'ÖZET' başlığı açarak tez özetinizi ekleyin."
+    });
+  } else if (
     maxAbstractWords !== null &&
     maxAbstractWords !== undefined &&
     abstractWords > maxAbstractWords
@@ -69,7 +81,19 @@ export function checkContentConstraints(
   const foreignAbstractWords = fileInfo.foreignAbstractWordCount || 0;
   const maxForeignWords = constraints?.abstract_foreign_words?.max;
 
-  if (
+  if (foreignAbstractWords === 0 && maxForeignWords !== null && maxForeignWords !== undefined) {
+    issues.push({
+      id: 'abstract_foreign_missing_warn',
+      category: 'content',
+      severity: 'warning',
+      title: 'İngilizce Abstract Bölümü Tespit Edilemedi',
+      description: `${meta.university} ${meta.institute} tez formatına göre İngilizce 'ABSTRACT' bölümü zorunludur.`,
+      ruleExpected: 'Abstract Bölümü Mevcut',
+      actualValue: 'Abstract Bulunamadı',
+      location: 'Ön Kısım',
+      fixInstructions: "Word'de: 1. Düzey 'ABSTRACT' başlığı açarak İngilizce özeti ekleyin."
+    });
+  } else if (
     maxForeignWords !== null &&
     maxForeignWords !== undefined &&
     foreignAbstractWords > maxForeignWords
@@ -103,7 +127,19 @@ export function checkContentConstraints(
   const minKeywords = constraints?.keywords_count?.min;
   const maxKeywords = constraints?.keywords_count?.max;
 
-  if (
+  if (keywordsCount === 0 && (minKeywords !== null || maxKeywords !== null)) {
+    issues.push({
+      id: 'keywords_missing_warn',
+      category: 'content',
+      severity: 'warning',
+      title: 'Anahtar Kelimeler Tespit Edilemedi',
+      description: `Özet bölümünün altında 'Anahtar Kelimeler: ...' biçiminde ${minKeywords || 3}-${maxKeywords || 6} adet anahtar kelime yer almalıdır.`,
+      ruleExpected: `${minKeywords || 3} - ${maxKeywords || 6} Anahtar Kelime`,
+      actualValue: 'Anahtar Kelime Yok',
+      location: 'Özet Altı',
+      fixInstructions: "Word'de: Özet metninin sonuna 'Anahtar Kelimeler: kelime1, kelime2, ...' satırı ekleyin."
+    });
+  } else if (
     minKeywords !== null &&
     minKeywords !== undefined &&
     keywordsCount > 0 &&

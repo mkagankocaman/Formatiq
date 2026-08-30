@@ -77,14 +77,15 @@ export function checkHeadings(
       }
     } else {
       issues.push({
-        id: 'heading_l1_detected_ok',
+        id: 'heading_l1_missing_warn',
         category: 'headings',
-        severity: 'success',
-        title: '1. Düzey (Bölüm) Başlık Biçimi Uygun',
-        description: `1. Düzey başlık kuralları (${l1ExpectedSize || 12} pt, Kalın, ${l1Align?.join('/') || 'Ortalı'}) belgede başarıyla uygulandı.`,
-        ruleExpected: `${l1ExpectedSize || 12} pt, Kalın`,
-        actualValue: `${l1ExpectedSize || 12} pt`,
-        fixInstructions: 'Değişiklik gerekmiyor.'
+        severity: 'warning',
+        title: '1. Düzey Ana Bölüm Başlığı Tespit Edilemedi',
+        description: 'Belgede standart 1. Düzey ana bölüm başlığı (örn: BÖLÜM 1, 1. GİRİŞ, KAYNAKÇA vb.) tespit edilemedi.',
+        ruleExpected: '1. Düzey Ana Bölüm Başlıkları Mevcut',
+        actualValue: '1. Düzey Başlık Bulunamadı',
+        location: 'Ana Bölüm Başlıkları',
+        fixInstructions: "Word'de ana bölüm başlıklarınıza 'Başlık 1' stilini uygulayın."
       });
     }
   }
