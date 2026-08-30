@@ -178,5 +178,35 @@ section.docx article {
   color: #1e293b;
 }
 
+/* ═════════════════════════════════════════════════════════════════════════ */
+/* HARDWARE-ACCELERATED GPU COMPOSITOR SPINNER                              */
+/* Syncs to native screen refresh rate (60Hz / 90Hz / 120Hz / 144Hz)       */
+/* ═════════════════════════════════════════════════════════════════════════ */
+.gpu-spinner {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 3.5px solid rgba(59, 130, 246, 0.15);
+  border-top-color: #2563eb;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+  contain: strict;
+  animation: gpu-compositor-spin 0.75s linear infinite;
+}
+
+.dark .gpu-spinner {
+  border: 3.5px solid rgba(96, 165, 250, 0.2);
+  border-top-color: #60a5fa;
+}
+
+@keyframes gpu-compositor-spin {
+  from {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  to {
+    transform: translate3d(0, 0, 0) rotate(360deg);
+  }
+}
+
 
 

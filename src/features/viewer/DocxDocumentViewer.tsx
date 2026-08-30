@@ -85,7 +85,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFullscreen]);
 
-  // Render docx-preview with smart caching, async micro-task yielding, and style isolation
+  // Render docx-preview using Detached Offscreen DOM to eliminate layout thrashing and prevent tab freeze
   const renderDocx = useCallback(async (force = false) => {
     const host = previewHostRef.current;
     if (!host || !fileOrUrlOrBuffer || !isActive || !isStarted) return;
@@ -103,10 +103,9 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     const currentSeq = ++renderSeqRef.current;
     setLoading(true);
     setError(null);
-    host.innerHTML = '';
 
-    // Yield to browser event loop to let loading spinner render at 60 FPS before heavy OpenXML parse
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    // Yield to browser event loop to let GPU compositor start spinner animation
+    await new Promise((resolve) => setTimeout(resolve, 50));
     if (currentSeq !== renderSeqRef.current) return;
 
     try {
@@ -128,8 +127,11 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
 
       if (currentSeq !== renderSeqRef.current) return;
 
-      // Pass host as styleContainer (3rd argument) to isolate document styles and prevent <head> pollution
-      await docx.renderAsync(arrayBuffer, host, host, {
+      // Render into a detached in-memory DOM container (0 reflow on live DOM tree)
+      const detachedHost = document.createElement('div');
+      detachedHost.className = 'w-full flex flex-col items-center space-y-6';
+
+      await docx.renderAsync(arrayBuffer, detachedHost, detachedHost, {
         className: 'docx-page-rendered',
         inWrapper: true,
         ignoreWidth: false,
@@ -140,10 +142,18 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
         useBase64URL: true
       });
 
-      if (currentSeq === renderSeqRef.current) {
-        lastRenderedSourceRef.current = fileOrUrlOrBuffer;
-        requestAnimationFrame(() => updateAutoFitScale());
+      // If user switched tabs or stopped preview during parsing, discard safely without freezing UI
+      if (currentSeq !== renderSeqRef.current) return;
+      if (!isActive || !isStarted) return;
+
+      // Atomic swap to live DOM host in a single frame
+      host.innerHTML = '';
+      while (detachedHost.firstChild) {
+        host.appendChild(detachedHost.firstChild);
       }
+
+      lastRenderedSourceRef.current = fileOrUrlOrBuffer;
+      requestAnimationFrame(() => updateAutoFitScale());
     } catch (err: any) {
       if (currentSeq === renderSeqRef.current) {
         console.error('Docx preview render error:', err);

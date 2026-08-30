@@ -76,17 +76,18 @@ export const ViewerPagesWrapper: React.FC<ViewerPagesWrapperProps> = ({
 
       {/* Loading Overlay */}
       {loading && (
-        <div className="absolute inset-0 z-20 bg-white/85 dark:bg-slate-900/85 backdrop-blur-xs flex flex-col items-center justify-center p-6 space-y-3">
-          <div className="relative">
-            <Loader2 className="w-10 h-10 text-blue-600 dark:text-blue-400 animate-spin" />
-            <div className="absolute inset-0 rounded-full border-2 border-blue-500/20 animate-ping pointer-events-none" />
+        <div className="absolute inset-0 z-20 bg-white/85 dark:bg-slate-900/85 backdrop-blur-xs flex flex-col items-center justify-center p-6 space-y-4 select-none">
+          <div className="relative flex items-center justify-center">
+            {/* Native Screen Refresh Rate GPU Accelerated Spinner */}
+            <div className="gpu-spinner" />
+            <div className="absolute w-6 h-6 rounded-full bg-blue-500/10 dark:bg-blue-400/10" />
           </div>
           <div className="text-center space-y-0.5">
-            <span className="font-bold text-slate-800 dark:text-slate-200 text-xs block">
+            <span className="font-bold text-slate-800 dark:text-slate-200 text-xs block tracking-tight">
               Word Belgesi İşleniyor...
             </span>
             <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              OpenXML yapısı ve A4 sayfaları render ediliyor
+              OpenXML yapısı ve A4 sayfaları arka planda hazırlanıyor
             </span>
           </div>
         </div>
