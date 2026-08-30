@@ -116,7 +116,8 @@ export async function autoFixDocxWithRules(
     : null;
 
   // 1. ================= PAGE MARGINS & SETUP (<w:pgMar>) =================
-  const docXmlStr = await zip.file('word/document.xml')?.async('text');
+  const docFile = zip.file('word/document.xml') || zip.file(/^word\/document\.xml$/i)[0];
+  const docXmlStr = await docFile?.async('text');
   if (!docXmlStr) {
     throw new Error('Geçerli bir DOCX belgesi bulunamadı (word/document.xml eksik).');
   }
@@ -155,9 +156,11 @@ export async function autoFixDocxWithRules(
   }
 
   // 2. ================= STYLES DEFINITION (word/styles.xml) =================
-  const stylesXmlStr = await zip.file('word/styles.xml')?.async('text');
+  const stylesFile = zip.file('word/styles.xml') || zip.file(/^word\/styles\.xml$/i)[0];
+  const stylesXmlStr = await stylesFile?.async('text');
+  let stylesDoc: Document | null = null;
   if (stylesXmlStr) {
-    const stylesDoc = parser.parseFromString(stylesXmlStr, 'text/xml');
+    stylesDoc = parser.parseFromString(stylesXmlStr, 'text/xml');
 
     // Update <w:docDefaults> font and size if specified
     const docDefaults = stylesDoc.getElementsByTagName('w:docDefaults')[0];
@@ -669,11 +672,15 @@ export async function autoFixDocxWithRules(
     }
   }
 
-  // Save modified word/document.xml
-  zip.file('word/document.xml', serializer.serializeToString(xmlDoc));
+  // Save modified word/document.xml and word/styles.xml
+  zip.file(docFile?.name || 'word/document.xml', serializer.serializeToString(xmlDoc));
+  if (stylesDoc) {
+    zip.file(stylesFile?.name || 'word/styles.xml', serializer.serializeToString(stylesDoc));
+  }
 
   // 5. ================= FOOTNOTES (word/footnotes.xml) =================
-  const footnotesXmlStr = await zip.file('word/footnotes.xml')?.async('text');
+  const fnFile = zip.file('word/footnotes.xml') || zip.file(/^word\/footnotes\.xml$/i)[0];
+  const footnotesXmlStr = await fnFile?.async('text');
   if (footnotesXmlStr) {
     const fnDoc = parser.parseFromString(footnotesXmlStr, 'text/xml');
     const fnRule = rules.typography?.footnotes;
@@ -714,7 +721,7 @@ export async function autoFixDocxWithRules(
       });
     });
 
-    zip.file('word/footnotes.xml', serializer.serializeToString(fnDoc));
+    zip.file(fnFile?.name || 'word/footnotes.xml', serializer.serializeToString(fnDoc));
     if (footnoteTargetSizePt !== null || footnoteLineSpacing !== null) {
       appliedFixes.push(
         `Dipnot Formatı: Dipnotlar ${

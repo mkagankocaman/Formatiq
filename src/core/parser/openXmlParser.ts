@@ -39,23 +39,20 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
   const parser = new DOMParser();
 
   // 1. Read word/styles.xml to extract style map and document defaults
-  const stylesXmlStr = await zip.file('word/styles.xml')?.async('text');
+  const stylesXmlStr =
+    (await zip.file('word/styles.xml')?.async('text')) ||
+    (await zip.file(/^word\/styles\.xml$/i)[0]?.async('text'));
   const { resolveStyleProperties, defaults } = parseStylesXml(stylesXmlStr);
   const { defaultFont: docDefaultFont, defaultFontSizePt: docDefaultFontSizePt } = defaults;
 
   // 2. Read word/document.xml
-  const docXmlStr = await zip.file('word/document.xml')?.async('text');
+  const docFile =
+    zip.file('word/document.xml') || zip.file(/^word\/document\.xml$/i)[0];
+  const docXmlStr = await docFile?.async('text');
   if (!docXmlStr) {
-    throw new Error('word/document.xml bulunamadı');
+    throw new Error('Geçerli bir Word belgesi (word/document.xml) bulunamadı.');
   }
   const xmlDoc = parser.parseFromString(docXmlStr, 'text/xml');
-
-  // Extract full plain text
-  const textNodes = xmlDoc.getElementsByTagName('w:t');
-  let fullText = '';
-  for (let i = 0; i < textNodes.length; i++) {
-    fullText += (textNodes[i].textContent || '') + ' ';
-  }
 
   // 2. Margins and Page Setup (<w:pgMar>)
   const margins = {
@@ -67,7 +64,9 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
     footer: 15.0,
     gutter: 0.0
   };
-  const pgMar = xmlDoc.getElementsByTagName('w:pgMar')[0];
+  const pgMarNodes = Array.from(xmlDoc.getElementsByTagName('w:pgMar'));
+  // Use the last pgMar node (representing main body section in multi-section documents)
+  const pgMar = pgMarNodes.length > 0 ? pgMarNodes[pgMarNodes.length - 1] : null;
   if (pgMar) {
     const leftTwips = parseInt(pgMar.getAttribute('w:left') || '1440', 10);
     const rightTwips = parseInt(pgMar.getAttribute('w:right') || '1440', 10);
@@ -105,6 +104,7 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
   }
 
   const structuredParagraphs: ParagraphData[] = [];
+  const paragraphTexts: string[] = [];
   const paragraphNodes = Array.from(xmlDoc.getElementsByTagName('w:p'));
 
   const fontCharCount: Record<string, number> = {};
@@ -149,6 +149,7 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
     pText = pText.trim();
 
     if (!pText) return;
+    paragraphTexts.push(pText);
 
     // Resolve Paragraph Style & defaults
     const pStyle = pPr?.getElementsByTagName('w:pStyle')[0]?.getAttribute('w:val') || 'Normal';
@@ -197,6 +198,9 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
     const isCaption = /^(Tablo|Şekil|Table|Figure|Resim|Grafik)\s+\d+[\.:\s]/i.test(pText) || /caption/i.test(pStyle);
 
     // Check if Heading
+    const outlineNode = pPr?.getElementsByTagName('w:outlineLvl')[0];
+    const outlineVal = outlineNode ? parseInt(outlineNode.getAttribute('w:val') || '-1', 10) : -1;
+
     const isH1Style = /heading\s*1|ba[sş]l[iı]k\s*1|title/i.test(pStyle);
     const isH2Style = /heading\s*2|ba[sş]l[iı]k\s*2/i.test(pStyle);
     const isH3Style = /heading\s*3|ba[sş]l[iı]k\s*3/i.test(pStyle);
@@ -209,7 +213,11 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
 
     let detectedLevel = 0;
     if (!isInsideTable) {
-      if (isH1Style || (isL1Text && pText.length < 90)) detectedLevel = 1;
+      if (outlineVal === 0) detectedLevel = 1;
+      else if (outlineVal === 1) detectedLevel = 2;
+      else if (outlineVal === 2) detectedLevel = 3;
+      else if (outlineVal === 3) detectedLevel = 4;
+      else if (isH1Style || (isL1Text && pText.length < 90)) detectedLevel = 1;
       else if (isH4Style || (isL4Text && pText.length < 150)) detectedLevel = 4;
       else if (isH3Style || (isL3Text && pText.length < 150)) detectedLevel = 3;
       else if (isH2Style || (isL2Text && pText.length < 150)) detectedLevel = 2;
@@ -333,6 +341,8 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
       });
     }
   });
+
+  const fullText = paragraphTexts.join('\n\n');
 
   // Pick dominant typographic features based on character weight
   const detectedFontFamily = getDominant<string>(fontCharCount, docDefaultFont || 'Times New Roman');

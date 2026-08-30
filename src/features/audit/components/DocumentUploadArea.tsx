@@ -3,7 +3,7 @@ import { Upload, Loader2, ShieldCheck } from 'lucide-react';
 
 export interface DocumentUploadAreaProps {
   isUploading: boolean;
-  onFileUpload: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  onFileUpload: (file: File) => void;
   onOpenLegal?: (tab?: 'kvkk' | 'privacy' | 'terms' | 'disclaimer') => void;
 }
 
@@ -13,6 +13,36 @@ export const DocumentUploadArea: React.FC<DocumentUploadAreaProps> = ({
   onOpenLegal
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isDragOver, setIsDragOver] = React.useState(false);
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      onFileUpload(file);
+    }
+    if (e.target) {
+      e.target.value = '';
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      onFileUpload(file);
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragOver(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragOver(false);
+  };
 
   return (
     <div className="bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-6 sm:p-8 shadow-xs space-y-6">
@@ -29,15 +59,22 @@ export const DocumentUploadArea: React.FC<DocumentUploadAreaProps> = ({
       {/* Upload Drag & Drop Box */}
       <div
         onClick={() => fileInputRef.current?.click()}
-        className="border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-blue-500 dark:hover:border-blue-400 rounded-2xl p-8 sm:p-10 text-center bg-slate-50/60 dark:bg-slate-950/50 hover:bg-blue-50/30 dark:hover:bg-blue-950/20 transition-all cursor-pointer relative overflow-hidden group select-none"
+        onDrop={handleDrop}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        className={`border-2 border-dashed rounded-2xl p-8 sm:p-10 text-center transition-all cursor-pointer relative overflow-hidden group select-none ${
+          isDragOver
+            ? 'border-blue-600 bg-blue-50/50 dark:bg-blue-950/40 scale-[1.01]'
+            : 'border-slate-300 dark:border-slate-700 hover:border-blue-500 dark:hover:border-blue-400 bg-slate-50/60 dark:bg-slate-950/50 hover:bg-blue-50/30 dark:hover:bg-blue-950/20'
+        }`}
       >
         <input
           id="thesis-file-input"
           ref={fileInputRef}
           type="file"
-          accept=".docx,.txt,.md"
-          onChange={onFileUpload}
-          className="absolute inset-0 opacity-0 cursor-pointer w-full h-full z-10"
+          accept=".docx,.DOCX,.txt,.TXT,.md,.MD"
+          onChange={handleInputChange}
+          className="hidden"
         />
         <div className="flex flex-col items-center justify-center space-y-3 pointer-events-none">
           <div className="w-14 h-14 rounded-2xl bg-blue-100 dark:bg-blue-950/80 text-blue-600 dark:text-blue-400 flex items-center justify-center group-hover:scale-110 transition-transform shadow-xs">
@@ -51,6 +88,8 @@ export const DocumentUploadArea: React.FC<DocumentUploadAreaProps> = ({
             <p className="text-sm font-bold text-slate-900 dark:text-white">
               {isUploading
                 ? 'Tez Dosyası Ayrıştırılıyor...'
+                : isDragOver
+                ? 'Dosyayı Buraya Bırakın'
                 : 'Word Dosyasını Buraya Sürükleyin veya Tıklayın'}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">

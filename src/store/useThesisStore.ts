@@ -175,9 +175,15 @@ export const useThesisStore = create<ThesisState>((set, get) => ({
     }),
 
   handleFileUpload: async (file: File) => {
+    if (!file) return;
     set({ isUploading: true, fileName: file.name });
     try {
-      if (file.name.endsWith('.docx')) {
+      const isDocx =
+        /\.docx$/i.test(file.name) ||
+        file.type ===
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+      if (isDocx) {
         set({ docxSource: file });
         const extracted = await AuditService.parseDocx(file);
         set({
@@ -207,8 +213,10 @@ export const useThesisStore = create<ThesisState>((set, get) => ({
         });
       }
       get().resetOverrides();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error reading uploaded file:', err);
+      // Keep docxSource so user can still view the preview if JSZip parsing failed on custom XML
+      set({ docxSource: file });
     } finally {
       set({ isUploading: false });
     }
