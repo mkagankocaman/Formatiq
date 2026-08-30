@@ -118,8 +118,7 @@ export const ViewerPagesWrapper: React.FC<ViewerPagesWrapperProps> = ({
         }`}
         style={{
           transform: `scale(${effectiveScale})`,
-          transformOrigin: 'top center',
-          marginBottom: effectiveScale < 1 ? `-${Math.round((1 - effectiveScale) * 100)}%` : '0px'
+          transformOrigin: 'top center'
         }}
       >
         <div

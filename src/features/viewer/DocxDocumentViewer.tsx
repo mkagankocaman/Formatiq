@@ -191,7 +191,13 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     updateAutoFitScale();
   };
 
+  const outerWrapperRef = useRef<HTMLDivElement>(null);
+  const [placeholderHeight, setPlaceholderHeight] = useState<number | null>(null);
+
   const handleToggleFullscreen = () => {
+    if (!isFullscreen && outerWrapperRef.current) {
+      setPlaceholderHeight(outerWrapperRef.current.getBoundingClientRect().height);
+    }
     setIsFullscreen((prev) => !prev);
     requestAnimationFrame(() => {
       updateAutoFitScale();
@@ -212,54 +218,60 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
   };
 
   return (
-    <motion.div
-      layout
-      transition={{
-        duration: 0.32,
-        ease: [0.16, 1, 0.3, 1]
-      }}
-      onLayoutAnimationComplete={() => {
-        updateAutoFitScale();
-      }}
-      className={`bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 overflow-hidden shadow-xs flex flex-col will-change-transform ${
-        isFullscreen
-          ? 'fixed inset-0 z-[100] rounded-none border-none shadow-2xl h-screen w-screen bg-slate-900'
-          : `rounded-2xl ${className}`
-      }`}
+    <div
+      ref={outerWrapperRef}
+      className={`relative w-full ${isFullscreen ? '' : className}`}
+      style={isFullscreen && placeholderHeight ? { minHeight: `${placeholderHeight}px` } : undefined}
     >
-      <ViewerToolbar
-        fileName={fileName}
-        effectiveScale={effectiveScale}
-        isFullscreen={isFullscreen}
-        isStarted={isStarted}
-        onOpenNameModal={() => setIsNameModalOpen(true)}
-        onZoomIn={handleZoomIn}
-        onZoomOut={handleZoomOut}
-        onResetZoom={handleResetZoom}
-        onToggleFullscreen={handleToggleFullscreen}
-        onDownloadDocx={onDownloadDocx}
-        onStopPreview={handleStop}
-        onClose={isFullscreen ? () => setIsFullscreen(false) : onClose}
-      />
+      <motion.div
+        layout
+        transition={{
+          duration: 0.32,
+          ease: [0.16, 1, 0.3, 1]
+        }}
+        onLayoutAnimationComplete={() => {
+          updateAutoFitScale();
+        }}
+        className={`bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 overflow-hidden shadow-xs flex flex-col will-change-transform ${
+          isFullscreen
+            ? 'fixed inset-0 z-[100] rounded-none border-none shadow-2xl h-screen w-screen bg-slate-900'
+            : 'rounded-2xl w-full h-full'
+        }`}
+      >
+        <ViewerToolbar
+          fileName={fileName}
+          effectiveScale={effectiveScale}
+          isFullscreen={isFullscreen}
+          isStarted={isStarted}
+          onOpenNameModal={() => setIsNameModalOpen(true)}
+          onZoomIn={handleZoomIn}
+          onZoomOut={handleZoomOut}
+          onResetZoom={handleResetZoom}
+          onToggleFullscreen={handleToggleFullscreen}
+          onDownloadDocx={onDownloadDocx}
+          onStopPreview={handleStop}
+          onClose={isFullscreen ? () => setIsFullscreen(false) : onClose}
+        />
 
-      <ViewerPagesWrapper
-        containerRef={containerRef}
-        previewHostRef={previewHostRef}
-        loading={loading}
-        error={error}
-        effectiveScale={effectiveScale}
-        isFullscreen={isFullscreen}
-        isStarted={isStarted}
-        fileName={fileName}
-        onStartPreview={handleStart}
-        onRetry={() => renderDocx(true)}
-      />
+        <ViewerPagesWrapper
+          containerRef={containerRef}
+          previewHostRef={previewHostRef}
+          loading={loading}
+          error={error}
+          effectiveScale={effectiveScale}
+          isFullscreen={isFullscreen}
+          isStarted={isStarted}
+          fileName={fileName}
+          onStartPreview={handleStart}
+          onRetry={() => renderDocx(true)}
+        />
 
-      <DocumentNameModal
-        isOpen={isNameModalOpen}
-        onClose={() => setIsNameModalOpen(false)}
-        fileName={fileName}
-      />
-    </motion.div>
+        <DocumentNameModal
+          isOpen={isNameModalOpen}
+          onClose={() => setIsNameModalOpen(false)}
+          fileName={fileName}
+        />
+      </motion.div>
+    </div>
   );
 };
