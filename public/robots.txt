@@ -1,0 +1,6 @@
+# Formatiq Robots.txt
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: /sitemap.xml

@@ -1,0 +1,117 @@
+import { 
+  InstituteRules, 
+  ThesisAnalysisState, 
+  AuditReportResult 
+} from '../types/thesis';
+import { parseDocxFile } from '../core/parser';
+import { runThesisAuditEngine } from '../core/auditor';
+import { autoFixDocxWithRules, AutoFixResult } from '../core/autofixer';
+import { exportReportAsPdf, exportReportAsMarkdown, generateDocxBlob } from '../core/exporter';
+
+/**
+ * Adapter Service Layer:
+ * Decouples Core Processing Engine & Web APIs from React Presentation components.
+ */
+export class AuditService {
+  /**
+   * Parses uploaded .docx file and returns extracted state + raw text
+   */
+  static async parseDocx(file: File): Promise<{ text: string; fileInfo: ThesisAnalysisState['fileInfo'] }> {
+    return parseDocxFile(file);
+  }
+
+  /**
+   * Pure audit computation from state and institute rules
+   */
+  static computeAuditReport(
+    state: ThesisAnalysisState,
+    rules: InstituteRules | null
+  ): AuditReportResult {
+    return runThesisAuditEngine(state, rules);
+  }
+
+  /**
+   * Invokes Gemini AI Academic Structure analysis via backend API
+   */
+  static async fetchAiAcademicAnalysis(
+    currentState: ThesisAnalysisState,
+    selectedInstitute: InstituteRules,
+    fileName: string,
+    thesisText: string
+  ): Promise<NonNullable<AuditReportResult['aiFeedback']>> {
+    const textSample = (thesisText || '').slice(0, 8000);
+    const headingsData = currentState.fileInfo?.headings?.slice(0, 30).map(h => ({
+      level: h.level,
+      text: h.text,
+      fontSizePt: h.fontSizePt,
+      bold: h.bold
+    })) || [];
+
+    const response = await fetch('/api/gemini/audit-thesis', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        thesisText: textSample,
+        universityName: selectedInstitute.institute_metadata.university,
+        instituteName: selectedInstitute.institute_metadata.institute,
+        degreeType: 'lisansüstü',
+        headings: headingsData,
+        fileName: fileName || 'Tez Belgesi'
+      })
+    });
+
+    if (!response.ok) {
+      const errData = await response.json().catch(() => ({}));
+      throw new Error(errData.error || `AI Analiz Hatası (${response.status})`);
+    }
+
+    const data = await response.json();
+    if (!data.aiFeedback) {
+      throw new Error(data.error || 'AI Analiz sonucu alınamadı.');
+    }
+
+    return data.aiFeedback;
+  }
+
+  /**
+   * Executes XML-level AutoFix
+   */
+  static async autoFix(
+    targetInput: any,
+    rules: InstituteRules,
+    fileName: string
+  ): Promise<AutoFixResult> {
+    return autoFixDocxWithRules(targetInput, rules, fileName);
+  }
+
+  /**
+   * Generates sample docx blob
+   */
+  static async generateSampleDocx(sample: any, rules?: InstituteRules): Promise<Blob> {
+    return generateDocxBlob(sample, rules);
+  }
+
+  /**
+   * Exports audit report to PDF
+   */
+  static exportPdf(
+    report: AuditReportResult,
+    fileName: string,
+    rules: InstituteRules | null,
+    fileDetails: any
+  ): void {
+    exportReportAsPdf(report, fileName, rules, fileDetails);
+  }
+
+  /**
+   * Exports audit report to Markdown
+   */
+  static exportMarkdown(
+    report: AuditReportResult,
+    fileName: string,
+    rules: InstituteRules | null,
+    fileDetails: any
+  ): void {
+    exportReportAsMarkdown(report, fileName, rules, fileDetails);
+  }
+}

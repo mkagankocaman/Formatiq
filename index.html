@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="tr" class="scroll-smooth">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#2563eb" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)" />
+
+    <!-- Primary SEO Metadata -->
+    <title>Formatiq - Akademik Tez Format Denetleme & Otomatik Düzeltme Platformu</title>
+    <meta name="description" content="Üniversite ve enstitü tez yazım kılavuzlarına göre otomatik Word (.docx) format denetimi, marj kontrolü, APA tablo kontrolü ve yapay zeka akademik analizi." />
+    <meta name="keywords" content="tez format denetimi, tez yazım kılavuzu, lisansüstü tez şablonu, word tez düzeltme, gazi üniversitesi tez kılavuzu, enstitü tez formatı, akademik format kontrolü, apa 7 tablo formatı, marj kontrolü" />
+    <meta name="author" content="Formatiq Akademik" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+
+    <!-- Open Graph / Facebook / WhatsApp / LinkedIn -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Formatiq" />
+    <meta property="og:locale" content="tr_TR" />
+    <meta property="og:title" content="Formatiq - Akademik Tez Format Denetleme Platformu" />
+    <meta property="og:description" content="Resmi enstitü tez yazım kurallarına göre saniyeler içinde Word (.docx) dosyanızı denetleyin, hataları görün ve otomatik düzeltin." />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Formatiq - Akademik Tez Format Denetleme Platformu" />
+    <meta name="twitter:description" content="Resmi enstitü tez yazım kurallarına göre saniyeler içinde Word (.docx) dosyanızı denetleyin, hataları görün ve otomatik düzeltin." />
+
+    <!-- Schema.org JSON-LD Structured Data for Google Rich Snippets -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Formatiq",
+        "applicationCategory": "EducationalApplication",
+        "operatingSystem": "All",
+        "inLanguage": "tr",
+        "description": "Akademik tez yazım kılavuzlarına göre otomatik OpenXML (.docx) format denetimi, sayfa düzeni simülasyonu ve akademik değerlendirme platformu.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "TRY"
+        },
+        "featureList": [
+          "Otomatik Word (.docx) Format Denetimi",
+          "30+ Parametreli Milimetrik Kenar Boşluğu & Tipografi Kontrolü",
+          "Kayıpsız Otomatik Hata Onarımı (.docx)",
+          "Resmi Enstitü Tez Yazım Kılavuzları Kütüphanesi",
+          "Canlı A4 Sayfa & Marj Simülatörü",
+          "Gemini Yapay Zeka Akademik Değerlendirmesi"
+        ]
+      }
+    </script>
+
+    <!-- Theme Initialization Script -->
+    <script>
+      (function() {
+        try {
+          var mode = localStorage.getItem('formatiq_theme_mode') || 'auto';
+          var isDark = mode === 'dark' || (mode === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (isDark) {
+            document.documentElement.classList.add('dark');
+            document.documentElement.setAttribute('data-theme', 'dark');
+            document.documentElement.style.colorScheme = 'dark';
+          } else {
+            document.documentElement.classList.remove('dark');
+            document.documentElement.setAttribute('data-theme', 'light');
+            document.documentElement.style.colorScheme = 'light';
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="antialiased selection:bg-blue-600 selection:text-white">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

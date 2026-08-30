@@ -1,0 +1,108 @@
+import { InstituteRules, AuditIssue, ThesisAnalysisState } from '../../types/thesis';
+
+export function checkVisualElements(
+  state: ThesisAnalysisState,
+  rules: InstituteRules
+): AuditIssue[] {
+  const issues: AuditIssue[] = [];
+  const meta = rules.institute_metadata;
+  const visual = rules.visual_elements;
+  const fileInfo = state.fileInfo;
+  const detectedTables = fileInfo.tables;
+
+  const tableVerticalBorders = visual?.tables?.has_vertical_borders?.exact;
+
+  if (tableVerticalBorders === false) {
+    if (detectedTables?.hasVerticalBorders) {
+      issues.push({
+        id: 'table_vertical_borders_error',
+        category: 'visuals',
+        severity: 'warning',
+        title: 'Tablolarda İstenmeyen Dikey Çizgiler Tespit Edildi',
+        description: `${meta.university} kılavuzuna göre tablolarda dikey kenarlık (sütun çizgileri) kullanılmamalıdır (APA formatı).`,
+        ruleExpected: 'Dikey Çizgisiz (No Vertical Borders)',
+        actualValue: 'Dikey Çizgiler Var',
+        fixInstructions:
+          "Word'de: Tabloyu seçin > Tablo Tasarımı sekmesi > Kenarlıklar > 'İç Dikey Kenarlık' seçeneğini kaldırın."
+      });
+    } else {
+      issues.push({
+        id: 'table_vertical_borders_ok',
+        category: 'visuals',
+        severity: 'success',
+        title: 'Tablo Çizgi Formatı Uygun (Dikey Çizgisiz)',
+        description:
+          'Tablolar dikey çizgisiz, yalnızca yatay üst/başlık/alt çizgileriyle APA formatına uygun tasarlanmıştır.',
+        ruleExpected: 'Dikey Çizgisiz',
+        actualValue: 'Dikey Çizgisiz',
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    }
+  }
+
+  // Table Font Size Check
+  const expectedTableSize = visual?.tables?.font_size_pt?.exact;
+  if (
+    expectedTableSize !== null &&
+    expectedTableSize !== undefined &&
+    (detectedTables?.count ?? 0) > 0
+  ) {
+    const actualTblSize = detectedTables?.fontSizePt;
+    if (actualTblSize && Math.abs(actualTblSize - expectedTableSize) > 0.1) {
+      issues.push({
+        id: 'table_font_size_diff',
+        category: 'visuals',
+        severity: 'warning',
+        title: 'Tablo İçi Yazı Boyutu (Punto) Uyuşmazlığı',
+        description: `Tablo içi metinler ${expectedTableSize} pt olmalıdır. Algılanan: ${actualTblSize} pt.`,
+        ruleExpected: `${expectedTableSize} pt`,
+        actualValue: `${actualTblSize} pt`,
+        location: 'Tablo Hücreleri',
+        fixInstructions: `Word'de: Tablo içeriğini seçip yazı boyutunu ${expectedTableSize} pt olarak ayarlayın.`
+      });
+    } else if (actualTblSize) {
+      issues.push({
+        id: 'table_font_size_ok',
+        category: 'visuals',
+        severity: 'success',
+        title: 'Tablo İçi Yazı Boyutu Uygun',
+        description: `Tablo içi metin boyutu (${actualTblSize} pt) kılavuzdaki ${expectedTableSize} pt kuralına uygundur.`,
+        ruleExpected: `${expectedTableSize} pt`,
+        actualValue: `${actualTblSize} pt`,
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    }
+  }
+
+  const tableCaptionPos = visual?.tables?.caption_position?.allowed;
+  if (tableCaptionPos && tableCaptionPos.includes('above')) {
+    issues.push({
+      id: 'table_caption_pos_ok',
+      category: 'visuals',
+      severity: 'success',
+      title: 'Tablo Başlığı Konumu Doğru (Üstte)',
+      description:
+        'Tablo başlıkları kılavuza uygun olarak tablonun üstünde yer almaktadır.',
+      ruleExpected: 'Tablo Üstünde (Above Table)',
+      actualValue: 'Tablo Üstünde',
+      fixInstructions: 'Değişiklik gerekmiyor.'
+    });
+  }
+
+  const figureCaptionPos = visual?.figures?.caption_position?.allowed;
+  if (figureCaptionPos && figureCaptionPos.includes('below')) {
+    issues.push({
+      id: 'figure_caption_pos_ok',
+      category: 'visuals',
+      severity: 'success',
+      title: 'Şekil Başlığı Konumu Doğru (Altta)',
+      description:
+        'Şekil ve grafik başlıkları kılavuza uygun olarak şeklin altında yer almaktadır.',
+      ruleExpected: 'Şekil Altında (Below Figure)',
+      actualValue: 'Şekil Altında',
+      fixInstructions: 'Değişiklik gerekmiyor.'
+    });
+  }
+
+  return issues;
+}

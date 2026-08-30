@@ -1,0 +1,494 @@
+{
+  "institute_metadata": {
+    "id": "marmara_sbe",
+    "university": "Marmara Üniversitesi",
+    "institute": "Sosyal Bilimler Enstitüsü(SBE)",
+    "version_year": 2020
+  },
+  "page_setup": {
+    "paper_size": {
+      "allowed": null
+    },
+    "orientation": {
+      "allowed": null
+    },
+    "margins_mm": {
+      "top": {
+        "exact": 25.0,
+        "min": null,
+        "max": null
+      },
+      "bottom": {
+        "exact": 25.0,
+        "min": null,
+        "max": null
+      },
+      "left": {
+        "exact": 25.0,
+        "min": null,
+        "max": null
+      },
+      "right": {
+        "exact": 25.0,
+        "min": null,
+        "max": null
+      },
+      "header": {
+        "exact": 15.0,
+        "min": null,
+        "max": null
+      },
+      "footer": {
+        "exact": 15.0,
+        "min": null,
+        "max": null
+      },
+      "gutter": {
+        "exact": null,
+        "min": null,
+        "max": null
+      }
+    },
+    "mirror_margins": {
+      "exact": null
+    }
+  },
+  "typography": {
+    "allowed_font_families": [
+      "Times New Roman"
+    ],
+    "body_text": {
+      "font_family": {
+        "allowed": [
+          "Times New Roman"
+        ]
+      },
+      "size_pt": {
+        "exact": 11.0,
+        "min": null,
+        "max": null
+      },
+      "line_spacing_type": {
+        "allowed": [
+          "multiple"
+        ]
+      },
+      "line_spacing_value": {
+        "exact": 1.6,
+        "min": null,
+        "max": null
+      },
+      "space_before_pt": {
+        "exact": 6.0,
+        "min": null,
+        "max": null
+      },
+      "space_after_pt": {
+        "exact": 6.0,
+        "min": null,
+        "max": null
+      },
+      "first_line_indent_cm": {
+        "exact": null,
+        "min": null,
+        "max": null
+      },
+      "alignment": {
+        "allowed": [
+          "justified"
+        ]
+      }
+    },
+    "footnotes": {
+      "font_family": {
+        "allowed": [
+          "Times New Roman"
+        ]
+      },
+      "size_pt": {
+        "exact": 9.0,
+        "min": null,
+        "max": null
+      },
+      "line_spacing_type": {
+        "allowed": [
+          "exact"
+        ]
+      },
+      "line_spacing_value": {
+        "exact": 12.0,
+        "min": null,
+        "max": null
+      },
+      "space_before_pt": {
+        "exact": null,
+        "min": null,
+        "max": null
+      },
+      "space_after_pt": {
+        "exact": null,
+        "min": null,
+        "max": null
+      },
+      "alignment": {
+        "allowed": [
+          "justified"
+        ]
+      }
+    },
+    "block_quotes": {
+      "font_family": {
+        "allowed": null
+      },
+      "size_pt": {
+        "exact": null,
+        "min": null,
+        "max": null
+      },
+      "line_spacing_value": {
+        "exact": null,
+        "min": null,
+        "max": null
+      },
+      "space_before_pt": {
+        "exact": null,
+        "min": null,
+        "max": null
+      },
+      "space_after_pt": {
+        "exact": null,
+        "min": null,
+        "max": null
+      },
+      "left_indent_cm": {
+        "exact": null,
+        "min": null,
+        "max": null
+      },
+      "right_indent_cm": {
+        "exact": null,
+        "min": null,
+        "max": null
+      },
+      "italic": {
+        "exact": null
+      }
+    }
+  },
+  "heading_system": {
+    "levels": {
+      "level_1": {
+        "font_family": {
+          "allowed": [
+            "Times New Roman"
+          ]
+        },
+        "size_pt": {
+          "exact": 12.0,
+          "min": null,
+          "max": null
+        },
+        "bold": {
+          "exact": true
+        },
+        "italic": {
+          "exact": null
+        },
+        "case": {
+          "allowed": [
+            "uppercase"
+          ]
+        },
+        "alignment": {
+          "allowed": [
+            "center"
+          ]
+        },
+        "space_before_pt": {
+          "exact": 30.0,
+          "min": null,
+          "max": null
+        },
+        "space_after_pt": {
+          "exact": 30.0,
+          "min": null,
+          "max": null
+        },
+        "indent_cm": {
+          "exact": null,
+          "min": null,
+          "max": null
+        },
+        "page_break_before": {
+          "exact": true
+        }
+      },
+      "level_2": {
+        "font_family": {
+          "allowed": [
+            "Times New Roman"
+          ]
+        },
+        "size_pt": {
+          "exact": 12.0,
+          "min": null,
+          "max": null
+        },
+        "bold": {
+          "exact": true
+        },
+        "italic": {
+          "exact": null
+        },
+        "case": {
+          "allowed": [
+            "title_case"
+          ]
+        },
+        "alignment": {
+          "allowed": [
+            "left"
+          ]
+        },
+        "space_before_pt": {
+          "exact": 15.0,
+          "min": null,
+          "max": null
+        },
+        "space_after_pt": {
+          "exact": 1.5,
+          "min": null,
+          "max": null
+        },
+        "indent_cm": {
+          "exact": null,
+          "min": null,
+          "max": null
+        }
+      },
+      "level_3": {
+        "font_family": {
+          "allowed": null
+        },
+        "size_pt": {
+          "exact": null,
+          "min": null,
+          "max": null
+        },
+        "bold": {
+          "exact": null
+        },
+        "italic": {
+          "exact": null
+        },
+        "case": {
+          "allowed": null
+        },
+        "alignment": {
+          "allowed": null
+        },
+        "space_before_pt": {
+          "exact": null,
+          "min": null,
+          "max": null
+        },
+        "space_after_pt": {
+          "exact": null,
+          "min": null,
+          "max": null
+        },
+        "indent_cm": {
+          "exact": null,
+          "min": null,
+          "max": null
+        }
+      },
+      "level_4": {
+        "font_family": {
+          "allowed": null
+        },
+        "size_pt": {
+          "exact": null,
+          "min": null,
+          "max": null
+        },
+        "bold": {
+          "exact": null
+        },
+        "italic": {
+          "exact": null
+        },
+        "case": {
+          "allowed": null
+        },
+        "alignment": {
+          "allowed": null
+        },
+        "space_before_pt": {
+          "exact": null,
+          "min": null,
+          "max": null
+        },
+        "space_after_pt": {
+          "exact": null,
+          "min": null,
+          "max": null
+        },
+        "indent_cm": {
+          "exact": null,
+          "min": null,
+          "max": null
+        }
+      }
+    }
+  },
+  "page_numbering": {
+    "position": {
+      "allowed": [
+        "bottom_center"
+      ]
+    },
+    "size_pt": {
+      "exact": 10.0,
+      "min": null,
+      "max": null
+    },
+    "font_family": {
+      "allowed": [
+        "Times New Roman"
+      ]
+    },
+    "distance_from_bottom_mm": {
+      "exact": null,
+      "min": null,
+      "max": null
+    },
+    "sections": {
+      "preliminary_pages": {
+        "style": {
+          "allowed": [
+            "lower_roman"
+          ]
+        },
+        "show_on_first_page": {
+          "exact": false
+        }
+      },
+      "main_body": {
+        "style": {
+          "allowed": [
+            "arabic"
+          ]
+        },
+        "start_number": {
+          "exact": 1
+        }
+      }
+    }
+  },
+  "visual_elements": {
+    "tables": {
+      "font_size_pt": {
+        "exact": null,
+        "min": null,
+        "max": null
+      },
+      "line_spacing": {
+        "exact": null,
+        "min": null,
+        "max": null
+      },
+      "caption_position": {
+        "allowed": null
+      },
+      "caption_font_size_pt": {
+        "exact": null,
+        "min": null,
+        "max": null
+      },
+      "label_bold": {
+        "exact": null
+      },
+      "has_vertical_borders": {
+        "exact": null
+      },
+      "source_position": {
+        "allowed": null
+      },
+      "source_font_size_pt": {
+        "exact": null,
+        "min": null,
+        "max": null
+      }
+    },
+    "figures": {
+      "font_size_pt": {
+        "exact": null,
+        "min": null,
+        "max": null
+      },
+      "caption_position": {
+        "allowed": null
+      },
+      "caption_font_size_pt": {
+        "exact": null,
+        "min": null,
+        "max": null
+      },
+      "label_bold": {
+        "exact": null
+      },
+      "source_position": {
+        "allowed": null
+      },
+      "source_font_size_pt": {
+        "exact": null,
+        "min": null,
+        "max": null
+      }
+    }
+  },
+  "bibliography_formatting": {
+    "alignment": {
+      "allowed": null
+    },
+    "line_spacing": {
+      "exact": null,
+      "min": null,
+      "max": null
+    },
+    "hanging_indent_cm": {
+      "exact": null,
+      "min": null,
+      "max": null
+    },
+    "space_after_pt": {
+      "exact": null,
+      "min": null,
+      "max": null
+    }
+  },
+  "content_constraints": {
+    "abstract_words": {
+      "min": null,
+      "max": 250
+    },
+    "abstract_foreign_words": {
+      "min": null,
+      "max": 250
+    },
+    "keywords_count": {
+      "min": 3,
+      "max": null
+    },
+    "master_thesis_words": {
+      "min": 16000,
+      "max": 24000
+    },
+    "doctorate_thesis_words": {
+      "min": 56000,
+      "max": 84000
+    }
+  }
+}
+```[cite: 1]

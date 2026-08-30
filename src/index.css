@@ -1,0 +1,202 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Smooth theme and fluid viewport scrolling */
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+html.dark,
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  -webkit-tap-highlight-color: transparent;
+  background-color: #F8FAFC;
+  color: #0F172A;
+}
+
+.dark body,
+html.dark body,
+[data-theme="dark"] body,
+html.dark {
+  background-color: #0F172A;
+  color: #F1F5F9;
+}
+
+/* ═════════════════════════════════════════════════════════════════════════ */
+/* ULTRA-SMOOTH THEME TRANSITION SYSTEM                                     */
+/* ═════════════════════════════════════════════════════════════════════════ */
+
+/* 1. Global CSS Fallback Transition */
+html.theme-transitioning,
+html.theme-transitioning body,
+html.theme-transitioning header,
+html.theme-transitioning main,
+html.theme-transitioning footer,
+html.theme-transitioning nav,
+html.theme-transitioning button,
+html.theme-transitioning input,
+html.theme-transitioning select,
+html.theme-transitioning textarea,
+html.theme-transitioning svg,
+html.theme-transitioning [class*="bg-"],
+html.theme-transitioning [class*="border-"],
+html.theme-transitioning [class*="text-"],
+html.theme-transitioning [class*="shadow-"] {
+  transition: background-color 380ms cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 380ms cubic-bezier(0.16, 1, 0.3, 1),
+              color 380ms cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 380ms cubic-bezier(0.16, 1, 0.3, 1),
+              fill 380ms cubic-bezier(0.16, 1, 0.3, 1),
+              stroke 380ms cubic-bezier(0.16, 1, 0.3, 1) !important;
+  transition-delay: 0s !important;
+}
+
+/* 2. Modern View Transitions API - Cinematic Cross-Fade */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 380ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+::view-transition-old(root) {
+  animation-name: theme-view-fade-out;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  animation-name: theme-view-fade-in;
+  mix-blend-mode: normal;
+}
+
+@keyframes theme-view-fade-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.995);
+  }
+}
+
+@keyframes theme-view-fade-in {
+  from {
+    opacity: 0;
+    transform: scale(1.005);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Custom subtle scrollbars for academic dashboard */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.4);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.6);
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(71, 85, 105, 0.5);
+}
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.7);
+}
+
+/* Utility to hide scrollbar while retaining scroll capability */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Docx Preview Document Workspace Canvas */
+.docx-wrapper {
+  background-color: transparent !important;
+  padding: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-height: 100% !important;
+  margin: 0 auto !important;
+  box-sizing: border-box !important;
+}
+
+@media (min-width: 640px) {
+  .docx-wrapper {
+    padding: 0 !important;
+  }
+}
+
+/* Individual A4 Page Paper Sheets */
+.docx-wrapper > section.docx,
+section.docx {
+  /* Natural A4 paper shadow and crisp pure white presentation */
+  background-color: #ffffff !important;
+  color: #1e293b !important;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.08), 0 2px 4px -2px rgba(0, 0, 0, 0.04), 0 0 0 1px rgba(0, 0, 0, 0.06) !important;
+  margin-top: 0 !important;
+  margin-bottom: 16px !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  border-radius: 2px !important;
+  box-sizing: border-box !important;
+  min-height: 297mm;
+  height: auto !important;
+  overflow: visible !important;
+}
+
+@media (min-width: 640px) {
+  .docx-wrapper > section.docx,
+  section.docx {
+    margin-bottom: 24px !important;
+  }
+}
+
+/* Dark mode adjustment for document canvas shadows */
+.dark section.docx {
+  box-shadow: 0 12px 30px -5px rgba(0, 0, 0, 0.7), 0 8px 12px -6px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
+}
+
+/* Ensure no unwanted gray background between lines, paragraphs, articles or spans inside A4 paper */
+section.docx article,
+section.docx p,
+section.docx span,
+section.docx div,
+section.docx h1,
+section.docx h2,
+section.docx h3,
+section.docx h4,
+section.docx h5,
+section.docx h6 {
+  background-color: transparent !important;
+}
+
+/* Ensure document tables preserve their formatting */
+section.docx table {
+  background-color: transparent;
+}
+
+
+

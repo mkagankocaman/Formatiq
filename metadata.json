@@ -1,0 +1,6 @@
+{
+  "name": "Formatiq",
+  "description": "Yüksek lisans ve doktora öğrencilerinin tezlerini bağlı oldukları enstitülerin tez yazım kurallarına göre otomatik denetleyen, detaylı rapor sunan ve düzeltme rehberi üreten sistem.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
