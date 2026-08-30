@@ -249,6 +249,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
           onResetZoom={handleResetZoom}
           onToggleFullscreen={handleToggleFullscreen}
           onDownloadDocx={onDownloadDocx}
+          onStartPreview={handleStart}
           onStopPreview={handleStop}
           onClose={isFullscreen ? () => setIsFullscreen(false) : onClose}
         />
