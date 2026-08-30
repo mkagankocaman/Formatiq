@@ -34,7 +34,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
   const [autoFitScale, setAutoFitScale] = useState(1);
   const [isNameModalOpen, setIsNameModalOpen] = useState(false);
 
-  // Auto-fit calculation based on container clientWidth
+  // Auto-fit calculation based on container clientWidth (optimized for mobile 360px-430px up to 4K)
   const updateAutoFitScale = useCallback(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -43,9 +43,12 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     if (availableWidth <= 0) return; // Skip calculation if tab is hidden (width is 0)
 
     const standardPageWidth = 794; // approx A4 width in px at 96 DPI
+    const isMobile = availableWidth < 640;
+    const horizontalMargin = isMobile ? 16 : 48;
 
-    if (availableWidth < standardPageWidth + 48) {
-      const calculated = Math.max(0.35, Math.min(1.0, (availableWidth - 32) / standardPageWidth));
+    if (availableWidth < standardPageWidth + horizontalMargin) {
+      const availableContentWidth = availableWidth - (isMobile ? 16 : 32);
+      const calculated = Math.max(0.25, Math.min(1.0, availableContentWidth / standardPageWidth));
       setAutoFitScale(calculated);
     } else {
       setAutoFitScale(1.0);
@@ -209,7 +212,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
 
   return (
     <div
-      className={`bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 rounded-2xl overflow-hidden shadow-xs flex flex-col transition-all duration-150 ${
+      className={`bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 rounded-2xl overflow-hidden shadow-xs flex flex-col viewer-fullscreen-transition ${
         isFullscreen
           ? 'fixed inset-0 z-[100] rounded-none border-none shadow-2xl h-screen w-screen bg-slate-900'
           : className

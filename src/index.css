@@ -208,5 +208,16 @@ section.docx article {
   }
 }
 
+/* ═════════════════════════════════════════════════════════════════════════ */
+/* GPU-ACCELERATED FLUID FULLSCREEN TRANSITION                              */
+/* Syncs to native screen refresh rate (60Hz / 90Hz / 120Hz / 144Hz)       */
+/* ═════════════════════════════════════════════════════════════════════════ */
+.viewer-fullscreen-transition {
+  transition: all 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, opacity;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+}
+
 
 

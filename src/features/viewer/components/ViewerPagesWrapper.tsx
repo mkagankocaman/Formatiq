@@ -30,8 +30,8 @@ export const ViewerPagesWrapper: React.FC<ViewerPagesWrapperProps> = ({
   return (
     <div
       ref={containerRef}
-      className={`relative w-full overflow-auto p-3 sm:p-6 bg-slate-100 dark:bg-slate-950 flex flex-col items-center custom-viewer-scroll transition-all ${
-        isFullscreen ? 'h-full min-h-0 flex-1' : 'min-h-[420px] max-h-[75vh]'
+      className={`relative w-full overflow-auto p-2 sm:p-6 bg-slate-100 dark:bg-slate-950 flex flex-col items-center custom-viewer-scroll transition-all ${
+        isFullscreen ? 'h-full min-h-0 flex-1' : 'min-h-[380px] sm:min-h-[420px] max-h-[75vh]'
       }`}
       style={{
         touchAction: 'pan-x pan-y',
@@ -40,9 +40,9 @@ export const ViewerPagesWrapper: React.FC<ViewerPagesWrapperProps> = ({
     >
       {/* Unstarted / Manual Trigger Card */}
       {!isStarted && !loading && !error && (
-        <div className="my-auto max-w-md w-full bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 text-center space-y-4 shadow-sm">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-blue-50 dark:bg-blue-950/80 border border-blue-100 dark:border-blue-800/80 flex items-center justify-center text-blue-600 dark:text-blue-400 shadow-xs">
-            <FileText className="w-7 h-7" />
+        <div className="my-auto max-w-md w-full bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-8 text-center space-y-4 shadow-sm">
+          <div className="w-12 h-12 sm:w-14 sm:h-14 mx-auto rounded-2xl bg-blue-50 dark:bg-blue-950/80 border border-blue-100 dark:border-blue-800/80 flex items-center justify-center text-blue-600 dark:text-blue-400 shadow-xs">
+            <FileText className="w-6 h-6 sm:w-7 sm:h-7" />
           </div>
 
           <div className="space-y-1.5">
