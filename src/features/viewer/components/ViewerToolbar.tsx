@@ -99,23 +99,24 @@ export const ViewerToolbar: React.FC<ViewerToolbarProps> = ({
             <button
               type="button"
               onClick={onZoomOut}
-              className="p-1 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded hover:bg-white dark:hover:bg-slate-700 cursor-pointer"
+              className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-md hover:bg-white dark:hover:bg-slate-700 cursor-pointer active:scale-95 transition-all"
               title="Küçült"
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
-            <button
-              type="button"
-              onClick={onResetZoom}
-              className="px-1 sm:px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
-              title="Ölçeği Sıfırla"
+
+            {/* Static Non-Clickable Percentage Badge */}
+            <span
+              className="px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-300 select-none pointer-events-none min-w-[34px] text-center tabular-nums"
+              title={`Ölçek: %${Math.round(effectiveScale * 100)}`}
             >
               %{Math.round(effectiveScale * 100)}
-            </button>
+            </span>
+
             <button
               type="button"
               onClick={onZoomIn}
-              className="p-1 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded hover:bg-white dark:hover:bg-slate-700 cursor-pointer"
+              className="w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-md hover:bg-white dark:hover:bg-slate-700 cursor-pointer active:scale-95 transition-all"
               title="Büyüt"
             >
               <ZoomIn className="w-3.5 h-3.5" />
