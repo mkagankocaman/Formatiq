@@ -324,16 +324,16 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
         animate={
           isFullscreen
             ? {
-                scale: 1,
-                opacity: 1
+                scale: [0.94, 1],
+                opacity: [0.85, 1]
               }
             : {
-                scale: 1,
-                opacity: 1
+                scale: [0.98, 1],
+                opacity: [0.9, 1]
               }
         }
         transition={{
-          duration: 0.26,
+          duration: 0.28,
           ease: [0.16, 1, 0.3, 1]
         }}
         onAnimationComplete={() => {
