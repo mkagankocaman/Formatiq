@@ -234,16 +234,25 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
   return (
     <div
       ref={outerWrapperRef}
-      className={`relative w-full ${isFullscreen ? '' : className}`}
-      style={isFullscreen && placeholderHeight ? { minHeight: `${placeholderHeight}px` } : undefined}
+      className={`relative w-full ${className}`}
     >
       <motion.div
-        layout
+        animate={
+          isFullscreen
+            ? {
+                scale: 1,
+                opacity: 1
+              }
+            : {
+                scale: 1,
+                opacity: 1
+              }
+        }
         transition={{
-          duration: 0.32,
+          duration: 0.26,
           ease: [0.16, 1, 0.3, 1]
         }}
-        onLayoutAnimationComplete={() => {
+        onAnimationComplete={() => {
           updateAutoFitScale();
         }}
         className={`bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 overflow-hidden shadow-xs flex flex-col will-change-transform ${

@@ -209,12 +209,13 @@ section.docx article {
 }
 
 /* ═════════════════════════════════════════════════════════════════════════ */
-/* GPU-ACCELERATED FLUID GALLERY LIGHTBOX FLIP TRANSITIONS                  */
+/* GPU-ACCELERATED FLUID GALLERY LIGHTBOX TRANSITIONS                       */
 /* ═════════════════════════════════════════════════════════════════════════ */
 .will-change-transform {
-  will-change: transform, width, height, border-radius;
+  will-change: transform, opacity;
   transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
+  -webkit-font-smoothing: subpixel-antialiased;
 }
 
 
