@@ -34,8 +34,11 @@ function getDominant<T extends string | number>(
   return bestKey as T;
 }
 
-export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedDocxData> {
-  const zip = await JSZip.loadAsync(fileOrBlob);
+export async function parseDocxFile(fileOrBlob: Blob | File | ArrayBuffer | Uint8Array): Promise<ExtractedDocxData> {
+  const data = typeof (fileOrBlob as any)?.arrayBuffer === 'function'
+    ? await (fileOrBlob as any).arrayBuffer()
+    : fileOrBlob;
+  const zip = await JSZip.loadAsync(data);
   const parser = new DOMParser();
 
   // 1. Read word/styles.xml to extract style map and document defaults
@@ -222,7 +225,19 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
     }
 
     // Check if Caption (Tablo X: ..., Şekil X: ...)
+    // Check if Caption (Tablo X: ..., Şekil X: ...)
     const isCaption = /^(Tablo|Şekil|Table|Figure|Resim|Grafik)\s+\d+[\.:\s]/i.test(pText) || /caption/i.test(pStyle);
+
+    // Filter TOC / Fihrist dot leaders (e.g. "1. Giriş.................... 1")
+    const isTocOrLeader = /toc|fihrist|tableofcontent/i.test(pStyle) ||
+      /\.{3,}|\u2026{2,}/.test(pText) ||
+      /\.{2,}\s*\d+$/.test(pText) ||
+      /\t\d+$/.test(pText);
+
+    // Filter guidance / descriptive notes and long body sentences
+    const isInstructionOrSentence = (pText.startsWith('{') && pText.endsWith('}')) ||
+      (pText.startsWith('[') && pText.endsWith(']')) ||
+      (pText.endsWith('.') && pText.length > 45 && !/^\d+\.\s+[A-ZÇĞİÖŞÜ\s]+$/.test(pText));
 
     // Check if Heading
     const outlineNode = pPr?.getElementsByTagName('w:outlineLvl')[0];
@@ -233,21 +248,21 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
     const isH3Style = /heading\s*3|ba[sş]l[iı]k\s*3/i.test(pStyle);
     const isH4Style = /heading\s*4|ba[sş]l[iı]k\s*4/i.test(pStyle);
 
-    const isL1Text = /^(BÖLÜM\s+[IVXLCDM\d]+|(?:BİRİNCİ|İKİNCİ|ÜÇÜNCÜ|DÖRDÜNCÜ|BEŞİNCİ|ALTINCI)\s*BÖLÜM|\d+\.\s+[A-ZÇĞİÖŞÜ\s]+|GİRİŞ|SONUÇ|ÖZ|ÖNSÖZ|KAYNAKÇA|KAYNAKLAR|REFERENCES|ÖZET|ABSTRACT|İÇİNDEKİLER|TABLOLAR LİSTESİ|ŞEKİLLER LİSTESİ|KISALTMALAR|EKLER)/iu.test(pText);
+    const isL1Text = /^(BÖLÜM\s+[IVXLCDM\d]+|(?:BİRİNCİ|İKİNCİ|ÜÇÜNCÜ|DÖRDÜNCÜ|BEŞİNCİ|ALTINCI)\s*BÖLÜM|\d+\.\s+[A-ZÇĞİÖŞÜ\s]{3,}|GİRİŞ|SONUÇ|ÖZ|ÖNSÖZ|KAYNAKÇA|KAYNAKLAR|REFERENCES|ÖZET|ABSTRACT|İÇİNDEKİLER|TABLOLAR LİSTESİ|ŞEKİLLER LİSTESİ|KISALTMALAR|EKLER|ÖZGEÇMİŞ)$/iu.test(pText);
     const isL4Text = /^(\d+\.\d+\.\d+\.\d+\.?\s+[A-ZÇĞİÖŞÜa-zçğıöşü])/i.test(pText);
     const isL3Text = !isL4Text && /^(\d+\.\d+\.\d+\.?\s+[A-ZÇĞİÖŞÜa-zçğıöşü])/i.test(pText);
     const isL2Text = !isL3Text && !isL4Text && /^(\d+\.\d+\.?\s+[A-ZÇĞİÖŞÜa-zçğıöşü])/i.test(pText);
 
     let detectedLevel = 0;
-    if (!isInsideTable) {
+    if (!isInsideTable && !isTocOrLeader && !isInstructionOrSentence) {
       if (outlineVal === 0) detectedLevel = 1;
       else if (outlineVal === 1) detectedLevel = 2;
       else if (outlineVal === 2) detectedLevel = 3;
       else if (outlineVal === 3) detectedLevel = 4;
+      else if (isH4Style || (isL4Text && pText.length < 120 && !pText.endsWith('.'))) detectedLevel = 4;
+      else if (isH3Style || (isL3Text && pText.length < 120 && !pText.endsWith('.'))) detectedLevel = 3;
+      else if (isH2Style || (isL2Text && pText.length < 120 && !pText.endsWith('.'))) detectedLevel = 2;
       else if (isH1Style || (isL1Text && pText.length < 90)) detectedLevel = 1;
-      else if (isH4Style || (isL4Text && pText.length < 150)) detectedLevel = 4;
-      else if (isH3Style || (isL3Text && pText.length < 150)) detectedLevel = 3;
-      else if (isH2Style || (isL2Text && pText.length < 150)) detectedLevel = 2;
     }
 
     const isHeading = detectedLevel > 0;
@@ -261,11 +276,15 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
     const pSzNode = pRPr?.getElementsByTagName('w:sz')[0] || pRPr?.getElementsByTagName('w:szCs')[0];
     const pSize = pSzNode ? (parseInt(pSzNode.getAttribute('w:val') || '', 10) / 2) : styleDefaults.fontSizePt;
 
+    const pBNode = pRPr?.getElementsByTagName('w:b')[0];
+    const isPBold = !!(pBNode && pBNode.getAttribute('w:val') !== '0' && pBNode.getAttribute('w:val') !== 'false');
+    const isPItalic = !!(pRPr?.getElementsByTagName('w:i')[0] && pRPr?.getElementsByTagName('w:i')[0].getAttribute('w:val') !== '0' && pRPr?.getElementsByTagName('w:i')[0].getAttribute('w:val') !== 'false');
+
     // Runs fonts, sizes, bold, italic
-    let isHeadingBold = false;
-    let isHeadingItalic = false;
-    let dominantRunSizePt = pSize;
-    let dominantRunFont = pFont;
+    let isHeadingBold = isPBold;
+    let isHeadingItalic = isPItalic;
+    const runSizeWeights: Record<number, number> = {};
+    const runFontWeights: Record<string, number> = {};
 
     runs.forEach(r => {
       let rText = '';
@@ -295,8 +314,12 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
         }
 
         const b = rPr.getElementsByTagName('w:b')[0];
-        if (b && b.getAttribute('w:val') !== '0' && b.getAttribute('w:val') !== 'false') {
-          isHeadingBold = true;
+        if (b) {
+          if (b.getAttribute('w:val') === '0' || b.getAttribute('w:val') === 'false') {
+            isHeadingBold = false;
+          } else {
+            isHeadingBold = true;
+          }
         }
 
         const i = rPr.getElementsByTagName('w:i')[0];
@@ -305,8 +328,10 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
         }
       }
 
-      dominantRunSizePt = runSize;
-      dominantRunFont = runFont;
+      if (rText.trim()) {
+        runSizeWeights[runSize] = (runSizeWeights[runSize] || 0) + charWeight;
+        runFontWeights[runFont] = (runFontWeights[runFont] || 0) + charWeight;
+      }
 
       if (isInsideTable) {
         tableFontCharCount[runFont] = (tableFontCharCount[runFont] || 0) + charWeight;
@@ -319,6 +344,9 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
         sizeCharCount[runSize] = (sizeCharCount[runSize] || 0) + charWeight;
       }
     });
+
+    const dominantRunSizePt = Object.keys(runSizeWeights).length > 0 ? getDominant<number>(runSizeWeights, pSize) : pSize;
+    const dominantRunFont = Object.keys(runFontWeights).length > 0 ? getDominant<string>(runFontWeights, pFont) : pFont;
 
     const hasPageBreak = pPr?.getElementsByTagName('w:pageBreakBefore').length > 0 ||
       (idx > 0 && paragraphNodes[idx - 1]?.getElementsByTagName('w:br')[0]?.getAttribute('w:type') === 'page');
@@ -567,7 +595,7 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
     text: fullText,
     fileInfo: {
       name: (fileOrBlob as File).name || 'document.docx',
-      sizeKb: Math.round(fileOrBlob.size / 1024),
+      sizeKb: Math.round(((fileOrBlob as any).size ?? (fileOrBlob as any).byteLength ?? 0) / 1024),
       detectedFontFamily,
       detectedFontSizePt,
       detectedLineSpacing,

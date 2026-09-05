@@ -64,9 +64,13 @@ export function checkHeadings(
       }
 
       // Check Font Size
-      if (l1ExpectedSize) {
+      const l1ExactSize = l1Rule.size_pt?.exact;
+      const l1MinSize = l1Rule.size_pt?.min;
+      const l1MaxSize = l1Rule.size_pt?.max;
+
+      if (l1ExactSize != null) {
         const wrongSizeL1 = detectedL1s.find(
-          (h) => h.fontSizePt && Math.abs(h.fontSizePt - l1ExpectedSize) > 0.1
+          (h) => h.fontSizePt && Math.abs(h.fontSizePt - l1ExactSize) > 0.1
         );
         if (wrongSizeL1) {
           issues.push({
@@ -74,11 +78,11 @@ export function checkHeadings(
             category: 'headings',
             severity: 'critical',
             title: '1. Düzey Başlık Punto Uyuşmazlığı',
-            description: `1. Düzey başlıklar ${l1ExpectedSize} pt olmalıdır. Algılanan: ${wrongSizeL1.fontSizePt} pt ("${wrongSizeL1.text}").`,
-            ruleExpected: `${l1ExpectedSize} pt`,
+            description: `1. Düzey başlıklar ${l1ExactSize} pt olmalıdır. Algılanan: ${wrongSizeL1.fontSizePt} pt ("${wrongSizeL1.text}").`,
+            ruleExpected: `${l1ExactSize} pt`,
             actualValue: `${wrongSizeL1.fontSizePt} pt`,
             location: wrongSizeL1.text,
-            fixInstructions: `Word'de Başlık 1 stilinin yazı boyutunu ${l1ExpectedSize} pt yapın.`
+            fixInstructions: `Word'de Başlık 1 stilinin yazı boyutunu ${l1ExactSize} pt yapın.`
           });
         } else {
           issues.push({
@@ -86,9 +90,46 @@ export function checkHeadings(
             category: 'headings',
             severity: 'success',
             title: '1. Düzey Başlık Yazı Boyutu Uygun',
-            description: `1. Düzey başlıklar enstitü standardı olan ${l1ExpectedSize} pt ile uyumludur.`,
-            ruleExpected: `${l1ExpectedSize} pt`,
-            actualValue: `${l1ExpectedSize} pt`,
+            description: `1. Düzey başlıklar enstitü standardı olan ${l1ExactSize} pt ile uyumludur.`,
+            ruleExpected: `${l1ExactSize} pt`,
+            actualValue: `${l1ExactSize} pt`,
+            fixInstructions: 'Değişiklik gerekmiyor.'
+          });
+        }
+      } else if (l1MinSize != null || l1MaxSize != null) {
+        const wrongSizeL1 = detectedL1s.find(
+          (h) =>
+            h.fontSizePt &&
+            ((l1MinSize != null && h.fontSizePt < l1MinSize - 0.1) ||
+              (l1MaxSize != null && h.fontSizePt > l1MaxSize + 0.1))
+        );
+        const expRange =
+          l1MinSize != null && l1MaxSize != null
+            ? `${l1MinSize} - ${l1MaxSize} pt`
+            : l1MinSize != null
+            ? `En az ${l1MinSize} pt`
+            : `En fazla ${l1MaxSize} pt`;
+        if (wrongSizeL1) {
+          issues.push({
+            id: 'heading_l1_size_error',
+            category: 'headings',
+            severity: 'critical',
+            title: '1. Düzey Başlık Punto Uyuşmazlığı',
+            description: `1. Düzey başlıklar ${expRange} aralığında olmalıdır. Algılanan: ${wrongSizeL1.fontSizePt} pt ("${wrongSizeL1.text}").`,
+            ruleExpected: expRange,
+            actualValue: `${wrongSizeL1.fontSizePt} pt`,
+            location: wrongSizeL1.text,
+            fixInstructions: `Word'de Başlık 1 stilinin yazı boyutunu ${expRange} aralığına getirin.`
+          });
+        } else {
+          issues.push({
+            id: 'heading_l1_size_ok',
+            category: 'headings',
+            severity: 'success',
+            title: '1. Düzey Başlık Yazı Boyutu Uygun',
+            description: `1. Düzey başlıklar izin verilen ${expRange} aralığına uygundur.`,
+            ruleExpected: expRange,
+            actualValue: `${detectedL1s[0]?.fontSizePt || l1MinSize} pt`,
             fixInstructions: 'Değişiklik gerekmiyor.'
           });
         }
@@ -111,14 +152,16 @@ export function checkHeadings(
   // Level 2 Subheadings
   const l2Rule = headings?.levels?.level_2;
   if (l2Rule) {
-    const l2Size = l2Rule.size_pt?.exact;
+    const l2Exact = l2Rule.size_pt?.exact;
+    const l2Min = l2Rule.size_pt?.min;
+    const l2Max = l2Rule.size_pt?.max;
     const l2Case = l2Rule.case?.allowed;
     const detectedL2s = headingsList.filter((h) => h.level === 2);
 
     if (detectedL2s.length > 0) {
-      if (l2Size) {
+      if (l2Exact != null) {
         const wrongSizeL2 = detectedL2s.find(
-          (h) => h.fontSizePt && Math.abs(h.fontSizePt - l2Size) > 0.1
+          (h) => h.fontSizePt && Math.abs(h.fontSizePt - l2Exact) > 0.1
         );
         if (wrongSizeL2) {
           issues.push({
@@ -126,11 +169,11 @@ export function checkHeadings(
             category: 'headings',
             severity: 'warning',
             title: '2. Düzey Alt Başlık Punto Uyuşmazlığı',
-            description: `2. Düzey alt başlıklar ${l2Size} pt olmalıdır. Algılanan: ${wrongSizeL2.fontSizePt} pt ("${wrongSizeL2.text}").`,
-            ruleExpected: `${l2Size} pt, Kalın`,
+            description: `2. Düzey alt başlıklar ${l2Exact} pt olmalıdır. Algılanan: ${wrongSizeL2.fontSizePt} pt ("${wrongSizeL2.text}").`,
+            ruleExpected: `${l2Exact} pt, Kalın`,
             actualValue: `${wrongSizeL2.fontSizePt} pt`,
             location: wrongSizeL2.text,
-            fixInstructions: `Word'de Başlık 2 stilinin yazı boyutunu ${l2Size} pt yapın.`
+            fixInstructions: `Word'de Başlık 2 stilinin yazı boyutunu ${l2Exact} pt yapın.`
           });
         } else {
           issues.push({
@@ -138,9 +181,46 @@ export function checkHeadings(
             category: 'headings',
             severity: 'success',
             title: '2. Düzey Alt Başlık Yapısı Uygun',
-            description: `2. Düzey alt başlıklar (${detectedL2s.length} adet tespit edildi) ${l2Size} pt kılavuz standartlarına uygundur.`,
-            ruleExpected: `${l2Size} pt, Kalın, ${l2Case?.join('/') || 'Başlık Düzeni'}`,
-            actualValue: `${detectedL2s[0]?.fontSizePt || l2Size} pt`,
+            description: `2. Düzey alt başlıklar (${detectedL2s.length} adet tespit edildi) ${l2Exact} pt kılavuz standartlarına uygundur.`,
+            ruleExpected: `${l2Exact} pt, Kalın, ${l2Case?.join('/') || 'Başlık Düzeni'}`,
+            actualValue: `${detectedL2s[0]?.fontSizePt || l2Exact} pt`,
+            fixInstructions: 'Değişiklik gerekmiyor.'
+          });
+        }
+      } else if (l2Min != null || l2Max != null) {
+        const expRange =
+          l2Min != null && l2Max != null
+            ? `${l2Min} - ${l2Max} pt`
+            : l2Min != null
+            ? `En az ${l2Min} pt`
+            : `En fazla ${l2Max} pt`;
+        const wrongSizeL2 = detectedL2s.find(
+          (h) =>
+            h.fontSizePt &&
+            ((l2Min != null && h.fontSizePt < l2Min - 0.1) ||
+              (l2Max != null && h.fontSizePt > l2Max + 0.1))
+        );
+        if (wrongSizeL2) {
+          issues.push({
+            id: 'heading_l2_size_error',
+            category: 'headings',
+            severity: 'warning',
+            title: '2. Düzey Alt Başlık Punto Uyuşmazlığı',
+            description: `2. Düzey alt başlıklar ${expRange} aralığında olmalıdır. Algılanan: ${wrongSizeL2.fontSizePt} pt ("${wrongSizeL2.text}").`,
+            ruleExpected: `${expRange}, Kalın`,
+            actualValue: `${wrongSizeL2.fontSizePt} pt`,
+            location: wrongSizeL2.text,
+            fixInstructions: `Word'de Başlık 2 stilinin yazı boyutunu ${expRange} aralığına ayarlayın.`
+          });
+        } else {
+          issues.push({
+            id: 'heading_l2_check_ok',
+            category: 'headings',
+            severity: 'success',
+            title: '2. Düzey Alt Başlık Yapısı Uygun',
+            description: `2. Düzey alt başlıklar (${detectedL2s.length} adet tespit edildi) ${expRange} kılavuz aralığına uygundur.`,
+            ruleExpected: `${expRange}, Kalın`,
+            actualValue: `${detectedL2s[0]?.fontSizePt || l2Min} pt`,
             fixInstructions: 'Değişiklik gerekmiyor.'
           });
         }
@@ -162,8 +242,8 @@ export function checkHeadings(
         category: 'headings',
         severity: 'info',
         title: '2. Düzey Alt Başlık Standardı',
-        description: `Belgede 2. düzey alt başlık tespit edilmedi. Gerekmesi durumunda kılavuz standardı ${l2Size || 12} pt Kalın geçerlidir.`,
-        ruleExpected: `${l2Size || 12} pt, Kalın`,
+        description: `Belgede 2. düzey alt başlık tespit edilmedi. Gerekmesi durumunda kılavuz standardı geçerlidir.`,
+        ruleExpected: `${l2Exact || l2Min || 12} pt, Kalın`,
         actualValue: 'Tespit Edilmedi',
         fixInstructions: 'Değişiklik gerekmiyor.'
       });
@@ -177,20 +257,75 @@ export function checkHeadings(
   const detectedL4s = headingsList.filter((h) => h.level === 4);
 
   if (l3Rule && detectedL3s.length > 0) {
-    const l3Size = l3Rule.size_pt?.exact;
-    const wrongSizeL3 = l3Size ? detectedL3s.find((h) => h.fontSizePt && Math.abs(h.fontSizePt - l3Size) > 0.1) : undefined;
-    if (wrongSizeL3) {
-      issues.push({
-        id: 'heading_l3_size_diff',
-        category: 'headings',
-        severity: 'warning',
-        title: '3. Düzey Başlık Punto Uyuşmazlığı',
-        description: `3. Düzey başlıklar ${l3Size} pt olmalıdır. Algılanan: ${wrongSizeL3.fontSizePt} pt ("${wrongSizeL3.text}").`,
-        ruleExpected: `${l3Size} pt`,
-        actualValue: `${wrongSizeL3.fontSizePt} pt`,
-        location: wrongSizeL3.text,
-        fixInstructions: `Word'de Başlık 3 stilinin yazı boyutunu ${l3Size} pt yapın.`
-      });
+    const l3Exact = l3Rule.size_pt?.exact;
+    const l3Min = l3Rule.size_pt?.min;
+    const l3Max = l3Rule.size_pt?.max;
+
+    if (l3Exact != null) {
+      const wrongSizeL3 = detectedL3s.find(
+        (h) => h.fontSizePt && Math.abs(h.fontSizePt - l3Exact) > 0.1
+      );
+      if (wrongSizeL3) {
+        issues.push({
+          id: 'heading_l3_size_diff',
+          category: 'headings',
+          severity: 'warning',
+          title: '3. Düzey Başlık Punto Uyuşmazlığı',
+          description: `3. Düzey başlıklar ${l3Exact} pt olmalıdır. Algılanan: ${wrongSizeL3.fontSizePt} pt ("${wrongSizeL3.text}").`,
+          ruleExpected: `${l3Exact} pt`,
+          actualValue: `${wrongSizeL3.fontSizePt} pt`,
+          location: wrongSizeL3.text,
+          fixInstructions: `Word'de Başlık 3 stilinin yazı boyutunu ${l3Exact} pt yapın.`
+        });
+      } else {
+        issues.push({
+          id: 'heading_l3_check_ok',
+          category: 'headings',
+          severity: 'success',
+          title: '3. Düzey Alt Başlık Biçimi Uygun',
+          description: `3. Düzey alt başlıklar (${detectedL3s.length} adet) kılavuz standartlarına uygundur.`,
+          ruleExpected: `${l3Exact} pt, Kalın`,
+          actualValue: `${detectedL3s[0]?.fontSizePt || l3Exact} pt`,
+          fixInstructions: 'Değişiklik gerekmiyor.'
+        });
+      }
+    } else if (l3Min != null || l3Max != null) {
+      const expRange =
+        l3Min != null && l3Max != null
+          ? `${l3Min} - ${l3Max} pt`
+          : l3Min != null
+          ? `En az ${l3Min} pt`
+          : `En fazla ${l3Max} pt`;
+      const wrongSizeL3 = detectedL3s.find(
+        (h) =>
+          h.fontSizePt &&
+          ((l3Min != null && h.fontSizePt < l3Min - 0.1) ||
+            (l3Max != null && h.fontSizePt > l3Max + 0.1))
+      );
+      if (wrongSizeL3) {
+        issues.push({
+          id: 'heading_l3_size_diff',
+          category: 'headings',
+          severity: 'warning',
+          title: '3. Düzey Başlık Punto Uyuşmazlığı',
+          description: `3. Düzey başlıklar ${expRange} aralığında olmalıdır. Algılanan: ${wrongSizeL3.fontSizePt} pt ("${wrongSizeL3.text}").`,
+          ruleExpected: expRange,
+          actualValue: `${wrongSizeL3.fontSizePt} pt`,
+          location: wrongSizeL3.text,
+          fixInstructions: `Word'de Başlık 3 stilinin yazı boyutunu ${expRange} aralığına ayarlayın.`
+        });
+      } else {
+        issues.push({
+          id: 'heading_l3_check_ok',
+          category: 'headings',
+          severity: 'success',
+          title: '3. Düzey Alt Başlık Biçimi Uygun',
+          description: `3. Düzey alt başlıklar (${detectedL3s.length} adet) kılavuz standartlarına uygundur.`,
+          ruleExpected: `${expRange}, Kalın`,
+          actualValue: `${detectedL3s[0]?.fontSizePt || l3Min} pt`,
+          fixInstructions: 'Değişiklik gerekmiyor.'
+        });
+      }
     } else {
       issues.push({
         id: 'heading_l3_check_ok',
@@ -198,8 +333,8 @@ export function checkHeadings(
         severity: 'success',
         title: '3. Düzey Alt Başlık Biçimi Uygun',
         description: `3. Düzey alt başlıklar (${detectedL3s.length} adet) kılavuz standartlarına uygundur.`,
-        ruleExpected: `${l3Size || 12} pt, Kalın`,
-        actualValue: `${detectedL3s[0]?.fontSizePt || l3Size || 12} pt`,
+        ruleExpected: `Kalın`,
+        actualValue: `${detectedL3s[0]?.fontSizePt || 12} pt`,
         fixInstructions: 'Değişiklik gerekmiyor.'
       });
     }
