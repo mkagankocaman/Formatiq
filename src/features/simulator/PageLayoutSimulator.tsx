@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { motion, AnimatePresence } from 'motion/react';
 import { InstituteRules, AuditIssue } from '../../types/thesis';
 import { SimulatorToolbar, SimulatedPaper, SimulatorSpecsSummary } from './components';
 
@@ -116,14 +117,8 @@ export const PageLayoutSimulator: React.FC<PageLayoutSimulatorProps> = ({
     });
   };
 
-  return (
-    <div
-      className={`space-y-4 transition-all duration-150 ${
-        isFullscreen
-          ? 'fixed inset-0 z-[100] bg-white dark:bg-[#0f172a] p-3 sm:p-6 overflow-y-auto h-[100dvh] w-full max-w-none'
-          : ''
-      }`}
-    >
+  const simulatorContent = (
+    <div className="space-y-4 w-full">
       <SimulatorToolbar
         scale={effectiveScale}
         isFullscreen={isFullscreen}
@@ -164,6 +159,32 @@ export const PageLayoutSimulator: React.FC<PageLayoutSimulatorProps> = ({
         fontSizePt={fontSizePt}
         lineSpacing={lineSpacing}
       />
+    </div>
+  );
+
+  if (isFullscreen && typeof document !== 'undefined') {
+    return createPortal(
+      <AnimatePresence>
+        <motion.div
+          key="simulator-fullscreen-portal"
+          initial={{ opacity: 0, scale: 0.98 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.98 }}
+          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+          className="fixed inset-0 z-[100] bg-white dark:bg-[#0f172a] p-3 sm:p-6 overflow-y-auto h-[100dvh] w-full max-w-none text-slate-800 dark:text-slate-100 will-change-transform"
+        >
+          <div className="max-w-7xl mx-auto h-full flex flex-col justify-start">
+            {simulatorContent}
+          </div>
+        </motion.div>
+      </AnimatePresence>,
+      document.body
+    );
+  }
+
+  return (
+    <div className="w-full">
+      {simulatorContent}
     </div>
   );
 };

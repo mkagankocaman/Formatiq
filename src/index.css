@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+@theme {
+  --breakpoint-xs: 480px;
+}
+
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* Smooth theme and fluid viewport scrolling */

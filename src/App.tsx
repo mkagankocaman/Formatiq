@@ -5,7 +5,8 @@ import { ThesisAuditView } from './features/audit';
 import { InstituteGuideLibrary, InstituteSelectorModal } from './features/library';
 import { SampleThesesView } from './features/samples';
 import { LegalModal } from './features/legal';
-import { InstituteRules } from './types/thesis';
+import { InstituteRules, SampleDocument } from './types/thesis';
+import { ALL_INSTITUTES } from './data/instituteRules';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'audit' | 'library' | 'samples'>('audit');
@@ -45,11 +46,12 @@ export default function App() {
     }, 100);
   };
 
-  const handleSelectSampleForAudit = (sampleId: string, instituteRules?: InstituteRules) => {
-    if (instituteRules) {
-      setSelectedInstitute(instituteRules);
+  const handleSelectSampleForAudit = (sample: SampleDocument) => {
+    const matchedRules = ALL_INSTITUTES[sample.universityId];
+    if (matchedRules) {
+      setSelectedInstitute(matchedRules);
     }
-    setActiveSampleId(sampleId);
+    setActiveSampleId(sample.id);
     handleTabChange('audit');
   };
 
@@ -78,6 +80,7 @@ export default function App() {
               activeSampleId={activeSampleId}
               onOpenLegal={openLegalModal}
               onNavigateToAudit={() => handleTabChange('audit')}
+              onSelectSample={handleSelectSampleForAudit}
             />
           </motion.div>
         </div>
@@ -105,7 +108,7 @@ export default function App() {
             className="w-full"
           >
             <SampleThesesView
-              onSelectSampleForAudit={handleSelectSampleForAudit}
+              onSelectSample={handleSelectSampleForAudit}
               onOpenLegal={openLegalModal}
             />
           </motion.div>

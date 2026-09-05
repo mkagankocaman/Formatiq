@@ -4,7 +4,7 @@ import { FileText, Sparkles, Download, CheckCircle2, Check } from 'lucide-react'
 import { useThesisStore } from '../../store/useThesisStore';
 import { ALL_INSTITUTES } from '../../data/instituteRules';
 import { SAMPLE_THESES } from '../../data/sampleTheses';
-import { InstituteRules, ThesisAnalysisState, AuditReportResult } from '../../types/thesis';
+import { InstituteRules, ThesisAnalysisState, AuditReportResult, SampleDocument } from '../../types/thesis';
 import { runThesisAuditEngine } from '../../core/auditor';
 import { exportPdfReport, exportMarkdownReport } from '../../core/exporter';
 import { DocxDocumentViewer } from '../viewer/DocxDocumentViewer';
@@ -26,6 +26,7 @@ export interface ThesisAuditViewProps {
   activeSampleId?: string;
   onOpenLegal?: (tab?: 'kvkk' | 'privacy' | 'terms' | 'disclaimer') => void;
   onNavigateToAudit?: () => void;
+  onSelectSample?: (sample: SampleDocument) => void;
 }
 
 export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
@@ -33,7 +34,8 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
   onOpenInstituteModal,
   activeSampleId,
   onOpenLegal,
-  onNavigateToAudit
+  onNavigateToAudit,
+  onSelectSample
 }) => {
   const store = useThesisStore();
 
@@ -504,6 +506,17 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
     firstLineIndentCm
   ]);
 
+  const handleSelectDemoSample = () => {
+    const sample = SAMPLE_THESES[0];
+    if (sample) {
+      if (onSelectSample) {
+        onSelectSample(sample);
+      }
+      const matchedRules = ALL_INSTITUTES[sample.universityId] || activeRules;
+      store.handleSampleSelect(sample, matchedRules);
+    }
+  };
+
   return (
     <div className="max-w-5xl mx-auto space-y-5 pb-6">
       {/* 1. TOP HEADER & INSTITUTE STATUS BAR */}
@@ -530,6 +543,7 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
           isUploading={store.isUploading}
           onFileUpload={store.handleFileUpload}
           onOpenLegal={onOpenLegal}
+          onSelectDemoSample={handleSelectDemoSample}
         />
       )}
 
