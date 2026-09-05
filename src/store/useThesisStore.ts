@@ -223,29 +223,137 @@ export const useThesisStore = create<ThesisState>((set, get) => ({
   },
 
   handleSampleSelect: async (sample: any, rules: InstituteRules | null) => {
+    const buildFallbackFileInfo = (): ThesisAnalysisState['fileInfo'] => {
+      const stats = sample.simulatedStats;
+      return {
+        name: `${sample.title}.docx`,
+        detectedFontFamily: stats?.fontFamily || 'Times New Roman',
+        detectedFontSizePt: stats?.fontSizePt || 12.0,
+        detectedMarginsMm: {
+          top: stats?.marginTopMm ?? 40.0,
+          bottom: stats?.marginBottomMm ?? 25.0,
+          left: stats?.marginLeftMm ?? 40.0,
+          right: stats?.marginRightMm ?? 25.0,
+          header: 15.0,
+          footer: 15.0,
+          gutter: 0.0
+        },
+        detectedPaperSize: 'A4',
+        detectedLineSpacing: stats?.lineSpacing ?? 1.5,
+        detectedSpaceBeforePt: 0,
+        detectedSpaceAfterPt: 0,
+        detectedFirstLineIndentCm: 1.25,
+        detectedAlignment: 'both',
+        abstractWordCount: stats?.abstractWords ?? 200,
+        foreignAbstractWordCount: stats?.abstractWords ?? 200,
+        keywordsCount: stats?.keywordsCount ?? 5,
+        headings: [
+          {
+            level: 1,
+            text: '1. BÖLÜM: GİRİŞ VE KURAMSAL ÇERÇEVE',
+            fontSizePt: 14,
+            bold: true,
+            alignment: 'center',
+            caseType: 'uppercase',
+            pageBreakBefore: true
+          },
+          {
+            level: 2,
+            text: '1.1. Araştırmanın Amacı ve Önemi',
+            fontSizePt: 12,
+            bold: true,
+            alignment: 'left',
+            caseType: 'title_case'
+          },
+          {
+            level: 3,
+            text: '1.1.1. Alt Başlık ve Yöntem',
+            fontSizePt: 12,
+            bold: true,
+            alignment: 'left',
+            caseType: 'title_case'
+          }
+        ],
+        detectedHeadingsCount: 3,
+        tables: {
+          count: 1,
+          hasVerticalBorders: false,
+          captionPosition: 'above',
+          captionFontSizePt: 10,
+          fontSizePt: 10
+        },
+        figures: {
+          count: 1,
+          captionPosition: 'below',
+          captionFontSizePt: 10,
+          fontSizePt: 10
+        },
+        bibliography: {
+          count: 15,
+          hangingIndentCm: 1.25,
+          lineSpacing: 1.0,
+          spaceAfterPt: 6.0
+        }
+      };
+    };
+
     set({
       selectedSampleId: sample.id,
       fileName: `${sample.title}.docx`,
-      thesisText: sample.fullText || sample.abstract || '',
-      fileDetails: sample.fileInfo || null,
+      thesisText: sample.contentText || sample.fullText || sample.abstract || '',
+      fileDetails: buildFallbackFileInfo(),
       fixedDocxBlob: null,
       appliedFixes: [],
       fixedFileName: '',
       activeDocVersion: 'original',
       aiResult: null,
-      aiError: null
+      aiError: null,
+      isUploading: true
     });
     get().resetOverrides();
 
     try {
       if (sample.fileUrl) {
         set({ docxSource: sample.fileUrl });
+        const res = await fetch(sample.fileUrl);
+        if (!res.ok) throw new Error(`HTTP error ${res.status}: ${res.statusText}`);
+        const blob = await res.blob();
+        set({ docxSource: blob });
+
+        try {
+          const extracted = await AuditService.parseDocx(blob as any);
+          set({
+            thesisText: extracted.text || sample.contentText || '',
+            fileDetails: extracted.fileInfo || buildFallbackFileInfo()
+          });
+        } catch (parseErr) {
+          console.warn('Docx parsing warning, falling back to template specs:', parseErr);
+          set({
+            fileDetails: buildFallbackFileInfo()
+          });
+        }
       } else {
         const blob = await AuditService.generateSampleDocx(sample, rules || undefined);
         set({ docxSource: blob });
+        try {
+          const extracted = await AuditService.parseDocx(blob as any);
+          set({
+            thesisText: extracted.text || sample.contentText || '',
+            fileDetails: extracted.fileInfo || buildFallbackFileInfo()
+          });
+        } catch {
+          set({
+            fileDetails: buildFallbackFileInfo()
+          });
+        }
       }
     } catch (err) {
-      console.error('Error generating sample docx:', err);
+      console.error('Error loading sample docx:', err);
+      set({
+        fileDetails: buildFallbackFileInfo()
+      });
+    } finally {
+      set({ isUploading: false });
     }
   },
 
