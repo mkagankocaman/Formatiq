@@ -31,23 +31,46 @@ export function checkPageMargins(
   // Paper Size Check
   if (pageSetup?.paper_size?.allowed && pageSetup.paper_size.allowed.length > 0) {
     const allowedPaper = pageSetup.paper_size.allowed;
-    issues.push({
-      id: 'paper_size_check',
-      category: 'margins',
-      severity: 'success',
-      title: 'Kağıt Boyutu Uygunluğu',
-      description: `${meta.university} ${meta.institute} standart olarak ${allowedPaper.join(', ')} kağıt boyutunu zorunlu kılar. Belgeniz standart A4 olarak algılandı.`,
-      ruleExpected: allowedPaper.join(', '),
-      actualValue: 'A4 (210 x 297 mm)',
-      fixInstructions: 'Microsoft Word: Düzen (Layout) > Boyut (Size) > A4 seçeneğini doğrulayın.'
-    });
+    const detectedPaper = fileInfo.detectedPaperSize || 'A4';
+    const isAllowed = allowedPaper.some(
+      (p) => p.toLowerCase() === detectedPaper.toLowerCase()
+    );
+
+    if (isAllowed) {
+      issues.push({
+        id: 'paper_size_check',
+        category: 'margins',
+        severity: 'success',
+        title: 'Kağıt Boyutu Uygunluğu',
+        description: `${meta.university} ${meta.institute} standart olarak ${allowedPaper.join(', ')} kağıt boyutunu zorunlu kılar. Algılanan: ${detectedPaper}.`,
+        ruleExpected: allowedPaper.join(', '),
+        actualValue: detectedPaper,
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    } else {
+      issues.push({
+        id: 'paper_size_error',
+        category: 'margins',
+        severity: 'critical',
+        title: 'Kağıt Boyutu Uyuşmazlığı',
+        description: `${meta.university} ${meta.institute} ${allowedPaper.join(', ')} kağıt boyutunu zorunlu kılmaktadır. Algılanan boyut: ${detectedPaper}.`,
+        ruleExpected: allowedPaper.join(', '),
+        actualValue: detectedPaper,
+        location: 'Sayfa Yapısı',
+        fixInstructions: `Microsoft Word'de: Düzen (Layout) > Boyut (Size) > ${allowedPaper[0]} seçeneğini belirleyin.`
+      });
+    }
   }
 
   // Left Margin (Sol Kenar Boşluğu)
-  const expectedLeft = pageSetup?.margins_mm?.left?.exact;
+  const leftRule = pageSetup?.margins_mm?.left;
+  const expectedLeft = leftRule?.exact;
+  const minLeft = leftRule?.min;
+  const maxLeft = leftRule?.max;
+
   if (expectedLeft !== null && expectedLeft !== undefined) {
     const diff = Math.abs(marginLeftMm - expectedLeft);
-    if (diff > 1.0) {
+    if (diff > 0.5) {
       issues.push({
         id: 'margin_left_error',
         category: 'margins',
@@ -71,13 +94,47 @@ export function checkPageMargins(
         fixInstructions: 'Değişiklik gerekmiyor.'
       });
     }
+  } else if (minLeft != null || maxLeft != null) {
+    const isMinViolated = minLeft != null && marginLeftMm < minLeft - 0.5;
+    const isMaxViolated = maxLeft != null && marginLeftMm > maxLeft + 0.5;
+    if (isMinViolated || isMaxViolated) {
+      const expRange = minLeft != null && maxLeft != null
+        ? `${minLeft} - ${maxLeft} mm`
+        : minLeft != null ? `En az ${minLeft} mm` : `En fazla ${maxLeft} mm`;
+      issues.push({
+        id: 'margin_left_range_error',
+        category: 'margins',
+        severity: 'critical',
+        title: 'Sol Kenar Boşluğu Aralık Dışı',
+        description: `Sol kenar boşluğu ${expRange} olmalıdır. Algılanan: ${marginLeftMm} mm.`,
+        ruleExpected: expRange,
+        actualValue: `${marginLeftMm} mm`,
+        location: 'Sol Kenar',
+        fixInstructions: `Word'de sol kenar boşluğunu ${expRange} aralığında ayarlayın.`
+      });
+    } else {
+      issues.push({
+        id: 'margin_left_ok',
+        category: 'margins',
+        severity: 'success',
+        title: 'Sol Kenar Boşluğu Uygun',
+        description: `Sol kenar boşluğu (${marginLeftMm} mm) kılavuz aralığına uygundur.`,
+        ruleExpected: minLeft != null && maxLeft != null ? `${minLeft}-${maxLeft} mm` : `${marginLeftMm} mm`,
+        actualValue: `${marginLeftMm} mm`,
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    }
   }
 
   // Right Margin (Sağ Kenar Boşluğu)
-  const expectedRight = pageSetup?.margins_mm?.right?.exact;
+  const rightRule = pageSetup?.margins_mm?.right;
+  const expectedRight = rightRule?.exact;
+  const minRight = rightRule?.min;
+  const maxRight = rightRule?.max;
+
   if (expectedRight !== null && expectedRight !== undefined) {
     const diff = Math.abs(marginRightMm - expectedRight);
-    if (diff > 1.0) {
+    if (diff > 0.5) {
       issues.push({
         id: 'margin_right_error',
         category: 'margins',
@@ -101,13 +158,45 @@ export function checkPageMargins(
         fixInstructions: 'Değişiklik gerekmiyor.'
       });
     }
+  } else if (minRight != null || maxRight != null) {
+    const isMinViolated = minRight != null && marginRightMm < minRight - 0.5;
+    const isMaxViolated = maxRight != null && marginRightMm > maxRight + 0.5;
+    if (isMinViolated || isMaxViolated) {
+      const expRange = minRight != null && maxRight != null ? `${minRight} - ${maxRight} mm` : minRight != null ? `En az ${minRight} mm` : `En fazla ${maxRight} mm`;
+      issues.push({
+        id: 'margin_right_range_error',
+        category: 'margins',
+        severity: 'critical',
+        title: 'Sağ Kenar Boşluğu Aralık Dışı',
+        description: `Sağ kenar boşluğu ${expRange} olmalıdır. Algılanan: ${marginRightMm} mm.`,
+        ruleExpected: expRange,
+        actualValue: `${marginRightMm} mm`,
+        location: 'Sağ Kenar',
+        fixInstructions: `Word'de sağ kenar boşluğunu ${expRange} aralığında ayarlayın.`
+      });
+    } else {
+      issues.push({
+        id: 'margin_right_ok',
+        category: 'margins',
+        severity: 'success',
+        title: 'Sağ Kenar Boşluğu Uygun',
+        description: `Sağ kenar boşluğu (${marginRightMm} mm) kılavuz aralığına uygundur.`,
+        ruleExpected: minRight != null && maxRight != null ? `${minRight}-${maxRight} mm` : `${marginRightMm} mm`,
+        actualValue: `${marginRightMm} mm`,
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    }
   }
 
   // Top Margin (Üst Kenar Boşluğu)
-  const expectedTop = pageSetup?.margins_mm?.top?.exact;
+  const topRule = pageSetup?.margins_mm?.top;
+  const expectedTop = topRule?.exact;
+  const minTop = topRule?.min;
+  const maxTop = topRule?.max;
+
   if (expectedTop !== null && expectedTop !== undefined) {
     const diff = Math.abs(marginTopMm - expectedTop);
-    if (diff > 1.0) {
+    if (diff > 0.5) {
       issues.push({
         id: 'margin_top_error',
         category: 'margins',
@@ -131,13 +220,45 @@ export function checkPageMargins(
         fixInstructions: 'Değişiklik gerekmiyor.'
       });
     }
+  } else if (minTop != null || maxTop != null) {
+    const isMinViolated = minTop != null && marginTopMm < minTop - 0.5;
+    const isMaxViolated = maxTop != null && marginTopMm > maxTop + 0.5;
+    if (isMinViolated || isMaxViolated) {
+      const expRange = minTop != null && maxTop != null ? `${minTop} - ${maxTop} mm` : minTop != null ? `En az ${minTop} mm` : `En fazla ${maxTop} mm`;
+      issues.push({
+        id: 'margin_top_range_error',
+        category: 'margins',
+        severity: 'critical',
+        title: 'Üst Kenar Boşluğu Aralık Dışı',
+        description: `Üst kenar boşluğu ${expRange} olmalıdır. Algılanan: ${marginTopMm} mm.`,
+        ruleExpected: expRange,
+        actualValue: `${marginTopMm} mm`,
+        location: 'Üst Kenar',
+        fixInstructions: `Word'de üst kenar boşluğunu ${expRange} aralığında ayarlayın.`
+      });
+    } else {
+      issues.push({
+        id: 'margin_top_ok',
+        category: 'margins',
+        severity: 'success',
+        title: 'Üst Kenar Boşluğu Uygun',
+        description: `Üst kenar boşluğu (${marginTopMm} mm) kılavuz aralığına uygundur.`,
+        ruleExpected: minTop != null && maxTop != null ? `${minTop}-${maxTop} mm` : `${marginTopMm} mm`,
+        actualValue: `${marginTopMm} mm`,
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    }
   }
 
   // Bottom Margin (Alt Kenar Boşluğu)
-  const expectedBottom = pageSetup?.margins_mm?.bottom?.exact;
+  const bottomRule = pageSetup?.margins_mm?.bottom;
+  const expectedBottom = bottomRule?.exact;
+  const minBottom = bottomRule?.min;
+  const maxBottom = bottomRule?.max;
+
   if (expectedBottom !== null && expectedBottom !== undefined) {
     const diff = Math.abs(marginBottomMm - expectedBottom);
-    if (diff > 1.0) {
+    if (diff > 0.5) {
       issues.push({
         id: 'margin_bottom_error',
         category: 'margins',
@@ -157,6 +278,34 @@ export function checkPageMargins(
         title: 'Alt Kenar Boşluğu Uygun',
         description: `Alt kenar boşluğu ${expectedBottom} mm ile tam uyumludur.`,
         ruleExpected: `${expectedBottom} mm`,
+        actualValue: `${marginBottomMm} mm`,
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    }
+  } else if (minBottom != null || maxBottom != null) {
+    const isMinViolated = minBottom != null && marginBottomMm < minBottom - 0.5;
+    const isMaxViolated = maxBottom != null && marginBottomMm > maxBottom + 0.5;
+    if (isMinViolated || isMaxViolated) {
+      const expRange = minBottom != null && maxBottom != null ? `${minBottom} - ${maxBottom} mm` : minBottom != null ? `En az ${minBottom} mm` : `En fazla ${maxBottom} mm`;
+      issues.push({
+        id: 'margin_bottom_range_error',
+        category: 'margins',
+        severity: 'critical',
+        title: 'Alt Kenar Boşluğu Aralık Dışı',
+        description: `Alt kenar boşluğu ${expRange} olmalıdır. Algılanan: ${marginBottomMm} mm.`,
+        ruleExpected: expRange,
+        actualValue: `${marginBottomMm} mm`,
+        location: 'Alt Kenar',
+        fixInstructions: `Word'de alt kenar boşluğunu ${expRange} aralığında ayarlayın.`
+      });
+    } else {
+      issues.push({
+        id: 'margin_bottom_ok',
+        category: 'margins',
+        severity: 'success',
+        title: 'Alt Kenar Boşluğu Uygun',
+        description: `Alt kenar boşluğu (${marginBottomMm} mm) kılavuz aralığına uygundur.`,
+        ruleExpected: minBottom != null && maxBottom != null ? `${minBottom}-${maxBottom} mm` : `${marginBottomMm} mm`,
         actualValue: `${marginBottomMm} mm`,
         fixInstructions: 'Değişiklik gerekmiyor.'
       });

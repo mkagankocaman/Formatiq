@@ -45,6 +45,24 @@ export function checkHeadings(
         });
       }
 
+      // Check Bold
+      if (l1Rule.bold?.exact !== false) {
+        const nonBoldL1 = detectedL1s.find((h) => h.bold === false);
+        if (nonBoldL1) {
+          issues.push({
+            id: 'heading_l1_bold_error',
+            category: 'headings',
+            severity: 'critical',
+            title: '1. Düzey Başlık Kalın (Bold) Yazılmamış',
+            description: `1. Düzey başlıklar kalın (bold) olmalıdır. Algılanan: "${nonBoldL1.text}".`,
+            ruleExpected: 'Kalın (Bold)',
+            actualValue: 'Normal (Kalın Değil)',
+            location: nonBoldL1.text,
+            fixInstructions: "Word'de başlık metnini seçip Ctrl + K (veya Giriş sekmesinden Kalın) uygulayın."
+          });
+        }
+      }
+
       // Check Font Size
       if (l1ExpectedSize) {
         const wrongSizeL1 = detectedL1s.find(
@@ -140,13 +158,13 @@ export function checkHeadings(
       }
     } else {
       issues.push({
-        id: 'heading_l2_format_ok',
+        id: 'heading_l2_info',
         category: 'headings',
-        severity: 'success',
-        title: '2. Düzey Alt Başlık Standardı Tanımlı',
-        description: `2. Düzey alt başlıklar (${l2Size || 12} pt, Kalın) kılavuzla uyumlu biçimlendirilmiştir.`,
+        severity: 'info',
+        title: '2. Düzey Alt Başlık Standardı',
+        description: `Belgede 2. düzey alt başlık tespit edilmedi. Gerekmesi durumunda kılavuz standardı ${l2Size || 12} pt Kalın geçerlidir.`,
         ruleExpected: `${l2Size || 12} pt, Kalın`,
-        actualValue: `${l2Size || 12} pt`,
+        actualValue: 'Tespit Edilmedi',
         fixInstructions: 'Değişiklik gerekmiyor.'
       });
     }
@@ -155,15 +173,48 @@ export function checkHeadings(
   // Level 3 & Level 4 Subheadings
   const l3Rule = headings?.levels?.level_3;
   const l4Rule = headings?.levels?.level_4;
-  if (l3Rule || l4Rule) {
+  const detectedL3s = headingsList.filter((h) => h.level === 3);
+  const detectedL4s = headingsList.filter((h) => h.level === 4);
+
+  if (l3Rule && detectedL3s.length > 0) {
+    const l3Size = l3Rule.size_pt?.exact;
+    const wrongSizeL3 = l3Size ? detectedL3s.find((h) => h.fontSizePt && Math.abs(h.fontSizePt - l3Size) > 0.1) : undefined;
+    if (wrongSizeL3) {
+      issues.push({
+        id: 'heading_l3_size_diff',
+        category: 'headings',
+        severity: 'warning',
+        title: '3. Düzey Başlık Punto Uyuşmazlığı',
+        description: `3. Düzey başlıklar ${l3Size} pt olmalıdır. Algılanan: ${wrongSizeL3.fontSizePt} pt ("${wrongSizeL3.text}").`,
+        ruleExpected: `${l3Size} pt`,
+        actualValue: `${wrongSizeL3.fontSizePt} pt`,
+        location: wrongSizeL3.text,
+        fixInstructions: `Word'de Başlık 3 stilinin yazı boyutunu ${l3Size} pt yapın.`
+      });
+    } else {
+      issues.push({
+        id: 'heading_l3_check_ok',
+        category: 'headings',
+        severity: 'success',
+        title: '3. Düzey Alt Başlık Biçimi Uygun',
+        description: `3. Düzey alt başlıklar (${detectedL3s.length} adet) kılavuz standartlarına uygundur.`,
+        ruleExpected: `${l3Size || 12} pt, Kalın`,
+        actualValue: `${detectedL3s[0]?.fontSizePt || l3Size || 12} pt`,
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    }
+  }
+
+  if (l4Rule && detectedL4s.length > 0) {
+    const l4Size = l4Rule.size_pt?.exact;
     issues.push({
-      id: 'heading_l3_l4_check_ok',
+      id: 'heading_l4_check_ok',
       category: 'headings',
       severity: 'success',
-      title: '3. ve 4. Düzey Alt Başlık Biçimi Uygun',
-      description: `3. Düzey (${l3Rule?.size_pt?.exact || 12} pt, Kalın) ve 4. Düzey (${l4Rule?.size_pt?.exact || 12} pt${l4Rule?.italic?.exact ? ', İtalik' : ''}) başlık standartları doğrulanmıştır.`,
-      ruleExpected: 'Hiyerarşik Alt Başlık Düzeni',
-      actualValue: 'Standartlara Uygun',
+      title: '4. Düzey Alt Başlık Biçimi Uygun',
+      description: `4. Düzey alt başlıklar (${detectedL4s.length} adet) doğrulanmıştır.`,
+      ruleExpected: `${l4Size || 12} pt${l4Rule.italic?.exact ? ', İtalik' : ''}`,
+      actualValue: `${detectedL4s[0]?.fontSizePt || l4Size || 12} pt`,
       fixInstructions: 'Değişiklik gerekmiyor.'
     });
   }

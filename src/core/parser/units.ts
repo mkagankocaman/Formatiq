@@ -43,6 +43,6 @@ export function lineMultiplierToTwips(multiplier: number): number {
 }
 
 export function twipsToLineMultiplier(twips: number): number {
-  const mult = Math.round((twips / 240) * 10) / 10;
+  const mult = Math.round((twips / 240) * 100) / 100;
   return mult === 0 ? 1.0 : mult;
 }

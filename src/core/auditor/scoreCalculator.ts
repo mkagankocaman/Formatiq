@@ -20,7 +20,6 @@ export function calculateAuditScore(issues: AuditIssue[]): ScoreCalculationResul
   let score = 100;
   score -= criticalCount * 20;
   score -= warningCount * 8;
-  if (score < 10 && criticalCount > 0) score = 15;
   if (score < 0) score = 0;
   if (criticalCount === 0 && warningCount === 0 && successCount > 0) score = 100;
 

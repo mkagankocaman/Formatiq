@@ -33,10 +33,13 @@ export function extractDocumentSections(
     const text = p.text.trim();
     if (!text) continue;
 
+    const upperText = text.toLocaleUpperCase('tr-TR');
+
     // Check Turkish Abstract boundaries
     if (
-      /^(ÖZET|TÜRKÇE ÖZET)$/i.test(text) ||
-      (p.style.toLowerCase().includes('heading') && /özet/i.test(text))
+      upperText === 'ÖZET' ||
+      upperText === 'TÜRKÇE ÖZET' ||
+      (p.style.toLowerCase().includes('heading') && upperText.includes('ÖZET'))
     ) {
       inTurkishAbstract = true;
       inEnglishAbstract = false;
@@ -45,8 +48,9 @@ export function extractDocumentSections(
 
     // Check English Abstract boundaries
     if (
-      /^(ABSTRACT|ENGLISH ABSTRACT)$/i.test(text) ||
-      (p.style.toLowerCase().includes('heading') && /abstract/i.test(text))
+      upperText === 'ABSTRACT' ||
+      upperText === 'ENGLISH ABSTRACT' ||
+      (p.style.toLowerCase().includes('heading') && upperText.includes('ABSTRACT'))
     ) {
       inEnglishAbstract = true;
       inTurkishAbstract = false;
@@ -55,8 +59,8 @@ export function extractDocumentSections(
 
     // Section terminating headings
     if (
-      /^(İÇİNDEKİLER|TABLE OF CONTENTS|KISALTMALAR|TABLOLAR LİSTESİ|ŞEKİLLER LİSTESİ|BÖLÜM\s*1|1\.\s*GİRİŞ|GİRİŞ|CHAPTER\s*1|1\.\s*INTRODUCTION)/i.test(
-        text
+      /^(İÇİNDEKİLER|TABLE OF CONTENTS|KISALTMALAR|TABLOLAR LİSTESİ|ŞEKİLLER LİSTESİ|BÖLÜM\s*\d+|\d+\.\s*GİRİŞ|GİRİŞ|CHAPTER\s*\d+|\d+\.\s*INTRODUCTION)/u.test(
+        upperText
       )
     ) {
       inTurkishAbstract = false;
@@ -101,7 +105,7 @@ export function extractDocumentSections(
   // Fallback regex if heading extraction yielded 0 words
   if (abstractWords === 0) {
     const abstractMatch = fullText.match(
-      /ÖZET\b([\s\S]*?)(ABSTRACT|İÇİNDEKİLER|BÖLÜM\s*1|GİRİŞ|Anahtar\s*Kelimeler)/i
+      /(?:^|\n)\s*(?:ÖZET|TÜRKÇE ÖZET)\s*(?:\n|\r)+([\s\S]*?)(?=(?:\n|\r)\s*(?:ABSTRACT|İÇİNDEKİLER|BÖLÜM|\d+\.\s*GİRİŞ|GİRİŞ|Anahtar\s*Kelimeler)|$)/iu
     );
     if (abstractMatch && abstractMatch[1]) {
       abstractWords = countWords(abstractMatch[1]);
@@ -110,7 +114,7 @@ export function extractDocumentSections(
 
   if (foreignAbstractWords === 0) {
     const foreignAbstractMatch = fullText.match(
-      /ABSTRACT\b([\s\S]*?)(İÇİNDEKİLER|TABLE OF CONTENTS|BÖLÜM\s*1|CHAPTER\s*1|GİRİŞ|Keywords)/i
+      /(?:^|\n)\s*(?:ABSTRACT|ENGLISH ABSTRACT)\s*(?:\n|\r)+([\s\S]*?)(?=(?:\n|\r)\s*(?:İÇİNDEKİLER|TABLE OF CONTENTS|BÖLÜM|\d+\.\s*GİRİŞ|CHAPTER|Keywords)|$)/iu
     );
     if (foreignAbstractMatch && foreignAbstractMatch[1]) {
       foreignAbstractWords = countWords(foreignAbstractMatch[1]);
@@ -121,7 +125,7 @@ export function extractDocumentSections(
   let keywordsCount = detectedKeywordsList.length;
   if (keywordsCount === 0) {
     const keywordsMatch = fullText.match(
-      /(?:Anahtar\s*Kelimeler|Keywords)\s*[:：]\s*(.*?)(\n|\r|$)/i
+      /(?:Anahtar\s*Kelimeler|Keywords)\s*[:：]\s*(.*?)(\n|\r|$)/iu
     );
     if (keywordsMatch && keywordsMatch[1]) {
       keywordsCount = keywordsMatch[1]

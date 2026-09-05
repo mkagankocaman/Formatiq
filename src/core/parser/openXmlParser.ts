@@ -9,7 +9,7 @@ import {
   DetectedBibliographyInfo,
   DetectedPageNumberingInfo
 } from '../../types/thesis';
-import { TWIP_TO_MM, TWIP_TO_CM } from './units';
+import { TWIP_TO_MM, TWIP_TO_CM, twipsToLineMultiplier } from './units';
 import { parseStylesXml } from './styleResolver';
 import { extractDocumentSections } from './sectionTokenizer';
 
@@ -83,6 +83,28 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
     margins.header = Math.round(headerTwips * TWIP_TO_MM * 10) / 10;
     margins.footer = Math.round(footerTwips * TWIP_TO_MM * 10) / 10;
     margins.gutter = Math.round(gutterTwips * TWIP_TO_MM * 10) / 10;
+  }
+
+  // Detect Paper Size from <w:pgSz>
+  let detectedPaperSize = 'A4';
+  const pgSzNodes = Array.from(xmlDoc.getElementsByTagName('w:pgSz'));
+  const pgSz = pgSzNodes.length > 0 ? pgSzNodes[pgSzNodes.length - 1] : null;
+  if (pgSz) {
+    const wTwips = parseInt(pgSz.getAttribute('w:w') || '11906', 10);
+    const hTwips = parseInt(pgSz.getAttribute('w:h') || '16838', 10);
+    const shortSide = Math.min(wTwips, hTwips);
+    const longSide = Math.max(wTwips, hTwips);
+    // A4: 11906 x 16838 twips (210 x 297 mm)
+    // Letter: 12240 x 15840 twips (8.5 x 11 in)
+    if (Math.abs(shortSide - 11906) <= 250 && Math.abs(longSide - 16838) <= 250) {
+      detectedPaperSize = 'A4';
+    } else if (Math.abs(shortSide - 12240) <= 250 && Math.abs(longSide - 15840) <= 250) {
+      detectedPaperSize = 'Letter';
+    } else {
+      const wMm = Math.round(shortSide * TWIP_TO_MM);
+      const hMm = Math.round(longSide * TWIP_TO_MM);
+      detectedPaperSize = `${wMm}x${hMm}mm`;
+    }
   }
 
   // Extract structured paragraph objects with formatting & text
@@ -181,10 +203,15 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
       const beforeTwips = parseInt(spacing.getAttribute('w:before') || '0', 10);
       const afterTwips = parseInt(spacing.getAttribute('w:after') || '0', 10);
       const lineVal = parseInt(spacing.getAttribute('w:line') || '240', 10);
+      const lineRule = spacing.getAttribute('w:lineRule') || 'auto';
 
       beforePt = Math.round((beforeTwips / 20) * 10) / 10;
       afterPt = Math.round((afterTwips / 20) * 10) / 10;
-      lineSpacingMultiplier = Math.round((lineVal / 240) * 10) / 10;
+      if (lineRule === 'exact' || lineRule === 'atLeast') {
+        lineSpacingMultiplier = Math.round((lineVal / 240) * 100) / 100;
+      } else {
+        lineSpacingMultiplier = twipsToLineMultiplier(lineVal);
+      }
       if (lineSpacingMultiplier === 0) lineSpacingMultiplier = 1.0;
 
       if (!isInsideTable) {
@@ -206,7 +233,7 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
     const isH3Style = /heading\s*3|ba[sş]l[iı]k\s*3/i.test(pStyle);
     const isH4Style = /heading\s*4|ba[sş]l[iı]k\s*4/i.test(pStyle);
 
-    const isL1Text = /^(BÖLÜM\s+[IVXLCDM\d]+|1\.\s+GİRİŞ|2\.\s+[A-ZÇĞİÖŞÜ\s]+|3\.\s+[A-ZÇĞİÖŞÜ\s]+|4\.\s+[A-ZÇĞİÖŞÜ\s]+|KAYNAKÇA|ÖZET|ABSTRACT|İÇİNDEKİLER|TABLOLAR LİSTESİ|ŞEKİLLER LİSTESİ|KISALTMALAR)/i.test(pText);
+    const isL1Text = /^(BÖLÜM\s+[IVXLCDM\d]+|\d+\.\s+[A-ZÇĞİÖŞÜ\s]+|KAYNAKÇA|KAYNAKLAR|REFERENCES|ÖZET|ABSTRACT|İÇİNDEKİLER|TABLOLAR LİSTESİ|ŞEKİLLER LİSTESİ|KISALTMALAR|EKLER)/iu.test(pText);
     const isL4Text = /^(\d+\.\d+\.\d+\.\d+\.?\s+[A-ZÇĞİÖŞÜa-zçğıöşü])/i.test(pText);
     const isL3Text = !isL4Text && /^(\d+\.\d+\.\d+\.?\s+[A-ZÇĞİÖŞÜa-zçğıöşü])/i.test(pText);
     const isL2Text = !isL3Text && !isL4Text && /^(\d+\.\d+\.?\s+[A-ZÇĞİÖŞÜa-zçğıöşü])/i.test(pText);
@@ -321,11 +348,11 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
         level: detectedLevel,
         text: pText,
         fontSizePt: dominantRunSizePt,
-        bold: isHeadingBold || detectedLevel === 1,
+        bold: isHeadingBold,
         italic: isHeadingItalic,
         alignment: jc === 'center' ? 'center' : (jc === 'both' ? 'justified' : 'left'),
         caseType: isUppercase ? 'uppercase' : (isTitleCase ? 'title_case' : 'lowercase'),
-        pageBreakBefore: hasPageBreak || detectedLevel === 1,
+        pageBreakBefore: hasPageBreak,
         indentCm: firstLineCm
       });
     }
@@ -549,6 +576,7 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
       detectedFirstLineIndentCm,
       detectedAlignment,
       detectedMarginsMm: margins,
+      detectedPaperSize,
       abstractWordCount: sectionData.abstractWordCount,
       foreignAbstractWordCount: sectionData.foreignAbstractWordCount,
       keywordsCount: sectionData.keywordsCount,

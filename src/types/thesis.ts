@@ -245,6 +245,7 @@ export interface ThesisAnalysisState {
       footer?: number;
       gutter?: number;
     };
+    detectedPaperSize?: string;
     detectedLineSpacing?: number;
     detectedSpaceBeforePt?: number;
     detectedSpaceAfterPt?: number;

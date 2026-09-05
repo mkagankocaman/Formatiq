@@ -14,7 +14,7 @@ export function checkContentConstraints(
   const maxAbstractWords = constraints?.abstract_words?.max;
   const minAbstractWords = constraints?.abstract_words?.min;
 
-  if (abstractWords === 0 && (maxAbstractWords !== null || minAbstractWords !== null)) {
+  if (abstractWords === 0 && (maxAbstractWords != null || minAbstractWords != null)) {
     issues.push({
       id: 'abstract_missing_error',
       category: 'content',
@@ -127,7 +127,7 @@ export function checkContentConstraints(
   const minKeywords = constraints?.keywords_count?.min;
   const maxKeywords = constraints?.keywords_count?.max;
 
-  if (keywordsCount === 0 && (minKeywords !== null || maxKeywords !== null)) {
+  if (keywordsCount === 0 && (minKeywords != null || maxKeywords != null)) {
     issues.push({
       id: 'keywords_missing_warn',
       category: 'content',

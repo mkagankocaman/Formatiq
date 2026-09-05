@@ -99,22 +99,20 @@ export function checkTypography(
         fixInstructions: 'Değişiklik gerekmiyor.'
       });
     }
-  } else if (
-    minSize !== null &&
-    minSize !== undefined &&
-    maxSize !== null &&
-    maxSize !== undefined
-  ) {
-    if (fontSizePt < minSize || fontSizePt > maxSize) {
+  } else if (minSize != null || maxSize != null) {
+    const isMinViolated = minSize != null && fontSizePt < minSize - 0.1;
+    const isMaxViolated = maxSize != null && fontSizePt > maxSize + 0.1;
+    if (isMinViolated || isMaxViolated) {
+      const expRange = minSize != null && maxSize != null ? `${minSize} - ${maxSize} pt` : minSize != null ? `En az ${minSize} pt` : `En fazla ${maxSize} pt`;
       issues.push({
         id: 'font_size_range_error',
         category: 'typography',
         severity: 'critical',
         title: 'Yazı Boyutu Aralık Dışı',
-        description: `Ana metin puntosu ${minSize} pt ile ${maxSize} pt arasında olmalıdır. Algılanan: ${fontSizePt} pt.`,
-        ruleExpected: `${minSize} - ${maxSize} pt`,
+        description: `Ana metin puntosu ${expRange} olmalıdır. Algılanan: ${fontSizePt} pt.`,
+        ruleExpected: expRange,
         actualValue: `${fontSizePt} pt`,
-        fixInstructions: `Word'de metin boyutunu ${minSize}-${maxSize} pt aralığına ayarlayın.`
+        fixInstructions: `Word'de metin boyutunu ${expRange} aralığına ayarlayın.`
       });
     } else {
       issues.push({
@@ -122,8 +120,8 @@ export function checkTypography(
         category: 'typography',
         severity: 'success',
         title: 'Ana Metin Yazı Boyutu Uygun',
-        description: `Ana metin puntosu (${fontSizePt} pt) izin verilen ${minSize}-${maxSize} pt aralığındadır.`,
-        ruleExpected: `${minSize} - ${maxSize} pt`,
+        description: `Ana metin puntosu (${fontSizePt} pt) izin verilen aralıktadır.`,
+        ruleExpected: minSize != null && maxSize != null ? `${minSize} - ${maxSize} pt` : `${fontSizePt} pt`,
         actualValue: `${fontSizePt} pt`,
         fixInstructions: 'Değişiklik gerekmiyor.'
       });
@@ -131,11 +129,14 @@ export function checkTypography(
   }
 
   // Line Spacing (Satır Aralığı)
-  const expectedSpacing = typography?.body_text?.line_spacing_value?.exact;
+  const spacingRule = typography?.body_text?.line_spacing_value;
+  const expectedSpacing = spacingRule?.exact;
+  const minSpacing = spacingRule?.min;
+  const maxSpacing = spacingRule?.max;
   const spacingTypeAllowed = typography?.body_text?.line_spacing_type?.allowed;
 
   if (expectedSpacing !== null && expectedSpacing !== undefined) {
-    if (Math.abs(lineSpacing - expectedSpacing) > 0.05) {
+    if (Math.abs(lineSpacing - expectedSpacing) > 0.06) {
       issues.push({
         id: 'line_spacing_error',
         category: 'typography',
@@ -159,10 +160,42 @@ export function checkTypography(
         fixInstructions: 'Değişiklik gerekmiyor.'
       });
     }
+  } else if (minSpacing != null || maxSpacing != null) {
+    const isMinViolated = minSpacing != null && lineSpacing < minSpacing - 0.06;
+    const isMaxViolated = maxSpacing != null && lineSpacing > maxSpacing + 0.06;
+    if (isMinViolated || isMaxViolated) {
+      const expRange = minSpacing != null && maxSpacing != null ? `${minSpacing} - ${maxSpacing} satır` : minSpacing != null ? `En az ${minSpacing} satır` : `En fazla ${maxSpacing} satır`;
+      issues.push({
+        id: 'line_spacing_range_error',
+        category: 'typography',
+        severity: 'critical',
+        title: 'Satır Aralığı Aralık Dışı',
+        description: `Ana metin satır aralığı ${expRange} olmalıdır. Algılanan: ${lineSpacing} satır.`,
+        ruleExpected: expRange,
+        actualValue: `${lineSpacing} Satır Aralığı`,
+        location: 'Tüm Paragraflar',
+        fixInstructions: `Word'de satır aralığını ${expRange} aralığına ayarlayın.`
+      });
+    } else {
+      issues.push({
+        id: 'line_spacing_ok',
+        category: 'typography',
+        severity: 'success',
+        title: 'Satır Aralığı Doğru',
+        description: `Ana metin satır aralığı (${lineSpacing}) izin verilen aralıktadır.`,
+        ruleExpected: minSpacing != null && maxSpacing != null ? `${minSpacing} - ${maxSpacing}` : `${lineSpacing}`,
+        actualValue: `${lineSpacing}`,
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    }
   }
 
   // Paragraph Space Before / After
-  const expectedSpaceBefore = typography?.body_text?.space_before_pt?.exact;
+  const spaceBeforeRule = typography?.body_text?.space_before_pt;
+  const expectedSpaceBefore = spaceBeforeRule?.exact;
+  const minSpaceBefore = spaceBeforeRule?.min;
+  const maxSpaceBefore = spaceBeforeRule?.max;
+
   if (expectedSpaceBefore !== null && expectedSpaceBefore !== undefined) {
     if (Math.abs(spaceBeforePt - expectedSpaceBefore) > 1.0) {
       issues.push({
@@ -187,9 +220,40 @@ export function checkTypography(
         fixInstructions: 'Değişiklik gerekmiyor.'
       });
     }
+  } else if (minSpaceBefore != null || maxSpaceBefore != null) {
+    const isMinViolated = minSpaceBefore != null && spaceBeforePt < minSpaceBefore - 1.0;
+    const isMaxViolated = maxSpaceBefore != null && spaceBeforePt > maxSpaceBefore + 1.0;
+    if (isMinViolated || isMaxViolated) {
+      const expRange = minSpaceBefore != null && maxSpaceBefore != null ? `${minSpaceBefore} - ${maxSpaceBefore} pt` : minSpaceBefore != null ? `En az ${minSpaceBefore} pt` : `En fazla ${maxSpaceBefore} pt`;
+      issues.push({
+        id: 'space_before_range_error',
+        category: 'typography',
+        severity: 'warning',
+        title: 'Paragraf Öncesi Boşluk Aralık Dışı',
+        description: `Paragraf öncesi boşluk ${expRange} olmalıdır. Algılanan: ${spaceBeforePt} pt.`,
+        ruleExpected: expRange,
+        actualValue: `${spaceBeforePt} pt`,
+        fixInstructions: `Word'de paragraf öncesi boşluğu ${expRange} aralığında ayarlayın.`
+      });
+    } else {
+      issues.push({
+        id: 'space_before_ok',
+        category: 'typography',
+        severity: 'success',
+        title: 'Paragraf Öncesi Boşluk Uygun',
+        description: `Paragraf öncesi boşluk (${spaceBeforePt} pt) kılavuz standartlarına uygundur.`,
+        ruleExpected: minSpaceBefore != null && maxSpaceBefore != null ? `${minSpaceBefore}-${maxSpaceBefore} pt` : `${spaceBeforePt} pt`,
+        actualValue: `${spaceBeforePt} pt`,
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    }
   }
 
-  const expectedSpaceAfter = typography?.body_text?.space_after_pt?.exact;
+  const spaceAfterRule = typography?.body_text?.space_after_pt;
+  const expectedSpaceAfter = spaceAfterRule?.exact;
+  const minSpaceAfter = spaceAfterRule?.min;
+  const maxSpaceAfter = spaceAfterRule?.max;
+
   if (expectedSpaceAfter !== null && expectedSpaceAfter !== undefined) {
     if (Math.abs(spaceAfterPt - expectedSpaceAfter) > 1.0) {
       issues.push({
@@ -214,10 +278,41 @@ export function checkTypography(
         fixInstructions: 'Değişiklik gerekmiyor.'
       });
     }
+  } else if (minSpaceAfter != null || maxSpaceAfter != null) {
+    const isMinViolated = minSpaceAfter != null && spaceAfterPt < minSpaceAfter - 1.0;
+    const isMaxViolated = maxSpaceAfter != null && spaceAfterPt > maxSpaceAfter + 1.0;
+    if (isMinViolated || isMaxViolated) {
+      const expRange = minSpaceAfter != null && maxSpaceAfter != null ? `${minSpaceAfter} - ${maxSpaceAfter} pt` : minSpaceAfter != null ? `En az ${minSpaceAfter} pt` : `En fazla ${maxSpaceAfter} pt`;
+      issues.push({
+        id: 'space_after_range_error',
+        category: 'typography',
+        severity: 'warning',
+        title: 'Paragraf Sonrası Boşluk Aralık Dışı',
+        description: `Paragraf sonrası boşluk ${expRange} olmalıdır. Algılanan: ${spaceAfterPt} pt.`,
+        ruleExpected: expRange,
+        actualValue: `${spaceAfterPt} pt`,
+        fixInstructions: `Word'de paragraf sonrası boşluğu ${expRange} aralığında ayarlayın.`
+      });
+    } else {
+      issues.push({
+        id: 'space_after_ok',
+        category: 'typography',
+        severity: 'success',
+        title: 'Paragraf Sonrası Boşluk Uygun',
+        description: `Paragraf sonrası boşluk (${spaceAfterPt} pt) kılavuz standartlarına uygundur.`,
+        ruleExpected: minSpaceAfter != null && maxSpaceAfter != null ? `${minSpaceAfter}-${maxSpaceAfter} pt` : `${spaceAfterPt} pt`,
+        actualValue: `${spaceAfterPt} pt`,
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    }
   }
 
   // First Line Indent
-  const expectedIndent = typography?.body_text?.first_line_indent_cm?.exact;
+  const indentRule = typography?.body_text?.first_line_indent_cm;
+  const expectedIndent = indentRule?.exact;
+  const minIndent = indentRule?.min;
+  const maxIndent = indentRule?.max;
+
   if (expectedIndent !== null && expectedIndent !== undefined) {
     const diff = Math.abs(firstLineIndentCm - expectedIndent);
     if (diff > 0.15) {
@@ -242,6 +337,33 @@ export function checkTypography(
         title: 'Paragraf İlk Satır Girintisi Uygun',
         description: `Paragraf girintisi (${firstLineIndentCm} cm) kılavuz standardıyla uyumludur.`,
         ruleExpected: `${expectedIndent} cm`,
+        actualValue: `${firstLineIndentCm} cm`,
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    }
+  } else if (minIndent != null || maxIndent != null) {
+    const isMinViolated = minIndent != null && firstLineIndentCm < minIndent - 0.15;
+    const isMaxViolated = maxIndent != null && firstLineIndentCm > maxIndent + 0.15;
+    if (isMinViolated || isMaxViolated) {
+      const expRange = minIndent != null && maxIndent != null ? `${minIndent} - ${maxIndent} cm` : minIndent != null ? `En az ${minIndent} cm` : `En fazla ${maxIndent} cm`;
+      issues.push({
+        id: 'first_line_indent_range_error',
+        category: 'typography',
+        severity: 'warning',
+        title: 'Paragraf İlk Satır Girintisi Aralık Dışı',
+        description: `Paragraf ilk satır girintisi ${expRange} olmalıdır. Algılanan: ${firstLineIndentCm} cm.`,
+        ruleExpected: expRange,
+        actualValue: `${firstLineIndentCm} cm`,
+        fixInstructions: `Word'de paragraf ilk satır girintisini ${expRange} aralığında ayarlayın.`
+      });
+    } else {
+      issues.push({
+        id: 'first_line_indent_ok',
+        category: 'typography',
+        severity: 'success',
+        title: 'Paragraf İlk Satır Girintisi Uygun',
+        description: `Paragraf girintisi (${firstLineIndentCm} cm) kılavuz standardıyla uyumludur.`,
+        ruleExpected: minIndent != null && maxIndent != null ? `${minIndent}-${maxIndent} cm` : `${firstLineIndentCm} cm`,
         actualValue: `${firstLineIndentCm} cm`,
         fixInstructions: 'Değişiklik gerekmiyor.'
       });
