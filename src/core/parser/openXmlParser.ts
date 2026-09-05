@@ -233,7 +233,7 @@ export async function parseDocxFile(fileOrBlob: Blob | File): Promise<ExtractedD
     const isH3Style = /heading\s*3|ba[sş]l[iı]k\s*3/i.test(pStyle);
     const isH4Style = /heading\s*4|ba[sş]l[iı]k\s*4/i.test(pStyle);
 
-    const isL1Text = /^(BÖLÜM\s+[IVXLCDM\d]+|\d+\.\s+[A-ZÇĞİÖŞÜ\s]+|KAYNAKÇA|KAYNAKLAR|REFERENCES|ÖZET|ABSTRACT|İÇİNDEKİLER|TABLOLAR LİSTESİ|ŞEKİLLER LİSTESİ|KISALTMALAR|EKLER)/iu.test(pText);
+    const isL1Text = /^(BÖLÜM\s+[IVXLCDM\d]+|(?:BİRİNCİ|İKİNCİ|ÜÇÜNCÜ|DÖRDÜNCÜ|BEŞİNCİ|ALTINCI)\s*BÖLÜM|\d+\.\s+[A-ZÇĞİÖŞÜ\s]+|GİRİŞ|SONUÇ|ÖZ|ÖNSÖZ|KAYNAKÇA|KAYNAKLAR|REFERENCES|ÖZET|ABSTRACT|İÇİNDEKİLER|TABLOLAR LİSTESİ|ŞEKİLLER LİSTESİ|KISALTMALAR|EKLER)/iu.test(pText);
     const isL4Text = /^(\d+\.\d+\.\d+\.\d+\.?\s+[A-ZÇĞİÖŞÜa-zçğıöşü])/i.test(pText);
     const isL3Text = !isL4Text && /^(\d+\.\d+\.\d+\.?\s+[A-ZÇĞİÖŞÜa-zçğıöşü])/i.test(pText);
     const isL2Text = !isL3Text && !isL4Text && /^(\d+\.\d+\.?\s+[A-ZÇĞİÖŞÜa-zçğıöşü])/i.test(pText);

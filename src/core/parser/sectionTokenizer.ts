@@ -39,7 +39,8 @@ export function extractDocumentSections(
     if (
       upperText === 'ÖZET' ||
       upperText === 'TÜRKÇE ÖZET' ||
-      (p.style.toLowerCase().includes('heading') && upperText.includes('ÖZET'))
+      upperText === 'ÖZ' ||
+      (p.style.toLowerCase().includes('heading') && (upperText.includes('ÖZET') || upperText === 'ÖZ'))
     ) {
       inTurkishAbstract = true;
       inEnglishAbstract = false;
