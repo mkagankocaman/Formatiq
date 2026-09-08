@@ -165,9 +165,10 @@ section.docx {
   border-radius: 2px !important;
   box-sizing: border-box !important;
   position: relative !important;
-  /* Modern browser virtualized page windowing */
+  /* Modern browser virtualized page windowing & layout isolation */
   content-visibility: auto;
   contain-intrinsic-size: 794px 1123px;
+  contain: layout paint;
 }
 
 @media (min-width: 640px) {
@@ -227,5 +228,24 @@ section.docx article {
   -webkit-font-smoothing: subpixel-antialiased;
 }
 
+/* ═════════════════════════════════════════════════════════════════════════ */
+/* DOCX VIEWER PROGRESS BAR & SPLIT VIEW ENHANCEMENTS                      */
+/* ═════════════════════════════════════════════════════════════════════════ */
+.viewer-progress-bar {
+  height: 2px;
+  background: linear-gradient(90deg, #3b82f6 0%, #60a5fa 50%, #2563eb 100%);
+  transition: width 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
 
+.docx-split-view-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  width: 100%;
+}
 
+@media (min-width: 1024px) {
+  .docx-split-view-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

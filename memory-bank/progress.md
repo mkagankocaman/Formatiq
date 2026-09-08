@@ -40,6 +40,10 @@ Formatiq, temel işlevleri eksiksiz çalışan; yüksek lisans ve doktora tezler
 - [x] Modern, koyu/açık/sistem tema desteği (Tailwind CSS v4 + Motion + View Transitions API).
 - [x] Canlı sayfa kenar boşlukları ve kağıt simülatörü (`PageLayoutSimulator`, `SimulatedPaper`).
 - [x] Word belgesini tarayıcıda önizleyen ve orijinal/düzeltilmiş sürümleri karşılaştıran `DocxDocumentViewer`.
+- [x] Yüksek boyutlu belgeler için dosya boyutu uyarıları (15MB/30MB eşikleri), aşamalı progressive DOM transferi ve A4 skeleton loader.
+- [x] `IntersectionObserver` tabanlı sayfa navigasyonu (`[◀] [Sayfa X / Y] [▶]`), doğrudan sayfaya atlama ve sayfa takibi.
+- [x] Kapsamlı klavye kısayolları (`Ctrl +/-/0`, `Home/End`, `PageUp/Down`, `F11`) ve evrensel pinch-to-zoom.
+- [x] Orijinal ve düzeltilmiş tez belgeleri için opsiyonel çift panelli Yan Yana Karşılaştırma (Split View) modu.
 - [x] Enstitü kılavuz kütüphanesi ve teknik şartname kartları (`InstituteGuideLibrary`).
 - [x] Hazır örnek tezler simülasyonu (`SampleThesesView`).
 - [x] KVKK, gizlilik ve kullanım koşulları yasal modal pencereleri (`LegalModal`).

@@ -26,6 +26,8 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
   const previewHostRef = useRef<HTMLDivElement>(null);
   const renderSeqRef = useRef(0);
   const lastRenderedSourceRef = useRef<File | Blob | string | ArrayBuffer | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const observerRef = useRef<IntersectionObserver | null>(null);
 
   const [isStarted, setIsStarted] = useState(autoStart);
   const [loading, setLoading] = useState(false);
@@ -35,7 +37,24 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
   const [autoFitScale, setAutoFitScale] = useState(1);
   const [isNameModalOpen, setIsNameModalOpen] = useState(false);
 
+  // Large document metrics & Progressive state
+  const [fileSizeMB, setFileSizeMB] = useState<number | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [renderProgress, setRenderProgress] = useState<{ current: number; total: number } | null>(null);
+
   const lastWidthRef = useRef<number>(0);
+
+  // Calculate file size synchronously if File, Blob or ArrayBuffer
+  useEffect(() => {
+    if (fileOrUrlOrBuffer instanceof File || fileOrUrlOrBuffer instanceof Blob) {
+      setFileSizeMB(fileOrUrlOrBuffer.size / (1024 * 1024));
+    } else if (fileOrUrlOrBuffer instanceof ArrayBuffer) {
+      setFileSizeMB(fileOrUrlOrBuffer.byteLength / (1024 * 1024));
+    } else {
+      setFileSizeMB(null);
+    }
+  }, [fileOrUrlOrBuffer]);
 
   // Auto-fit calculation based on container clientWidth (optimized for mobile 360px-430px up to 4K)
   const updateAutoFitScale = useCallback(() => {
@@ -60,7 +79,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     }
   }, []);
 
-  // ResizeObserver for reliable dimension tracking across tabs and fullscreen with inactivity suspension
+  // ResizeObserver for reliable dimension tracking across tabs and fullscreen
   useEffect(() => {
     if (!isActive || !isStarted) return;
     const el = containerRef.current;
@@ -116,13 +135,13 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFullscreen]);
 
-  // Fullscreen In-App Pinch-to-Zoom (Touch Gesture & Desktop Trackpad Wheel)
+  // Universal In-App Pinch-to-Zoom (Touch Gestures & Desktop Trackpad/Ctrl+Wheel in both Normal & Fullscreen)
   const pinchStartDistRef = useRef<number | null>(null);
   const pinchStartZoomRef = useRef<number>(1);
 
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || !isFullscreen) return;
+    if (!el || !isActive || !isStarted) return;
 
     const handleTouchStart = (e: TouchEvent) => {
       if (e.touches.length === 2) {
@@ -185,9 +204,184 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
       el.removeEventListener('touchcancel', handleTouchEnd);
       el.removeEventListener('wheel', handleWheel);
     };
-  }, [isFullscreen, userZoomMultiplier]);
+  }, [isActive, isStarted, userZoomMultiplier]);
 
-  // Render docx-preview using Detached Offscreen DOM to eliminate layout thrashing and prevent tab freeze
+  // Setup IntersectionObserver for real-time page index tracking
+  const setupPageObserver = useCallback(() => {
+    if (observerRef.current) {
+      observerRef.current.disconnect();
+      observerRef.current = null;
+    }
+
+    const host = previewHostRef.current;
+    const container = containerRef.current;
+    if (!host || !container) return;
+
+    const sections = Array.from(host.querySelectorAll('section.docx')) as HTMLElement[];
+    if (sections.length === 0) return;
+
+    setTotalPages(sections.length);
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        let bestIndex = -1;
+        let maxRatio = 0;
+
+        entries.forEach((entry) => {
+          if (entry.isIntersecting && entry.intersectionRatio > maxRatio) {
+            maxRatio = entry.intersectionRatio;
+            const idx = sections.indexOf(entry.target as HTMLElement);
+            if (idx !== -1) {
+              bestIndex = idx + 1;
+            }
+          }
+        });
+
+        if (bestIndex !== -1) {
+          setCurrentPage(bestIndex);
+        }
+      },
+      {
+        root: container,
+        threshold: [0.15, 0.4, 0.7]
+      }
+    );
+
+    sections.forEach((sec) => observer.observe(sec));
+    observerRef.current = observer;
+  }, []);
+
+  // Smooth scroll to target page number (1-based index)
+  const scrollToPage = useCallback((targetPage: number) => {
+    const host = previewHostRef.current;
+    if (!host) return;
+
+    const sections = host.querySelectorAll('section.docx');
+    if (sections.length === 0) return;
+
+    const clamped = Math.max(1, Math.min(sections.length, targetPage));
+    const targetEl = sections[clamped - 1];
+    if (targetEl) {
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setCurrentPage(clamped);
+    }
+  }, []);
+
+  const handlePrevPage = useCallback(() => {
+    scrollToPage(currentPage - 1);
+  }, [currentPage, scrollToPage]);
+
+  const handleNextPage = useCallback(() => {
+    scrollToPage(currentPage + 1);
+  }, [currentPage, scrollToPage]);
+
+  // Zoom control handlers
+  const handleZoomIn = useCallback(() => {
+    setUserZoomMultiplier((prev) => Math.min(2.5, Math.round((prev + 0.15) * 100) / 100));
+  }, []);
+
+  const handleZoomOut = useCallback(() => {
+    setUserZoomMultiplier((prev) => Math.max(0.4, Math.round((prev - 0.15) * 100) / 100));
+  }, []);
+
+  const handleResetZoom = useCallback(() => {
+    setUserZoomMultiplier(1);
+    updateAutoFitScale();
+  }, [updateAutoFitScale]);
+
+  const handleToggleFullscreen = useCallback(() => {
+    setIsFullscreen((prev) => !prev);
+    requestAnimationFrame(() => {
+      updateAutoFitScale();
+    });
+  }, [updateAutoFitScale]);
+
+  // Comprehensive Keyboard Shortcuts: Zoom, Page Navigation, and Fullscreen
+  useEffect(() => {
+    if (!isActive || !isStarted) return;
+
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      // Skip shortcuts if user is typing inside an input or textarea
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+
+      // Zoom In: Ctrl/Cmd + Plus or Equal
+      if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+')) {
+        e.preventDefault();
+        handleZoomIn();
+        return;
+      }
+
+      // Zoom Out: Ctrl/Cmd + Minus
+      if ((e.ctrlKey || e.metaKey) && (e.key === '-' || e.key === '_')) {
+        e.preventDefault();
+        handleZoomOut();
+        return;
+      }
+
+      // Zoom Reset: Ctrl/Cmd + 0
+      if ((e.ctrlKey || e.metaKey) && e.key === '0') {
+        e.preventDefault();
+        handleResetZoom();
+        return;
+      }
+
+      // Fullscreen Toggle: F11
+      if (e.key === 'F11') {
+        e.preventDefault();
+        handleToggleFullscreen();
+        return;
+      }
+
+      // Home: First Page
+      if (e.key === 'Home') {
+        e.preventDefault();
+        scrollToPage(1);
+        return;
+      }
+
+      // End: Last Page
+      if (e.key === 'End') {
+        e.preventDefault();
+        scrollToPage(totalPages);
+        return;
+      }
+
+      // PageUp: Previous Page
+      if (e.key === 'PageUp') {
+        e.preventDefault();
+        handlePrevPage();
+        return;
+      }
+
+      // PageDown: Next Page
+      if (e.key === 'PageDown') {
+        e.preventDefault();
+        handleNextPage();
+        return;
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+    };
+  }, [
+    isActive,
+    isStarted,
+    totalPages,
+    handleZoomIn,
+    handleZoomOut,
+    handleResetZoom,
+    handleToggleFullscreen,
+    scrollToPage,
+    handlePrevPage,
+    handleNextPage
+  ]);
+
+  // Render docx-preview with Progressive Batch DOM Transfer & Detached DOM
   const renderDocx = useCallback(async (force = false) => {
     const host = previewHostRef.current;
     if (!host || !fileOrUrlOrBuffer || !isActive || !isStarted) return;
@@ -197,14 +391,21 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     const hasRenderedContent = host.children.length > 0;
 
     if (!force && isSameSource && hasRenderedContent) {
-      // Just recalculate scale, don't re-render
       requestAnimationFrame(() => updateAutoFitScale());
       return;
     }
 
+    // Cancel any ongoing fetch operation
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const abortController = new AbortController();
+    abortControllerRef.current = abortController;
+
     const currentSeq = ++renderSeqRef.current;
     setLoading(true);
     setError(null);
+    setRenderProgress(null);
 
     // Yield to browser event loop to let GPU compositor start spinner animation
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -218,11 +419,12 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
       } else if (fileOrUrlOrBuffer instanceof Blob || fileOrUrlOrBuffer instanceof File) {
         arrayBuffer = await fileOrUrlOrBuffer.arrayBuffer();
       } else if (typeof fileOrUrlOrBuffer === 'string') {
-        const response = await fetch(fileOrUrlOrBuffer);
+        const response = await fetch(fileOrUrlOrBuffer, { signal: abortController.signal });
         if (!response.ok) {
           throw new Error(`Belge indirilemedi (${response.status})`);
         }
         arrayBuffer = await response.arrayBuffer();
+        setFileSizeMB(arrayBuffer.byteLength / (1024 * 1024));
       } else {
         throw new Error('Geçersiz belge veri formatı.');
       }
@@ -244,19 +446,68 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
         useBase64URL: true
       });
 
-      // If user switched tabs or stopped preview during parsing, discard safely without freezing UI
       if (currentSeq !== renderSeqRef.current) return;
       if (!isActive || !isStarted) return;
 
-      // Atomic swap to live DOM host in a single frame
+      // Count pages
+      const totalPagesDetected = detachedHost.querySelectorAll('section.docx').length || detachedHost.children.length || 1;
+      setTotalPages(totalPagesDetected);
+      setCurrentPage(1);
+
+      // Progressive Rendering: Transfer initial batch instantly so user sees pages right away
       host.innerHTML = '';
-      while (detachedHost.firstChild) {
-        host.appendChild(detachedHost.firstChild);
+      const initialBatch = Math.min(5, detachedHost.children.length);
+      for (let i = 0; i < initialBatch; i++) {
+        if (detachedHost.firstChild) {
+          host.appendChild(detachedHost.firstChild);
+        }
+      }
+
+      // If remaining pages exist, transfer in chunks via requestIdleCallback / setTimeout
+      if (detachedHost.children.length > 0) {
+        setRenderProgress({ current: initialBatch, total: totalPagesDetected });
+
+        const appendRemainingPages = () => {
+          if (currentSeq !== renderSeqRef.current || !previewHostRef.current) return;
+
+          const batchSize = 10;
+          let added = 0;
+          while (detachedHost.firstChild && added < batchSize) {
+            previewHostRef.current.appendChild(detachedHost.firstChild);
+            added++;
+          }
+
+          const currentSectionsCount = previewHostRef.current.querySelectorAll('section.docx').length;
+          setRenderProgress({ current: Math.min(currentSectionsCount, totalPagesDetected), total: totalPagesDetected });
+
+          if (detachedHost.firstChild) {
+            if (typeof requestIdleCallback !== 'undefined') {
+              requestIdleCallback(() => appendRemainingPages(), { timeout: 100 });
+            } else {
+              setTimeout(appendRemainingPages, 16);
+            }
+          } else {
+            // Done loading all pages
+            setRenderProgress(null);
+            setupPageObserver();
+            requestAnimationFrame(() => updateAutoFitScale());
+          }
+        };
+
+        if (typeof requestIdleCallback !== 'undefined') {
+          requestIdleCallback(() => appendRemainingPages(), { timeout: 100 });
+        } else {
+          setTimeout(appendRemainingPages, 16);
+        }
+      } else {
+        setRenderProgress(null);
+        setupPageObserver();
+        requestAnimationFrame(() => updateAutoFitScale());
       }
 
       lastRenderedSourceRef.current = fileOrUrlOrBuffer;
-      requestAnimationFrame(() => updateAutoFitScale());
     } catch (err: any) {
+      if (err?.name === 'AbortError') return;
       if (currentSeq === renderSeqRef.current) {
         console.error('Docx preview render error:', err);
         setError(err?.message || 'Word belgesi önizlenirken bir hata oluştu.');
@@ -266,7 +517,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
         setLoading(false);
       }
     }
-  }, [fileOrUrlOrBuffer, isStarted, updateAutoFitScale]);
+  }, [fileOrUrlOrBuffer, isStarted, isActive, updateAutoFitScale, setupPageObserver]);
 
   useEffect(() => {
     if (isStarted) {
@@ -274,33 +525,19 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     }
   }, [renderDocx, isStarted]);
 
+  // Clean up observer and ongoing fetch on unmount
+  useEffect(() => {
+    return () => {
+      if (observerRef.current) {
+        observerRef.current.disconnect();
+      }
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+    };
+  }, []);
+
   const effectiveScale = Math.round(autoFitScale * userZoomMultiplier * 100) / 100;
-
-  const handleZoomIn = () => {
-    setUserZoomMultiplier((prev) => Math.min(2.5, Math.round((prev + 0.15) * 100) / 100));
-  };
-
-  const handleZoomOut = () => {
-    setUserZoomMultiplier((prev) => Math.max(0.4, Math.round((prev - 0.15) * 100) / 100));
-  };
-
-  const handleResetZoom = () => {
-    setUserZoomMultiplier(1);
-    updateAutoFitScale();
-  };
-
-  const outerWrapperRef = useRef<HTMLDivElement>(null);
-  const [placeholderHeight, setPlaceholderHeight] = useState<number | null>(null);
-
-  const handleToggleFullscreen = () => {
-    if (!isFullscreen && outerWrapperRef.current) {
-      setPlaceholderHeight(outerWrapperRef.current.getBoundingClientRect().height);
-    }
-    setIsFullscreen((prev) => !prev);
-    requestAnimationFrame(() => {
-      updateAutoFitScale();
-    });
-  };
 
   const handleStart = () => {
     setIsStarted(true);
@@ -310,14 +547,21 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     setIsStarted(false);
     setIsFullscreen(false);
     lastRenderedSourceRef.current = null;
+    if (observerRef.current) {
+      observerRef.current.disconnect();
+      observerRef.current = null;
+    }
     if (previewHostRef.current) {
       previewHostRef.current.innerHTML = '';
     }
+    setCurrentPage(1);
+    setTotalPages(1);
+    setRenderProgress(null);
   };
 
   return (
     <div
-      ref={outerWrapperRef}
+      ref={containerRef}
       className={`relative w-full ${className}`}
     >
       <motion.div
@@ -350,6 +594,10 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
           effectiveScale={effectiveScale}
           isFullscreen={isFullscreen}
           isStarted={isStarted}
+          fileSizeMB={fileSizeMB}
+          currentPage={currentPage}
+          totalPages={totalPages}
+          renderProgress={renderProgress}
           onOpenNameModal={() => setIsNameModalOpen(true)}
           onZoomIn={handleZoomIn}
           onZoomOut={handleZoomOut}
@@ -358,6 +606,9 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
           onDownloadDocx={onDownloadDocx}
           onStartPreview={handleStart}
           onStopPreview={handleStop}
+          onPrevPage={handlePrevPage}
+          onNextPage={handleNextPage}
+          onGoToPage={scrollToPage}
           onClose={isFullscreen ? () => setIsFullscreen(false) : onClose}
         />
 
@@ -370,6 +621,8 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
           isFullscreen={isFullscreen}
           isStarted={isStarted}
           fileName={fileName}
+          fileSizeMB={fileSizeMB}
+          renderProgress={renderProgress}
           onStartPreview={handleStart}
           onRetry={() => renderDocx(true)}
         />
@@ -383,3 +636,4 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     </div>
   );
 };
+

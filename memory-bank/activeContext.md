@@ -29,6 +29,13 @@
    - Tez kelime sınırları, Türkçe/İngilizce özet kelime sayıları ve anahtar kelime limitleri denetim motoruna dahil edildi.
 10. **Tema Altyapısı (`ThemeContext.tsx`):**
    - Light/Dark/System tema desteği; modern tarayıcılarda `document.startViewTransition` ile akıcı geçiş animasyonu ve `localStorage` kalıcılığı sağlandı.
+11. **Gelişmiş Belge Önizleme & Yüksek Boyut Mimarisi (`DocxDocumentViewer`):**
+   - **Büyük Belge Boyut Uyarıları:** 15MB üzeri sarı, 30MB üzeri kırmızı uyarı kartları; unstarted ve toolbar'da dinamik MB badge'i.
+   - **Progressive Aşamalı Yükleme:** Detached DOM ile render sonrası ilk 5 sayfa anında live DOM'a aktarılır, kalan sayfalar `requestIdleCallback`/`setTimeout` ile batch halinde aktarılır; GPU ve layout thrashing önlenir.
+   - **Sayfa Gezintisi (Navigation):** `IntersectionObserver` ile gerçek zamanlı aktif sayfa tespiti, `[◀] [Sayfa X / Y] [▶]` ok butonları ve tıklanabilir input ile doğrudan sayfaya atlama (`scrollToPage`).
+   - **Kapsamlı Klavye & Dokunmatik Kısayollar:** `Ctrl + / Ctrl -` zoom, `Ctrl + 0` reset, `Home/End/PageUp/PageDown` sayfa atlama, `F11` in-app tam ekran; her iki modda da aktif evrensel pinch-to-zoom ve Ctrl+Wheel zoom.
+   - **Split View (Yan Yana Karşılaştırma):** Orijinal ve otomatik onarılmış Word belgelerini büyük ekranlarda yan yana eşzamanlı inceleyebilme modu (`previewMode: 'single' | 'split'`).
+   - **Erişilebilirlik ve Bellek Optimizasyonu:** ARIA toolbar/sayfa etiketleri, `AbortController` iptal mekanizması ve CSS `contain: layout paint` güçlendirmesi.
 
 ## Aktif Kararlar ve Değerlendirmeler
 * **İstemci Odaklı Güvenlik & Performans Yaklaşımı:** Tez metinleri tarayıcı belleğinde işlenir; sunucuya yalnızca kullanıcının isteğiyle Gemini AI akademik kontrolü için metin parçaları iletilir.

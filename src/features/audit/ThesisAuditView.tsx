@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { FileText, Sparkles, Download, CheckCircle2, Check, Building2, RefreshCw } from 'lucide-react';
+import { FileText, Sparkles, Download, CheckCircle2, Check, Building2, RefreshCw, Columns } from 'lucide-react';
 import { useThesisStore } from '../../store/useThesisStore';
 import { ALL_INSTITUTES } from '../../data/instituteRules';
 import { SAMPLE_THESES } from '../../data/sampleTheses';
@@ -59,6 +59,7 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
   }, [store.docxSource, activeRules, activeSampleId, onOpenInstituteModal]);
 
   const [showAppliedFixesList, setShowAppliedFixesList] = useState(false);
+  const [previewMode, setPreviewMode] = useState<'single' | 'split'>('single');
 
   const hasFile = !!store.fileName || !!store.thesisText || !!store.docxSource;
 
@@ -729,9 +730,12 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
                         <div className="inline-flex p-1 bg-slate-100 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700">
                           <button
                             type="button"
-                            onClick={() => store.setActiveDocVersion('original')}
+                            onClick={() => {
+                              setPreviewMode('single');
+                              store.setActiveDocVersion('original');
+                            }}
                             className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
-                              store.activeDocVersion === 'original'
+                              previewMode === 'single' && store.activeDocVersion === 'original'
                                 ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs font-bold'
                                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                             }`}
@@ -742,9 +746,12 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
 
                           <button
                             type="button"
-                            onClick={() => store.setActiveDocVersion('fixed')}
+                            onClick={() => {
+                              setPreviewMode('single');
+                              store.setActiveDocVersion('fixed');
+                            }}
                             className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
-                              store.activeDocVersion === 'fixed'
+                              previewMode === 'single' && store.activeDocVersion === 'fixed'
                                 ? 'bg-blue-600 dark:bg-blue-500 text-white shadow-2xs font-bold'
                                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                             }`}
@@ -752,11 +759,26 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
                             <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                             <span>✨ Düzeltilmiş Belge</span>
                           </button>
+
+                          {/* Split View Toggle Button */}
+                          <button
+                            type="button"
+                            onClick={() => setPreviewMode('split')}
+                            className={`hidden lg:flex px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer items-center gap-1.5 ${
+                              previewMode === 'split'
+                                ? 'bg-indigo-600 dark:bg-indigo-500 text-white shadow-2xs font-bold'
+                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                            title="Orijinal ve Düzeltilmiş belgeyi yan yana karşılaştır"
+                          >
+                            <Columns className="w-3.5 h-3.5" />
+                            <span>↔ Yan Yana</span>
+                          </button>
                         </div>
                       </div>
 
                       <div className="flex items-center gap-2 w-full sm:w-auto">
-                        {store.activeDocVersion === 'fixed' && (
+                        {(store.activeDocVersion === 'fixed' || previewMode === 'split') && (
                           <button
                             type="button"
                             onClick={handleDownloadFixedDocx}
@@ -769,7 +791,7 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
                       </div>
                     </div>
 
-                    {store.activeDocVersion === 'fixed' && store.appliedFixes.length > 0 && (
+                    {(store.activeDocVersion === 'fixed' || previewMode === 'split') && store.appliedFixes.length > 0 && (
                       <div className="pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
                         <div className="flex items-center justify-between">
                           <span className="font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
@@ -802,7 +824,35 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
                   </div>
                 )}
 
-                {store.activeDocVersion === 'fixed' && store.fixedDocxBlob ? (
+                {/* Document Display Area: Split View OR Single View */}
+                {previewMode === 'split' && store.fixedDocxBlob && store.docxSource ? (
+                  <div className="docx-split-view-grid">
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-200/70 dark:bg-slate-800/80 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <FileText className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        <span>Orijinal Belge</span>
+                      </div>
+                      <DocxDocumentViewer
+                        fileOrUrlOrBuffer={store.docxSource}
+                        fileName={store.fileName || 'Orijinal_Tez.docx'}
+                        className="w-full shadow-xs"
+                        isActive={store.activeMainTab === 'preview'}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2 px-3 py-1.5 bg-blue-100/70 dark:bg-blue-950/60 rounded-xl text-xs font-bold text-blue-800 dark:text-blue-300">
+                        <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                        <span>✨ Düzeltilmiş Belge (Enstitü Standartları)</span>
+                      </div>
+                      <DocxDocumentViewer
+                        fileOrUrlOrBuffer={store.fixedDocxBlob}
+                        fileName={store.fixedFileName}
+                        className="w-full shadow-xs"
+                        isActive={store.activeMainTab === 'preview'}
+                      />
+                    </div>
+                  </div>
+                ) : store.activeDocVersion === 'fixed' && store.fixedDocxBlob ? (
                   <DocxDocumentViewer
                     fileOrUrlOrBuffer={store.fixedDocxBlob}
                     fileName={store.fixedFileName}
