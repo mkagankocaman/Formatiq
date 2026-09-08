@@ -369,5 +369,36 @@ export function checkPageMargins(
     }
   }
 
+  // Gutter Margin Check (Cilt Payı)
+  const gutterMarginMm = fileInfo.detectedMarginsMm?.gutter ?? 0.0;
+  const expectedGutter = pageSetup?.margins_mm?.gutter?.exact;
+  if (expectedGutter !== null && expectedGutter !== undefined) {
+    const diff = Math.abs(gutterMarginMm - expectedGutter);
+    if (diff > 1.0) {
+      issues.push({
+        id: 'margin_gutter_diff',
+        category: 'margins',
+        severity: 'warning',
+        title: 'Cilt Payı (Gutter) Boşluğu Uyuşmazlığı',
+        description: `Kılavuza göre cilt payı ${expectedGutter} mm (${(expectedGutter / 10).toFixed(1)} cm) olmalıdır. Algılanan: ${gutterMarginMm} mm.`,
+        ruleExpected: `${expectedGutter} mm`,
+        actualValue: `${gutterMarginMm} mm`,
+        location: 'Sol / Cilt Kenarı',
+        fixInstructions: "Word'de: Düzen > Kenar Boşlukları > Özel Kenar Boşlukları > Cilt Payı (Gutter) değerini ayarlayın."
+      });
+    } else {
+      issues.push({
+        id: 'margin_gutter_ok',
+        category: 'margins',
+        severity: 'success',
+        title: 'Cilt Payı Uygun',
+        description: `Cilt payı kılavuz standardı olan ${expectedGutter} mm ile uyumludur.`,
+        ruleExpected: `${expectedGutter} mm`,
+        actualValue: `${gutterMarginMm} mm`,
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    }
+  }
+
   return issues;
 }

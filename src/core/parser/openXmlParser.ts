@@ -125,6 +125,7 @@ export async function parseDocxFile(fileOrBlob: Blob | File | ArrayBuffer | Uint
     spaceBeforePt: number;
     spaceAfterPt: number;
     lineSpacingMultiplier: number;
+    hangingCm: number;
     hasPageBreak: boolean;
     isInsideTable: boolean;
   }
@@ -190,9 +191,11 @@ export async function parseDocxFile(fileOrBlob: Blob | File | ArrayBuffer | Uint
     // Indentation
     const ind = pPr?.getElementsByTagName('w:ind')[0];
     const firstLineTwips = ind ? parseInt(ind.getAttribute('w:firstLine') || '0', 10) : 0;
+    const hangingTwips = ind ? parseInt(ind.getAttribute('w:hanging') || '0', 10) : 0;
     const leftTwips = ind ? parseInt(ind.getAttribute('w:left') || '0', 10) : 0;
 
     const firstLineCm = Math.round(firstLineTwips * TWIP_TO_CM * 100) / 100;
+    const hangingCm = Math.round(hangingTwips * TWIP_TO_CM * 100) / 100;
     const leftIndentCm = Math.round(leftTwips * TWIP_TO_CM * 100) / 100;
     if (firstLineCm > 0 && !isInsideTable) {
       indentCount[firstLineCm] = (indentCount[firstLineCm] || 0) + 1;
@@ -365,6 +368,7 @@ export async function parseDocxFile(fileOrBlob: Blob | File | ArrayBuffer | Uint
       spaceBeforePt: beforePt,
       spaceAfterPt: afterPt,
       lineSpacingMultiplier,
+      hangingCm,
       hasPageBreak,
       isInsideTable
     });
@@ -382,6 +386,8 @@ export async function parseDocxFile(fileOrBlob: Blob | File | ArrayBuffer | Uint
         alignment: jc === 'center' ? 'center' : (jc === 'both' ? 'justified' : 'left'),
         caseType: isUppercase ? 'uppercase' : (isTitleCase ? 'title_case' : 'lowercase'),
         pageBreakBefore: hasPageBreak,
+        spaceBeforePt: beforePt,
+        spaceAfterPt: afterPt,
         indentCm: firstLineCm
       });
     }
@@ -574,14 +580,74 @@ export async function parseDocxFile(fileOrBlob: Blob | File | ArrayBuffer | Uint
   // 8. Robust Section-by-Section Text & Word Count Extraction
   const sectionData = extractDocumentSections(structuredParagraphs, fullText);
 
-  // Bibliography
-  const hasBib = /KAYNAKÇA|KAYNAKLAR|REFERENCES/i.test(fullText);
+  // Bibliography Detection from actual structured paragraphs
+  let bibFound = false;
+  const bibParagraphs: ParagraphData[] = [];
+
+  for (let i = 0; i < structuredParagraphs.length; i++) {
+    const p = structuredParagraphs[i];
+    const uText = p.text.trim().toLocaleUpperCase('tr-TR');
+
+    // Kaynakça ana başlığı tespiti
+    if (
+      /^(KAYNAKÇA|KAYNAKLAR|REFERENCES|BIBLIOGRAPHY)$/iu.test(uText) ||
+      /^(\d+\.?\s*(?:KAYNAKÇA|KAYNAKLAR|REFERENCES|BIBLIOGRAPHY))$/iu.test(uText) ||
+      (p.style.toLowerCase().includes('heading') && /KAYNAKÇA|KAYNAKLAR|REFERENCES/i.test(uText))
+    ) {
+      bibFound = true;
+      continue;
+    }
+
+    if (bibFound) {
+      // Bir sonraki ana bölüm başlığı geldiğinde kaynakça bölümü biter
+      if (
+        /^(EKLER|EK\s*\d+|ÖZGEÇMİŞ|CURRICULUM VITAE|BÖLÜM\s*\d+|\d+\.\s+[A-ZÇĞİÖŞÜ\s]+)$/iu.test(uText) ||
+        (p.style.toLowerCase().includes('heading') && uText.length < 80)
+      ) {
+        break;
+      }
+
+      // İçerik paragraflarını topla
+      if (!p.isInsideTable && p.text.length > 15) {
+        bibParagraphs.push(p);
+      }
+    }
+  }
+
+  const hasBibText = bibFound || /KAYNAKÇA|KAYNAKLAR|REFERENCES/i.test(fullText);
+
+  let bibHangingIndentCm = 1.25;
+  let bibLineSpacing = 1.0;
+  let bibSpaceAfterPt = 6.0;
+  let bibAlignment = 'justified';
+
+  if (bibParagraphs.length > 0) {
+    const bibHangingCounts: Record<number, number> = {};
+    const bibSpacingCounts: Record<number, number> = {};
+    const bibSpaceAfterCounts: Record<number, number> = {};
+    const bibAlignCounts: Record<string, number> = {};
+
+    bibParagraphs.forEach((bp) => {
+      const hVal = bp.hangingCm > 0 ? bp.hangingCm : (bp.firstLineCm < 0 ? Math.abs(bp.firstLineCm) : 0);
+      bibHangingCounts[hVal] = (bibHangingCounts[hVal] || 0) + 1;
+      bibSpacingCounts[bp.lineSpacingMultiplier] = (bibSpacingCounts[bp.lineSpacingMultiplier] || 0) + 1;
+      bibSpaceAfterCounts[bp.spaceAfterPt] = (bibSpaceAfterCounts[bp.spaceAfterPt] || 0) + 1;
+      const alignVal = bp.alignment === 'both' ? 'justified' : bp.alignment;
+      bibAlignCounts[alignVal] = (bibAlignCounts[alignVal] || 0) + 1;
+    });
+
+    bibHangingIndentCm = getDominant<number>(bibHangingCounts, 0);
+    bibLineSpacing = getDominant<number>(bibSpacingCounts, 1.0);
+    bibSpaceAfterPt = getDominant<number>(bibSpaceAfterCounts, 0);
+    bibAlignment = getDominant<string>(bibAlignCounts, 'justified');
+  }
+
   const detectedBibliography: DetectedBibliographyInfo = {
-    count: hasBib ? 1 : 0,
-    hangingIndentCm: 1.25,
-    lineSpacing: 1.0,
-    spaceAfterPt: 6.0,
-    alignment: 'justified'
+    count: bibParagraphs.length > 0 ? bibParagraphs.length : (hasBibText ? 1 : 0),
+    hangingIndentCm: bibHangingIndentCm,
+    lineSpacing: bibLineSpacing,
+    spaceAfterPt: bibSpaceAfterPt,
+    alignment: bibAlignment
   };
 
   const detectedBlockQuotes: DetectedBlockQuoteInfo = {

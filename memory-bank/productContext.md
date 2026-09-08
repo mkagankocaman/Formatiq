@@ -7,24 +7,30 @@ Akademik tez yazımında en büyük stres ve zaman kaybı kaynaklarından biri e
 - **Manuel Düzeltmenin Zorluğu:** Yüzlerce sayfalık tezlerde stil bozulmaları, sayfa numaralarının önsözde Romen rakamı (`i, ii, iii`), ana gövdede Arap rakamı (`1, 2, 3`) olması gerekliliği gibi MS Word tuzakları manuel olarak saatler/günler alır.
 
 ## Formatiq Bu Problemleri Nasıl Çözer?
-Formatiq, tezin incelenmesi ve düzeltilmesi süreçlerini 4 temel adımda otomatikleştirir:
+Formatiq, tezin incelenmesi ve düzeltilmesi süreçlerini kapsamlı adımlarla otomatikleştirir:
 1. **Belge Yükleme ve Enstitü Seçimi:**
    - Kullanıcı `.docx` tez dosyasını sürükleyip bırakır.
-   - Bağlı olduğu üniversite ve enstitüyü seçer (veya simülasyon tezleri üzerinden dener).
+   - Bağlı olduğu üniversite ve enstitüyü seçer (veya simülasyon/örnek tez galerisi üzerinden doğrudan test eder).
 2. **Derinlemesine OpenXML AST Ayrıştırması & Denetim:**
-   - Dosya taranarak paragraflar, stiller, başlıklar, dipnotlar, tablolar ve marjlar taranır.
+   - Dosya Web Worker üzerinde taranarak paragraflar, stiller, başlıklar, dipnotlar, tablolar, marjlar ve kelime/özet sayıları (`contentChecker.ts`) ayrıştırılır.
    - Kural motoru (Auditor Engine) her bir öğeyi enstitü kural setiyle karşılaştırarak puan üretir (0-100 ölçeğinde Formatiq Skoru).
-   - Gemini AI servisi aracılığıyla akademik dil ve kaynakça kontrolleriyle zenginleştirilir.
-3. **İnteraktif İnceleme & Görsel Önizleme:**
-   - Kullanıcı belgeyi sayfa sayfa veya bölüm bölüm inceler.
-   - Hatalar kategorilere ayrılır: Kenar Boşlukları, Tipografi, Başlıklar, Sayfa Numaraları, Tablo/Şekiller, Kaynakça.
+   - Gemini AI servisi (veya deterministik yerel fallback) aracılığıyla akademik dil ve kaynakça kontrolleriyle zenginleştirilir.
+3. **İnteraktif İnceleme & Metrik Karşılaştırma:**
+   - Kullanıcı denetim sonuçlarını filtreler (kritik, uyarı, başarılı, AI).
+   - Hatalar kategorilere ayrılır: Kenar Boşlukları, Tipografi, Başlıklar, Sayfa Numaraları, Tablo/Şekiller, İçerik Sınırları, Kaynakça.
    - Her hatanın yanında kuralın beklediği değer, belgedeki mevcut değer ve somut düzeltme adımı gösterilir.
 4. **Tek Tıkla Otomatik Onarım (One-Click Auto-Fix):**
-   - Word dosyasının iç XML ağacı düzeltilerek enstitü kurallarıyla birebir uyumlu, biçimlendirmesi onarılmış yeni `.docx` belgesi üretilir.
-   - Ayrıca denetim sonuçları PDF veya Markdown formatında rapor olarak dışa aktarılabilir.
+   - Word dosyasının iç XML ağacı doğrudan cerrahi müdahaleyle güncellenerek enstitü kurallarıyla birebir uyumlu yeni `.docx` belgesi üretilir.
+   - Denetim sonuçları profesyonel PDF raporu veya Markdown formatında dışa aktarılabilir.
+5. **Görsel Sayfa Düzeni Simülatörü & Önizleme:**
+   - Sayfa düzeni simülatörü (`PageLayoutSimulator`) ile kenar boşlukları ve sayfa hiyerarşisi canlı kağıt modeli üzerinde görselleştirilir.
+   - `DocxDocumentViewer` ile orijinal ve düzeltilmiş belge sürümleri tarayıcıda sayfa sayfa incelenebilir.
+6. **Topluluk Katkı Ekosistemi:**
+   - Kütüphanede yer almayan üniversitelerin tez yazım kılavuzları kullanıcılar tarafından sisteme önerilebilir (`CommunityContributionModal`).
 
 ## Kullanıcı Deneyimi (UX) Prensipleri
 - **Şeffaflık ve Güven:** Kullanıcıya neden bir hata verildiği ve nasıl çözüleceği açıkça belirtilir.
-- **Hız ve Akıcılık:** Tarayıcı tarafında JSZip & DOMParser ile yüksek performanslı istemci taraflı analiz.
-- **Kişiselleştirme ve Esneklik:** Önceden tanımlı kurallara ek olarak kullanıcı özel ayarları geçersiz kılabilir (custom overrides).
-- **Hukuki Güvence:** KVKK, gizlilik ve kullanım şartları modelleriyle kullanıcı verilerinin korunması garanti altına alınır.
+- **Kesintisiz Performans (Non-blocking):** Web Worker ile ağır XML işlemleri arka plana alınır, arayüz asla donmaz.
+- **Göz Yormayan Modern Görsel Deneyim:** Koyu/Açık/Sistem tema desteği, View Transitions API ile akıcı geçişler.
+- **Kişiselleştirme ve Esneklik:** Önceden tanımlı kurallara ek olarak kullanıcı özel marj/punto değerlerini manuel geçersiz kılabilir (parameter overrides).
+- **Hukuki Güvence:** KVKK, gizlilik ve kullanım şartları modelleriyle kullanıcı verilerinin yerel kalması garanti altına alınır.

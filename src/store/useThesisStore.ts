@@ -393,8 +393,15 @@ export const useThesisStore = create<ThesisState>((set, get) => ({
 
     set({ isFixing: true });
     try {
+      let targetInput: any = docxSource;
+      if (typeof docxSource === 'string') {
+        const res = await fetch(docxSource);
+        if (!res.ok) throw new Error('Belge kaynağı indirilemedi.');
+        targetInput = await res.blob();
+      }
+
       const result = await AuditService.autoFix(
-        docxSource,
+        targetInput,
         rules,
         fileName || 'tez_belgesi.docx'
       );

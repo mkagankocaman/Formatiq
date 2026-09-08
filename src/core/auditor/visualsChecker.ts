@@ -42,36 +42,73 @@ export function checkVisualElements(
   }
 
   // Table Font Size Check
-  const expectedTableSize = visual?.tables?.font_size_pt?.exact;
-  if (
-    expectedTableSize !== null &&
-    expectedTableSize !== undefined &&
-    tableCount > 0
-  ) {
+  const tblSizeRule = visual?.tables?.font_size_pt;
+  const expectedTableSize = tblSizeRule?.exact;
+  const minTableSize = tblSizeRule?.min;
+  const maxTableSize = tblSizeRule?.max;
+
+  if (tableCount > 0) {
     const actualTblSize = detectedTables?.fontSizePt;
-    if (actualTblSize && Math.abs(actualTblSize - expectedTableSize) > 0.1) {
-      issues.push({
-        id: 'table_font_size_diff',
-        category: 'visuals',
-        severity: 'warning',
-        title: 'Tablo İçi Yazı Boyutu (Punto) Uyuşmazlığı',
-        description: `Tablo içi metinler ${expectedTableSize} pt olmalıdır. Algılanan: ${actualTblSize} pt.`,
-        ruleExpected: `${expectedTableSize} pt`,
-        actualValue: `${actualTblSize} pt`,
-        location: 'Tablo Hücreleri',
-        fixInstructions: `Word'de: Tablo içeriğini seçip yazı boyutunu ${expectedTableSize} pt olarak ayarlayın.`
-      });
-    } else if (actualTblSize) {
-      issues.push({
-        id: 'table_font_size_ok',
-        category: 'visuals',
-        severity: 'success',
-        title: 'Tablo İçi Yazı Boyutu Uygun',
-        description: `Tablo içi metin boyutu (${actualTblSize} pt) kılavuzdaki ${expectedTableSize} pt kuralına uygundur.`,
-        ruleExpected: `${expectedTableSize} pt`,
-        actualValue: `${actualTblSize} pt`,
-        fixInstructions: 'Değişiklik gerekmiyor.'
-      });
+
+    if (expectedTableSize !== null && expectedTableSize !== undefined && actualTblSize) {
+      if (Math.abs(actualTblSize - expectedTableSize) > 0.1) {
+        issues.push({
+          id: 'table_font_size_diff',
+          category: 'visuals',
+          severity: 'warning',
+          title: 'Tablo İçi Yazı Boyutu (Punto) Uyuşmazlığı',
+          description: `Tablo içi metinler ${expectedTableSize} pt olmalıdır. Algılanan: ${actualTblSize} pt.`,
+          ruleExpected: `${expectedTableSize} pt`,
+          actualValue: `${actualTblSize} pt`,
+          location: 'Tablo Hücreleri',
+          fixInstructions: `Word'de: Tablo içeriğini seçip yazı boyutunu ${expectedTableSize} pt olarak ayarlayın.`
+        });
+      } else {
+        issues.push({
+          id: 'table_font_size_ok',
+          category: 'visuals',
+          severity: 'success',
+          title: 'Tablo İçi Yazı Boyutu Uygun',
+          description: `Tablo içi metin boyutu (${actualTblSize} pt) kılavuzdaki ${expectedTableSize} pt kuralına uygundur.`,
+          ruleExpected: `${expectedTableSize} pt`,
+          actualValue: `${actualTblSize} pt`,
+          fixInstructions: 'Değişiklik gerekmiyor.'
+        });
+      }
+    } else if ((minTableSize != null || maxTableSize != null) && actualTblSize) {
+      const isMinViolated = minTableSize != null && actualTblSize < minTableSize - 0.1;
+      const isMaxViolated = maxTableSize != null && actualTblSize > maxTableSize + 0.1;
+      const expRange =
+        minTableSize != null && maxTableSize != null
+          ? `${minTableSize} - ${maxTableSize} pt`
+          : minTableSize != null
+          ? `En az ${minTableSize} pt`
+          : `En fazla ${maxTableSize} pt`;
+
+      if (isMinViolated || isMaxViolated) {
+        issues.push({
+          id: 'table_font_size_range_error',
+          category: 'visuals',
+          severity: 'warning',
+          title: 'Tablo İçi Yazı Boyutu Aralık Dışı',
+          description: `Tablo içi yazı boyutu ${expRange} aralığında olmalıdır. Algılanan: ${actualTblSize} pt.`,
+          ruleExpected: expRange,
+          actualValue: `${actualTblSize} pt`,
+          location: 'Tablo Hücreleri',
+          fixInstructions: `Word'de tablo içi yazı boyutunu ${expRange} aralığında ayarlayın.`
+        });
+      } else {
+        issues.push({
+          id: 'table_font_size_ok',
+          category: 'visuals',
+          severity: 'success',
+          title: 'Tablo İçi Yazı Boyutu Uygun',
+          description: `Tablo içi metin boyutu (${actualTblSize} pt) izin verilen ${expRange} aralığına uygundur.`,
+          ruleExpected: expRange,
+          actualValue: `${actualTblSize} pt`,
+          fixInstructions: 'Değişiklik gerekmiyor.'
+        });
+      }
     }
   }
 

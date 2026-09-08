@@ -1,7 +1,7 @@
 export type RuleExactMinMax<T> = {
-  exact: T | null;
-  min: T | null;
-  max: T | null;
+  exact?: T | null;
+  min?: T | null;
+  max?: T | null;
 };
 
 export type RuleAllowedList<T> = {

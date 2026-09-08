@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { FileText, Sparkles, Download, CheckCircle2, Check } from 'lucide-react';
+import { FileText, Sparkles, Download, CheckCircle2, Check, Building2, RefreshCw } from 'lucide-react';
 import { useThesisStore } from '../../store/useThesisStore';
 import { ALL_INSTITUTES } from '../../data/instituteRules';
 import { SAMPLE_THESES } from '../../data/sampleTheses';
@@ -39,9 +39,7 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
 }) => {
   const store = useThesisStore();
 
-  const activeRules: InstituteRules = useMemo(() => {
-    return propInstitute || ALL_INSTITUTES.gazi_ebe;
-  }, [propInstitute]);
+  const activeRules: InstituteRules | null = propInstitute || null;
 
   // Load sample if requested
   useEffect(() => {
@@ -52,6 +50,13 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
       }
     }
   }, [activeSampleId, activeRules]);
+
+  // If user uploaded a document but no institute is selected yet, prompt to select institute
+  useEffect(() => {
+    if (store.docxSource && !activeRules && !activeSampleId) {
+      onOpenInstituteModal();
+    }
+  }, [store.docxSource, activeRules, activeSampleId, onOpenInstituteModal]);
 
   const [showAppliedFixesList, setShowAppliedFixesList] = useState(false);
 
@@ -167,10 +172,12 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
 
   // Export handlers
   const handleExportPdf = () => {
+    if (!auditReport || !activeRules) return;
     exportPdfReport(auditReport, store.fileName || 'Tez_Raporu', activeRules, store.fileDetails);
   };
 
   const handleExportMarkdown = () => {
+    if (!auditReport || !activeRules) return;
     exportMarkdownReport(auditReport, store.fileName || 'Tez_Raporu', activeRules, store.fileDetails);
   };
 
@@ -201,6 +208,8 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
 
   // Generate Comparison Metrics Table
   const comparisonMetrics: ComparisonMetricRow[] = useMemo(() => {
+    if (!activeRules) return [];
+
     const margins = activeRules.page_setup.margins_mm;
     const bodyText = activeRules.typography.body_text;
     const allowedFonts =
@@ -217,53 +226,100 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
     const footnotesRule = activeRules.typography.footnotes;
     const blockQuoteRule = activeRules.typography.block_quotes;
 
+    const leftRule = margins.left;
+    const requiredLeft = leftRule.exact != null
+      ? `${leftRule.exact} mm (${(leftRule.exact / 10).toFixed(1)} cm)`
+      : (leftRule.min != null && leftRule.max != null
+          ? `${leftRule.min} - ${leftRule.max} mm`
+          : (leftRule.min != null ? `En az ${leftRule.min} mm` : (leftRule.max != null ? `En fazla ${leftRule.max} mm` : 'Belirtilmemiş')));
+    const statusLeft = leftRule.exact != null
+      ? (Math.abs(marginLeftMm - leftRule.exact) <= 1.0 ? 'pass' : 'fail')
+      : (leftRule.min != null && marginLeftMm < leftRule.min ? 'fail' : (leftRule.max != null && marginLeftMm > leftRule.max ? 'fail' : 'pass'));
+
+    const rightRule = margins.right;
+    const requiredRight = rightRule.exact != null
+      ? `${rightRule.exact} mm (${(rightRule.exact / 10).toFixed(1)} cm)`
+      : (rightRule.min != null && rightRule.max != null
+          ? `${rightRule.min} - ${rightRule.max} mm`
+          : (rightRule.min != null ? `En az ${rightRule.min} mm` : (rightRule.max != null ? `En fazla ${rightRule.max} mm` : 'Belirtilmemiş')));
+    const statusRight = rightRule.exact != null
+      ? (Math.abs(marginRightMm - rightRule.exact) <= 1.0 ? 'pass' : 'fail')
+      : (rightRule.min != null && marginRightMm < rightRule.min ? 'fail' : (rightRule.max != null && marginRightMm > rightRule.max ? 'fail' : 'pass'));
+
+    const topRule = margins.top;
+    const requiredTop = topRule.exact != null
+      ? `${topRule.exact} mm (${(topRule.exact / 10).toFixed(1)} cm)`
+      : (topRule.min != null && topRule.max != null
+          ? `${topRule.min} - ${topRule.max} mm`
+          : (topRule.min != null ? `En az ${topRule.min} mm` : (topRule.max != null ? `En fazla ${topRule.max} mm` : 'Belirtilmemiş')));
+    const statusTop = topRule.exact != null
+      ? (Math.abs(marginTopMm - topRule.exact) <= 1.0 ? 'pass' : 'fail')
+      : (topRule.min != null && marginTopMm < topRule.min ? 'fail' : (topRule.max != null && marginTopMm > topRule.max ? 'fail' : 'pass'));
+
+    const bottomRule = margins.bottom;
+    const requiredBottom = bottomRule.exact != null
+      ? `${bottomRule.exact} mm (${(bottomRule.exact / 10).toFixed(1)} cm)`
+      : (bottomRule.min != null && bottomRule.max != null
+          ? `${bottomRule.min} - ${bottomRule.max} mm`
+          : (bottomRule.min != null ? `En az ${bottomRule.min} mm` : (bottomRule.max != null ? `En fazla ${bottomRule.max} mm` : 'Belirtilmemiş')));
+    const statusBottom = bottomRule.exact != null
+      ? (Math.abs(marginBottomMm - bottomRule.exact) <= 1.0 ? 'pass' : 'fail')
+      : (bottomRule.min != null && marginBottomMm < bottomRule.min ? 'fail' : (bottomRule.max != null && marginBottomMm > bottomRule.max ? 'fail' : 'pass'));
+
+    const headerExact = margins.header?.exact;
+    const footerExact = margins.footer?.exact;
+
     return [
       {
         label: 'Sol Kenar Boşluğu (Cilt Payı Dahil)',
         detected: `${marginLeftMm} mm (${(marginLeftMm / 10).toFixed(1)} cm)`,
-        required: `${margins.left.exact ?? 30} mm (${((margins.left.exact ?? 30) / 10).toFixed(1)} cm)`,
-        status: Math.abs(marginLeftMm - (margins.left.exact ?? 30)) <= 1.0 ? 'pass' : 'fail',
+        required: requiredLeft,
+        status: statusLeft,
         category: 'Sayfa Düzeni'
       },
       {
         label: 'Sağ Kenar Boşluğu',
         detected: `${marginRightMm} mm (${(marginRightMm / 10).toFixed(1)} cm)`,
-        required: `${margins.right.exact ?? 25} mm (${((margins.right.exact ?? 25) / 10).toFixed(1)} cm)`,
-        status: Math.abs(marginRightMm - (margins.right.exact ?? 25)) <= 1.0 ? 'pass' : 'fail',
+        required: requiredRight,
+        status: statusRight,
         category: 'Sayfa Düzeni'
       },
       {
         label: 'Üst Kenar Boşluğu',
         detected: `${marginTopMm} mm (${(marginTopMm / 10).toFixed(1)} cm)`,
-        required: `${margins.top.exact ?? 30} mm (${((margins.top.exact ?? 30) / 10).toFixed(1)} cm)`,
-        status: Math.abs(marginTopMm - (margins.top.exact ?? 30)) <= 1.0 ? 'pass' : 'fail',
+        required: requiredTop,
+        status: statusTop,
         category: 'Sayfa Düzeni'
       },
       {
         label: 'Alt Kenar Boşluğu',
         detected: `${marginBottomMm} mm (${(marginBottomMm / 10).toFixed(1)} cm)`,
-        required: `${margins.bottom.exact ?? 25} mm (${((margins.bottom.exact ?? 25) / 10).toFixed(1)} cm)`,
-        status: Math.abs(marginBottomMm - (margins.bottom.exact ?? 25)) <= 1.0 ? 'pass' : 'fail',
+        required: requiredBottom,
+        status: statusBottom,
         category: 'Sayfa Düzeni'
       },
       {
         label: 'Üstbilgi (Header) Kenar Mesafesi',
         detected: `${store.fileDetails?.detectedMarginsMm?.header ?? 15} mm`,
-        required: `${margins.header.exact ?? 15} mm`,
+        required: headerExact != null ? `${headerExact} mm` : 'Belirtilmemiş',
         status:
-          Math.abs((store.fileDetails?.detectedMarginsMm?.header ?? 15) - (margins.header.exact ?? 15)) <= 3.0
-            ? 'pass'
-            : 'warning',
+          headerExact != null
+            ? Math.abs((store.fileDetails?.detectedMarginsMm?.header ?? 15) - headerExact) <= 3.0
+              ? 'pass'
+              : 'warning'
+            : 'pass',
         category: 'Sayfa Düzeni'
       },
       {
         label: 'Altbilgi (Footer) Kenar Mesafesi',
         detected: `${store.fileDetails?.detectedMarginsMm?.footer ?? 15} mm`,
-        required: `${margins.footer.exact ?? 15} mm`,
+        required: footerExact != null ? `${footerExact} mm` : 'Belirtilmemiş',
         status:
-          Math.abs((store.fileDetails?.detectedMarginsMm?.footer ?? 15) - (margins.footer.exact ?? 15)) <= 3.0
-            ? 'pass'
-            : 'warning',
+          footerExact != null
+            ? Math.abs((store.fileDetails?.detectedMarginsMm?.footer ?? 15) - footerExact) <= 3.0
+              ? 'pass'
+              : 'warning'
+            : 'pass',
         category: 'Sayfa Düzeni'
       },
       {
@@ -521,7 +577,7 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
     <div className="max-w-5xl mx-auto space-y-5 pb-6">
       {/* 1. TOP HEADER & INSTITUTE STATUS BAR */}
       <AuditHeroBanner
-        institute={propInstitute || null}
+        institute={activeRules}
         fileInfo={store.fileDetails}
         fileName={store.fileName}
         hasFile={hasFile}
@@ -530,10 +586,10 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
         isFixing={store.isFixing}
         aiLoading={store.aiLoading}
         onOpenInstituteModal={onOpenInstituteModal}
-        onAutoFix={() => store.handleAutoFix(activeRules)}
+        onAutoFix={() => activeRules && store.handleAutoFix(activeRules)}
         onExportPdf={handleExportPdf}
         onExportMarkdown={handleExportMarkdown}
-        onRunAiAnalysis={() => store.handleRunAiAnalysis(currentAnalysisState, activeRules, onNavigateToAudit)}
+        onRunAiAnalysis={() => activeRules && store.handleRunAiAnalysis(currentAnalysisState, activeRules, onNavigateToAudit)}
         onRemoveFile={handleRemoveFile}
       />
 
@@ -547,8 +603,35 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
         />
       )}
 
-      {/* 3. WORKSPACE TABS & CONTENT PANELS */}
-      {hasFile && (
+      {/* 3. PROMPT TO SELECT INSTITUTE (When file is uploaded but no institute is selected) */}
+      {hasFile && !activeRules && (
+        <div className="bg-white dark:bg-[#1E293B] border-2 border-dashed border-amber-300 dark:border-amber-700/80 rounded-2xl p-8 sm:p-10 text-center space-y-4 shadow-xs">
+          <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+            <Building2 className="w-8 h-8" />
+          </div>
+          <div className="max-w-lg mx-auto space-y-2">
+            <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+              Lütfen Bir Tez Yazım Kılavuzu Seçin
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+              Yüklediğiniz <span className="font-semibold text-slate-700 dark:text-slate-200">"{store.fileName || 'belge'}"</span> dosyasının biçimsel denetimini yapabilmek ve kurallarla kıyaslayabilmek için öncelikle bağlı olduğunuz üniversite ve enstitüyü seçmeniz gerekmektedir. Kılavuz seçilmeden herhangi bir analiz veya puanlama gösterilmez.
+            </p>
+          </div>
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={onOpenInstituteModal}
+              className="px-6 py-3 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-bold text-sm rounded-xl shadow-md shadow-blue-500/20 transition-all cursor-pointer inline-flex items-center space-x-2"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>Yazım Kılavuzu Seç</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 4. WORKSPACE TABS & CONTENT PANELS (Only when institute is selected) */}
+      {hasFile && activeRules && auditReport && (
         <div className="space-y-4">
           <AuditTabsNav
             activeTab={store.activeMainTab as MainWorkspaceTab}

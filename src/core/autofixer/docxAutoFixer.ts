@@ -383,7 +383,7 @@ export async function autoFixDocxWithRules(
     const isL1 =
       !isInsideTable &&
       (/heading\s*1|ba[sş]l[iı]k\s*1/i.test(pStyle) ||
-        (/^(BÖLÜM\s+[IVXLCDM\d]+|\d+\.\s+[A-ZÇĞİÖŞÜ\s]+|KAYNAKÇA|KAYNAKLAR|REFERENCES|BIBLIOGRAPHY|ÖZET|ABSTRACT|İÇİNDEKİLER|TABLOLAR LİSTESİ|ŞEKİLLER LİSTESİ|KISALTMALAR)/i.test(
+        (/^(BÖLÜM\s+[IVXLCDM\d]+|\d+\.\s+[A-ZÇĞİÖŞÜ\s]+|KAYNAKÇA|KAYNAKLAR|REFERENCES|BIBLIOGRAPHY|ÖZET|ABSTRACT|İÇİNDEKİLER|TABLOLAR LİSTESİ|ŞEKİLLER LİSTESİ|KISALTMALAR|EKLER|EK\s*[\d\.]+|ÖZGEÇMİŞ|CURRICULUM\s*VITAE)/i.test(
           pText
         ) &&
           pText.length < 100));
@@ -483,6 +483,7 @@ export async function autoFixDocxWithRules(
       });
     } else if (isL2) {
       headingsFixedCount++;
+      isInBibliographySection = false;
       const l2Rule = rules.heading_system?.levels?.level_2;
 
       if (l2Rule && hasValidAllowed(l2Rule.alignment?.allowed)) {
@@ -532,6 +533,7 @@ export async function autoFixDocxWithRules(
       });
     } else if (isL3) {
       headingsFixedCount++;
+      isInBibliographySection = false;
       const l3Rule = rules.heading_system?.levels?.level_3;
 
       if (l3Rule && hasValidAllowed(l3Rule.alignment?.allowed)) {
@@ -581,6 +583,7 @@ export async function autoFixDocxWithRules(
       });
     } else if (isL4) {
       headingsFixedCount++;
+      isInBibliographySection = false;
       const l4Rule = rules.heading_system?.levels?.level_4;
 
       if (l4Rule && hasValidAllowed(l4Rule.alignment?.allowed)) {
