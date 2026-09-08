@@ -15,6 +15,7 @@ export interface ViewerPagesWrapperProps {
   renderProgress?: { current: number; total: number } | null;
   onStartPreview?: () => void;
   onRetry?: () => void;
+  onScroll?: (e: React.UIEvent<HTMLDivElement>) => void;
 }
 
 export const ViewerPagesWrapper: React.FC<ViewerPagesWrapperProps> = ({
@@ -29,7 +30,8 @@ export const ViewerPagesWrapper: React.FC<ViewerPagesWrapperProps> = ({
   fileSizeMB,
   renderProgress,
   onStartPreview,
-  onRetry
+  onRetry,
+  onScroll
 }) => {
   const isOver30MB = (fileSizeMB ?? 0) >= 30;
   const isOver15MB = (fileSizeMB ?? 0) >= 15;
@@ -37,6 +39,7 @@ export const ViewerPagesWrapper: React.FC<ViewerPagesWrapperProps> = ({
   return (
     <div
       ref={containerRef}
+      onScroll={onScroll}
       className={`relative w-full overflow-auto p-2 sm:p-6 bg-slate-100 dark:bg-slate-950 flex flex-col items-center custom-viewer-scroll transition-all ${
         isFullscreen ? 'h-full min-h-0 flex-1' : 'min-h-[380px] sm:min-h-[420px] max-h-[75vh]'
       }`}

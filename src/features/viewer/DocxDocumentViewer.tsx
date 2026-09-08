@@ -22,12 +22,12 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
   isActive = true,
   autoStart = false
 }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const previewHostRef = useRef<HTMLDivElement>(null);
   const renderSeqRef = useRef(0);
   const lastRenderedSourceRef = useRef<File | Blob | string | ArrayBuffer | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
-  const observerRef = useRef<IntersectionObserver | null>(null);
 
   const [isStarted, setIsStarted] = useState(autoStart);
   const [loading, setLoading] = useState(false);
@@ -56,9 +56,9 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     }
   }, [fileOrUrlOrBuffer]);
 
-  // Auto-fit calculation based on container clientWidth (optimized for mobile 360px-430px up to 4K)
+  // Auto-fit calculation based on wrapper clientWidth (optimized for mobile 360px-430px up to 4K)
   const updateAutoFitScale = useCallback(() => {
-    const el = containerRef.current;
+    const el = wrapperRef.current;
     if (!el) return;
 
     const availableWidth = el.clientWidth;
@@ -82,7 +82,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
   // ResizeObserver for reliable dimension tracking across tabs and fullscreen
   useEffect(() => {
     if (!isActive || !isStarted) return;
-    const el = containerRef.current;
+    const el = wrapperRef.current;
     if (!el) return;
 
     requestAnimationFrame(() => {
@@ -140,7 +140,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
   const pinchStartZoomRef = useRef<number>(1);
 
   useEffect(() => {
-    const el = containerRef.current;
+    const el = wrapperRef.current;
     if (!el || !isActive || !isStarted) return;
 
     const handleTouchStart = (e: TouchEvent) => {
@@ -206,63 +206,51 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     };
   }, [isActive, isStarted, userZoomMultiplier]);
 
-  // Setup IntersectionObserver for real-time page index tracking
-  const setupPageObserver = useCallback(() => {
-    if (observerRef.current) {
-      observerRef.current.disconnect();
-      observerRef.current = null;
-    }
-
+  // Real-time active reading page index calculation on scroll
+  const handleContainerScroll = useCallback(() => {
+    const scrollContainer = scrollContainerRef.current;
     const host = previewHostRef.current;
-    const container = containerRef.current;
-    if (!host || !container) return;
+    if (!scrollContainer || !host) return;
 
-    const sections = Array.from(host.querySelectorAll('section.docx')) as HTMLElement[];
+    const sections = host.querySelectorAll('section.docx');
     if (sections.length === 0) return;
 
-    setTotalPages(sections.length);
+    const containerRect = scrollContainer.getBoundingClientRect();
+    const triggerY = containerRect.top + 120;
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        let bestIndex = -1;
-        let maxRatio = 0;
-
-        entries.forEach((entry) => {
-          if (entry.isIntersecting && entry.intersectionRatio > maxRatio) {
-            maxRatio = entry.intersectionRatio;
-            const idx = sections.indexOf(entry.target as HTMLElement);
-            if (idx !== -1) {
-              bestIndex = idx + 1;
-            }
-          }
-        });
-
-        if (bestIndex !== -1) {
-          setCurrentPage(bestIndex);
-        }
-      },
-      {
-        root: container,
-        threshold: [0.15, 0.4, 0.7]
+    let activeIndex = 0;
+    for (let i = 0; i < sections.length; i++) {
+      const rect = sections[i].getBoundingClientRect();
+      if (rect.top <= triggerY) {
+        activeIndex = i;
+      } else {
+        break;
       }
-    );
-
-    sections.forEach((sec) => observer.observe(sec));
-    observerRef.current = observer;
+    }
+    setCurrentPage(activeIndex + 1);
   }, []);
 
-  // Smooth scroll to target page number (1-based index)
+  // Smooth scroll to target page number using exact delta scroll calculation
   const scrollToPage = useCallback((targetPage: number) => {
     const host = previewHostRef.current;
-    if (!host) return;
+    const scrollContainer = scrollContainerRef.current;
+    if (!host || !scrollContainer) return;
 
     const sections = host.querySelectorAll('section.docx');
     if (sections.length === 0) return;
 
     const clamped = Math.max(1, Math.min(sections.length, targetPage));
-    const targetEl = sections[clamped - 1];
+    const targetEl = sections[clamped - 1] as HTMLElement;
     if (targetEl) {
-      targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const targetRect = targetEl.getBoundingClientRect();
+      const containerRect = scrollContainer.getBoundingClientRect();
+      const delta = targetRect.top - containerRect.top;
+      const targetScrollTop = scrollContainer.scrollTop + delta - 20;
+
+      scrollContainer.scrollTo({
+        top: Math.max(0, targetScrollTop),
+        behavior: 'smooth'
+      });
       setCurrentPage(clamped);
     }
   }, []);
@@ -449,63 +437,21 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
       if (currentSeq !== renderSeqRef.current) return;
       if (!isActive || !isStarted) return;
 
-      // Count pages
-      const totalPagesDetected = detachedHost.querySelectorAll('section.docx').length || detachedHost.children.length || 1;
-      setTotalPages(totalPagesDetected);
-      setCurrentPage(1);
-
-      // Progressive Rendering: Transfer initial batch instantly so user sees pages right away
+      // Atomic swap to live DOM host in a single frame
       host.innerHTML = '';
-      const initialBatch = Math.min(5, detachedHost.children.length);
-      for (let i = 0; i < initialBatch; i++) {
-        if (detachedHost.firstChild) {
-          host.appendChild(detachedHost.firstChild);
-        }
+      while (detachedHost.firstChild) {
+        host.appendChild(detachedHost.firstChild);
       }
 
-      // If remaining pages exist, transfer in chunks via requestIdleCallback / setTimeout
-      if (detachedHost.children.length > 0) {
-        setRenderProgress({ current: initialBatch, total: totalPagesDetected });
-
-        const appendRemainingPages = () => {
-          if (currentSeq !== renderSeqRef.current || !previewHostRef.current) return;
-
-          const batchSize = 10;
-          let added = 0;
-          while (detachedHost.firstChild && added < batchSize) {
-            previewHostRef.current.appendChild(detachedHost.firstChild);
-            added++;
-          }
-
-          const currentSectionsCount = previewHostRef.current.querySelectorAll('section.docx').length;
-          setRenderProgress({ current: Math.min(currentSectionsCount, totalPagesDetected), total: totalPagesDetected });
-
-          if (detachedHost.firstChild) {
-            if (typeof requestIdleCallback !== 'undefined') {
-              requestIdleCallback(() => appendRemainingPages(), { timeout: 100 });
-            } else {
-              setTimeout(appendRemainingPages, 16);
-            }
-          } else {
-            // Done loading all pages
-            setRenderProgress(null);
-            setupPageObserver();
-            requestAnimationFrame(() => updateAutoFitScale());
-          }
-        };
-
-        if (typeof requestIdleCallback !== 'undefined') {
-          requestIdleCallback(() => appendRemainingPages(), { timeout: 100 });
-        } else {
-          setTimeout(appendRemainingPages, 16);
-        }
-      } else {
-        setRenderProgress(null);
-        setupPageObserver();
-        requestAnimationFrame(() => updateAutoFitScale());
-      }
+      // Live DOM page count detection
+      const sections = host.querySelectorAll('section.docx');
+      const detectedPages = sections.length > 0 ? sections.length : 1;
+      setTotalPages(detectedPages);
+      setCurrentPage(1);
+      setRenderProgress(null);
 
       lastRenderedSourceRef.current = fileOrUrlOrBuffer;
+      requestAnimationFrame(() => updateAutoFitScale());
     } catch (err: any) {
       if (err?.name === 'AbortError') return;
       if (currentSeq === renderSeqRef.current) {
@@ -517,7 +463,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
         setLoading(false);
       }
     }
-  }, [fileOrUrlOrBuffer, isStarted, isActive, updateAutoFitScale, setupPageObserver]);
+  }, [fileOrUrlOrBuffer, isStarted, isActive, updateAutoFitScale]);
 
   useEffect(() => {
     if (isStarted) {
@@ -525,12 +471,9 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     }
   }, [renderDocx, isStarted]);
 
-  // Clean up observer and ongoing fetch on unmount
+  // Clean up ongoing fetch on unmount
   useEffect(() => {
     return () => {
-      if (observerRef.current) {
-        observerRef.current.disconnect();
-      }
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
@@ -547,10 +490,6 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     setIsStarted(false);
     setIsFullscreen(false);
     lastRenderedSourceRef.current = null;
-    if (observerRef.current) {
-      observerRef.current.disconnect();
-      observerRef.current = null;
-    }
     if (previewHostRef.current) {
       previewHostRef.current.innerHTML = '';
     }
@@ -561,7 +500,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
 
   return (
     <div
-      ref={containerRef}
+      ref={wrapperRef}
       className={`relative w-full ${className}`}
     >
       <motion.div
@@ -613,7 +552,8 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
         />
 
         <ViewerPagesWrapper
-          containerRef={containerRef}
+          containerRef={scrollContainerRef}
+          onScroll={handleContainerScroll}
           previewHostRef={previewHostRef}
           loading={loading}
           error={error}
