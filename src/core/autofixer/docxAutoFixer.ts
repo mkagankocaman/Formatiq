@@ -1,4 +1,5 @@
-import JSZip from 'jszip';
+import { DocxZip } from '../parser/DocxZip';
+import { SafeDOMParser, SafeXMLSerializer } from '../parser/xmlParserShim';
 import { InstituteRules, SampleDocument } from '../../types/thesis';
 import { generateDocxBlob } from '../exporter/docxSampleExporter';
 import { MM_TO_TWIP, CM_TO_TWIP } from '../parser/units';
@@ -39,9 +40,9 @@ export async function autoFixDocxWithRules(
     baseBlob = fileOrBlobOrSample as Blob;
   }
 
-  const zip = await JSZip.loadAsync(baseBlob);
-  const parser = new DOMParser();
-  const serializer = new XMLSerializer();
+  const zip = await DocxZip.loadAsync(baseBlob);
+  const parser = new SafeDOMParser();
+  const serializer = new SafeXMLSerializer();
 
   // Determine Target Font Family
   const targetFont =

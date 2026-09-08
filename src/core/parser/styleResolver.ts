@@ -1,3 +1,5 @@
+import { SafeDOMParser } from './xmlParserShim';
+
 export interface StyleInfo {
   fontFamily?: string;
   fontSizePt?: number;
@@ -21,7 +23,7 @@ export function parseStylesXml(stylesXmlStr: string | undefined): StyleResolver 
   let defaultFontSizePt = 12;
 
   if (stylesXmlStr) {
-    const parser = new DOMParser();
+    const parser = new SafeDOMParser();
     const stylesDoc = parser.parseFromString(stylesXmlStr, 'text/xml');
 
     // Check docDefaults -> rPrDefault -> rPr -> rFonts / sz

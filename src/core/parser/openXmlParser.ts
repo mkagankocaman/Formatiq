@@ -1,4 +1,5 @@
-import JSZip from 'jszip';
+import { DocxZip } from './DocxZip';
+import { SafeDOMParser } from './xmlParserShim';
 import {
   ThesisAnalysisState,
   DetectedHeadingInfo,
@@ -38,8 +39,8 @@ export async function parseDocxFile(fileOrBlob: Blob | File | ArrayBuffer | Uint
   const data = typeof (fileOrBlob as any)?.arrayBuffer === 'function'
     ? await (fileOrBlob as any).arrayBuffer()
     : fileOrBlob;
-  const zip = await JSZip.loadAsync(data);
-  const parser = new DOMParser();
+  const zip = await DocxZip.loadAsync(data);
+  const parser = new SafeDOMParser();
 
   // 1. Read word/styles.xml to extract style map and document defaults
   const stylesXmlStr =

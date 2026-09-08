@@ -3,10 +3,10 @@ import {
   ThesisAnalysisState, 
   AuditReportResult 
 } from '../types/thesis';
-import { parseDocxFile } from '../core/parser';
 import { runThesisAuditEngine } from '../core/auditor';
-import { autoFixDocxWithRules, AutoFixResult } from '../core/autofixer';
+import { AutoFixResult } from '../core/autofixer';
 import { exportReportAsPdf, exportReportAsMarkdown, generateDocxBlob } from '../core/exporter';
+import { parseDocxWithWorker, autoFixDocxWithWorker } from './docxWorkerService';
 
 /**
  * Adapter Service Layer:
@@ -14,10 +14,10 @@ import { exportReportAsPdf, exportReportAsMarkdown, generateDocxBlob } from '../
  */
 export class AuditService {
   /**
-   * Parses uploaded .docx file and returns extracted state + raw text
+   * Parses uploaded .docx file via Web Worker and returns extracted state + raw text
    */
-  static async parseDocx(file: File): Promise<{ text: string; fileInfo: ThesisAnalysisState['fileInfo'] }> {
-    return parseDocxFile(file);
+  static async parseDocx(file: File | Blob | ArrayBuffer): Promise<{ text: string; fileInfo: ThesisAnalysisState['fileInfo'] }> {
+    return parseDocxWithWorker(file);
   }
 
   /**
@@ -74,14 +74,14 @@ export class AuditService {
   }
 
   /**
-   * Executes XML-level AutoFix
+   * Executes XML-level AutoFix via Web Worker
    */
   static async autoFix(
     targetInput: any,
     rules: InstituteRules,
     fileName: string
   ): Promise<AutoFixResult> {
-    return autoFixDocxWithRules(targetInput, rules, fileName);
+    return autoFixDocxWithWorker(targetInput, rules, fileName);
   }
 
   /**

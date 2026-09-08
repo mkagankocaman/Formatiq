@@ -60,8 +60,8 @@ export const CommunityContributionModal: React.FC<CommunityContributionModalProp
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
-      if (file.size > 25 * 1024 * 1024) {
-        setError('Dosya boyutu 25 MB sınırını aşamaz.');
+      if (file.size > 3 * 1024 * 1024) {
+        setError('Dosya boyutu 3 MB sınırını aşamaz.');
         return;
       }
       setAttachedFile(file);

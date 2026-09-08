@@ -507,7 +507,7 @@
     "keywords_count": {
       "min": 3,
       "max": 6
-    }
+    },
     "master_thesis_words": {
       "min": null,
       "max": null

@@ -3,7 +3,8 @@
  * between key-value pairs or stray markdown/cite tags at the end of files) without
  * modifying the original source data files.
  */
-export function parseResilientJson<T>(rawString: string): T {
+export function parseResilientJson<T>(rawString: string | T): T {
+  if (typeof rawString !== 'string') return rawString as T;
   let cleaned = rawString.trim();
 
   // 1. Remove markdown code fence markers and stray citation tags (e.g. ```[cite: 1])
