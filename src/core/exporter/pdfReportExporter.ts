@@ -67,19 +67,26 @@ export function exportReportAsPdf(
   doc.setTextColor(71, 85, 105); // Slate-600
   doc.text(`${instName} ${versionYear}`, margin + 4, currentY + 14);
 
-  // Score Badge in Box
-  const scoreColor: [number, number, number] =
-    report.score >= 85
-      ? [16, 185, 129]
-      : report.score >= 60
-      ? [249, 115, 22]
-      : [239, 68, 68];
-  doc.setFillColor(scoreColor[0], scoreColor[1], scoreColor[2]);
-  doc.roundedRect(pageWidth - margin - 35, currentY + 3.5, 30, 13, 2, 2, 'F');
+  // Compliance Status Badge in Box (Non-numerical per User Directive)
+  const isCritical = report.summaryStats.critical > 0;
+  const isWarning = report.summaryStats.warning > 0;
+  const statusLabel = isCritical
+    ? 'Kritik Sorunlar'
+    : isWarning
+    ? 'Biçim Uyarıları'
+    : 'Tam Uyumlu';
+  const statusColor: [number, number, number] = isCritical
+    ? [239, 68, 68]
+    : isWarning
+    ? [249, 115, 22]
+    : [16, 185, 129];
+
+  doc.setFillColor(statusColor[0], statusColor[1], statusColor[2]);
+  doc.roundedRect(pageWidth - margin - 42, currentY + 3.5, 38, 13, 2, 2, 'F');
   doc.setTextColor(255, 255, 255);
-  doc.setFontSize(11);
+  doc.setFontSize(9.5);
   doc.setFont('helvetica', 'bold');
-  doc.text(`%${report.score} Uyum`, pageWidth - margin - 20, currentY + 12, {
+  doc.text(statusLabel, pageWidth - margin - 23, currentY + 12, {
     align: 'center'
   });
 
@@ -89,12 +96,13 @@ export function exportReportAsPdf(
   autoTable(doc, {
     startY: currentY,
     margin: { left: margin, right: margin },
-    head: [['Toplam Kontrol', 'Kritik Sorunlar', 'Bicim Uyarilari', 'Tam Uyumlu']],
+    head: [['Toplam Kontrol', 'Kritik Sorunlar', 'Bicim Uyarilari', 'Manuel Kontrol', 'Tam Uyumlu']],
     body: [
       [
         `${report.summaryStats.total} Madde`,
         `${report.summaryStats.critical} Adet`,
         `${report.summaryStats.warning} Adet`,
+        `${report.summaryStats.info} Adet`,
         `${report.summaryStats.success} Adet`
       ]
     ],
@@ -103,11 +111,11 @@ export function exportReportAsPdf(
       fillColor: [51, 65, 85],
       textColor: [255, 255, 255],
       fontStyle: 'bold',
-      fontSize: 9,
+      fontSize: 8.5,
       halign: 'center'
     },
     bodyStyles: {
-      fontSize: 9,
+      fontSize: 8.5,
       halign: 'center',
       textColor: [15, 23, 42]
     }
@@ -200,6 +208,8 @@ export function exportReportAsPdf(
         ? 'Kritik'
         : issue.severity === 'warning'
         ? 'Uyari'
+        : issue.severity === 'info'
+        ? 'Bilgi'
         : 'Uyumlu';
     const catLabel = CATEGORY_NAMES[issue.category] || issue.category;
     const details =
@@ -248,6 +258,8 @@ export function exportReportAsPdf(
           data.cell.styles.textColor = [220, 38, 38];
         } else if (val === 'Uyari') {
           data.cell.styles.textColor = [217, 119, 6];
+        } else if (val === 'Bilgi') {
+          data.cell.styles.textColor = [2, 132, 199];
         } else {
           data.cell.styles.textColor = [22, 163, 74];
         }

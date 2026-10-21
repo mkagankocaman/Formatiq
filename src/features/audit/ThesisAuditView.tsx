@@ -1,16 +1,32 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { FileText, Sparkles, Download, CheckCircle2, Check, Building2, RefreshCw, Columns } from 'lucide-react';
+import {
+  FileText,
+  Sparkles,
+  Download,
+  FileDown,
+  Building2,
+  RefreshCw,
+  Columns,
+  GraduationCap,
+  Trash2,
+  Wand2
+} from 'lucide-react';
 import { useThesisStore } from '../../store/useThesisStore';
 import { ALL_INSTITUTES } from '../../data/instituteRules';
 import { SAMPLE_THESES } from '../../data/sampleTheses';
-import { InstituteRules, ThesisAnalysisState, AuditReportResult, SampleDocument } from '../../types/thesis';
+import {
+  InstituteRules,
+  ThesisAnalysisState,
+  AuditReportResult,
+  SampleDocument
+} from '../../types/thesis';
 import { runThesisAuditEngine } from '../../core/auditor';
+import { evaluateNumericRule, normalizeAlignment } from '../../core/auditor/ruleNormalizer';
 import { exportPdfReport, exportMarkdownReport } from '../../core/exporter';
 import { DocxDocumentViewer } from '../viewer/DocxDocumentViewer';
 import { PageLayoutSimulator } from '../simulator/PageLayoutSimulator';
 import {
-  AuditHeroBanner,
   DocumentUploadArea,
   AuditTabsNav,
   AuditIssuesList,
@@ -104,9 +120,10 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
       ? store.firstLineIndentCm
       : (store.fileDetails?.detectedFirstLineIndentCm ?? 1.25);
 
-  // Construct current analysis state
+  // Construct current analysis state with degreeType
   const currentAnalysisState: ThesisAnalysisState = useMemo(() => {
     return {
+      degreeType: store.degreeType,
       fileInfo: store.fileDetails || {
         name: store.fileName || 'Belge.docx',
         detectedFontFamily: fontFamily,
@@ -137,6 +154,7 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
       text: store.thesisText
     };
   }, [
+    store.degreeType,
     store.fileDetails,
     store.fileName,
     store.thesisText,
@@ -207,7 +225,7 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
     store.resetOverrides();
   };
 
-  // Generate Comparison Metrics Table
+  // Generate Comparison Metrics Table (Unified with ruleNormalizer tolerances)
   const comparisonMetrics: ComparisonMetricRow[] = useMemo(() => {
     if (!activeRules) return [];
 
@@ -227,76 +245,62 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
     const footnotesRule = activeRules.typography.footnotes;
     const blockQuoteRule = activeRules.typography.block_quotes;
 
-    const leftRule = margins.left;
-    const requiredLeft = leftRule.exact != null
-      ? `${leftRule.exact} mm (${(leftRule.exact / 10).toFixed(1)} cm)`
-      : (leftRule.min != null && leftRule.max != null
-          ? `${leftRule.min} - ${leftRule.max} mm`
-          : (leftRule.min != null ? `En az ${leftRule.min} mm` : (leftRule.max != null ? `En fazla ${leftRule.max} mm` : 'Belirtilmemiş')));
-    const statusLeft = leftRule.exact != null
-      ? (Math.abs(marginLeftMm - leftRule.exact) <= 1.0 ? 'pass' : 'fail')
-      : (leftRule.min != null && marginLeftMm < leftRule.min ? 'fail' : (leftRule.max != null && marginLeftMm > leftRule.max ? 'fail' : 'pass'));
+    const evalLeft = evaluateNumericRule(marginLeftMm, margins.left, 1.0);
+    const evalRight = evaluateNumericRule(marginRightMm, margins.right, 1.0);
+    const evalTop = evaluateNumericRule(marginTopMm, margins.top, 1.0);
+    const evalBottom = evaluateNumericRule(marginBottomMm, margins.bottom, 1.0);
 
-    const rightRule = margins.right;
-    const requiredRight = rightRule.exact != null
-      ? `${rightRule.exact} mm (${(rightRule.exact / 10).toFixed(1)} cm)`
-      : (rightRule.min != null && rightRule.max != null
-          ? `${rightRule.min} - ${rightRule.max} mm`
-          : (rightRule.min != null ? `En az ${rightRule.min} mm` : (rightRule.max != null ? `En fazla ${rightRule.max} mm` : 'Belirtilmemiş')));
-    const statusRight = rightRule.exact != null
-      ? (Math.abs(marginRightMm - rightRule.exact) <= 1.0 ? 'pass' : 'fail')
-      : (rightRule.min != null && marginRightMm < rightRule.min ? 'fail' : (rightRule.max != null && marginRightMm > rightRule.max ? 'fail' : 'pass'));
-
-    const topRule = margins.top;
-    const requiredTop = topRule.exact != null
-      ? `${topRule.exact} mm (${(topRule.exact / 10).toFixed(1)} cm)`
-      : (topRule.min != null && topRule.max != null
-          ? `${topRule.min} - ${topRule.max} mm`
-          : (topRule.min != null ? `En az ${topRule.min} mm` : (topRule.max != null ? `En fazla ${topRule.max} mm` : 'Belirtilmemiş')));
-    const statusTop = topRule.exact != null
-      ? (Math.abs(marginTopMm - topRule.exact) <= 1.0 ? 'pass' : 'fail')
-      : (topRule.min != null && marginTopMm < topRule.min ? 'fail' : (topRule.max != null && marginTopMm > topRule.max ? 'fail' : 'pass'));
-
-    const bottomRule = margins.bottom;
-    const requiredBottom = bottomRule.exact != null
-      ? `${bottomRule.exact} mm (${(bottomRule.exact / 10).toFixed(1)} cm)`
-      : (bottomRule.min != null && bottomRule.max != null
-          ? `${bottomRule.min} - ${bottomRule.max} mm`
-          : (bottomRule.min != null ? `En az ${bottomRule.min} mm` : (bottomRule.max != null ? `En fazla ${bottomRule.max} mm` : 'Belirtilmemiş')));
-    const statusBottom = bottomRule.exact != null
-      ? (Math.abs(marginBottomMm - bottomRule.exact) <= 1.0 ? 'pass' : 'fail')
-      : (bottomRule.min != null && marginBottomMm < bottomRule.min ? 'fail' : (bottomRule.max != null && marginBottomMm > bottomRule.max ? 'fail' : 'pass'));
+    const evalFontSize = evaluateNumericRule(fontSizePt, bodyText.size_pt, 0.1);
+    const evalLineSpacing = evaluateNumericRule(lineSpacing, bodyText.line_spacing_value, 0.05);
+    const evalBefore = evaluateNumericRule(spaceBeforePt, bodyText.space_before_pt, 1.0);
+    const evalAfter = evaluateNumericRule(spaceAfterPt, bodyText.space_after_pt, 1.0);
+    const evalFirstLine = evaluateNumericRule(firstLineIndentCm, bodyText.first_line_indent_cm, 0.15);
 
     const headerExact = margins.header?.exact;
     const footerExact = margins.footer?.exact;
+
+    const activeDegreeWordRule =
+      store.degreeType === 'doctorate'
+        ? constraints.doctorate_thesis_words
+        : constraints.master_thesis_words;
+    const activeDegreeWordLabel =
+      store.degreeType === 'doctorate'
+        ? 'Doktora Tezi Toplam Kelime Sayısı'
+        : 'Yüksek Lisans Tezi Toplam Kelime Sayısı';
+
+    const wordCountActual = store.fileDetails?.totalWordCount;
+    const wordCountEval =
+      wordCountActual !== undefined && activeDegreeWordRule
+        ? evaluateNumericRule(wordCountActual, activeDegreeWordRule, 0)
+        : null;
 
     return [
       {
         label: 'Sol Kenar Boşluğu (Cilt Payı Dahil)',
         detected: `${marginLeftMm} mm (${(marginLeftMm / 10).toFixed(1)} cm)`,
-        required: requiredLeft,
-        status: statusLeft,
+        required: evalLeft.expectedText,
+        status: evalLeft.status,
         category: 'Sayfa Düzeni'
       },
       {
         label: 'Sağ Kenar Boşluğu',
         detected: `${marginRightMm} mm (${(marginRightMm / 10).toFixed(1)} cm)`,
-        required: requiredRight,
-        status: statusRight,
+        required: evalRight.expectedText,
+        status: evalRight.status,
         category: 'Sayfa Düzeni'
       },
       {
         label: 'Üst Kenar Boşluğu',
         detected: `${marginTopMm} mm (${(marginTopMm / 10).toFixed(1)} cm)`,
-        required: requiredTop,
-        status: statusTop,
+        required: evalTop.expectedText,
+        status: evalTop.status,
         category: 'Sayfa Düzeni'
       },
       {
         label: 'Alt Kenar Boşluğu',
         detected: `${marginBottomMm} mm (${(marginBottomMm / 10).toFixed(1)} cm)`,
-        required: requiredBottom,
-        status: statusBottom,
+        required: evalBottom.expectedText,
+        status: evalBottom.status,
         category: 'Sayfa Düzeni'
       },
       {
@@ -339,48 +343,47 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
       {
         label: 'Ana Metin Yazı Boyutu (Punto)',
         detected: `${fontSizePt} pt`,
-        required: `${bodyText.size_pt.exact ?? 12} pt`,
-        status: Math.abs(fontSizePt - (bodyText.size_pt.exact ?? 12)) <= 0.1 ? 'pass' : 'fail',
+        required: evalFontSize.expectedText,
+        status: evalFontSize.status,
         category: 'Tipografi'
       },
       {
         label: 'Satır Aralığı (Line Spacing)',
         detected: `${lineSpacing} satır`,
-        required: `${bodyText.line_spacing_value.exact ?? 1.5} satır`,
-        status: Math.abs(lineSpacing - (bodyText.line_spacing_value.exact ?? 1.5)) <= 0.05 ? 'pass' : 'fail',
+        required: evalLineSpacing.expectedText,
+        status: evalLineSpacing.status,
         category: 'Tipografi'
       },
       {
         label: 'Paragraf Öncesi Boşluk (Space Before)',
         detected: `${spaceBeforePt} pt`,
-        required: `${bodyText.space_before_pt.exact ?? 0} pt`,
-        status: Math.abs(spaceBeforePt - (bodyText.space_before_pt.exact ?? 0)) <= 1.0 ? 'pass' : 'warning',
+        required: evalBefore.expectedText,
+        status: evalBefore.status,
         category: 'Tipografi'
       },
       {
         label: 'Paragraf Sonrası Boşluk (Space After)',
         detected: `${spaceAfterPt} pt`,
-        required: `${bodyText.space_after_pt.exact ?? 0} pt`,
-        status: Math.abs(spaceAfterPt - (bodyText.space_after_pt.exact ?? 0)) <= 1.0 ? 'pass' : 'warning',
+        required: evalAfter.expectedText,
+        status: evalAfter.status,
         category: 'Tipografi'
       },
       {
         label: 'İlk Satır Girintisi (First Line Indent)',
         detected: `${firstLineIndentCm} cm`,
-        required: `${bodyText.first_line_indent_cm.exact ?? 1.25} cm`,
-        status: Math.abs(firstLineIndentCm - (bodyText.first_line_indent_cm.exact ?? 1.25)) <= 0.15 ? 'pass' : 'warning',
+        required: evalFirstLine.expectedText,
+        status: evalFirstLine.status,
         category: 'Tipografi'
       },
       {
         label: 'Metin Hizalama (Alignment)',
         detected:
-          store.fileDetails?.detectedAlignment === 'both' || store.fileDetails?.detectedAlignment === 'justified'
+          normalizeAlignment(store.fileDetails?.detectedAlignment || '') === 'justified'
             ? 'İki Yana Yaslı (Justified)'
             : 'Sola Yaslı (Left)',
         required: 'İki Yana Yaslı (Justified)',
         status:
-          (store.fileDetails?.detectedAlignment || 'both') === 'both' ||
-          (store.fileDetails?.detectedAlignment || 'both') === 'justified'
+          normalizeAlignment(store.fileDetails?.detectedAlignment || '') === 'justified'
             ? 'pass'
             : 'warning',
         category: 'Tipografi'
@@ -507,6 +510,16 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
         category: 'Kaynakça'
       },
       {
+        label: activeDegreeWordLabel,
+        detected:
+          wordCountActual !== undefined
+            ? `${wordCountActual.toLocaleString('tr-TR')} kelime`
+            : 'Kelime sayısı hesaplanamadı',
+        required: wordCountEval ? wordCountEval.expectedText : 'Belirtilmemiş',
+        status: wordCountEval ? wordCountEval.status : 'pass',
+        category: 'İçerik Kısıtları'
+      },
+      {
         label: 'Türkçe Özet Kelime Sayısı',
         detected: store.fileDetails?.abstractWordCount ? `${store.fileDetails.abstractWordCount} kelime` : 'Özet Başlığı Bulunamadı',
         required: `${constraints.abstract_words.min ?? 200} - ${constraints.abstract_words.max ?? 500} kelime`,
@@ -555,6 +568,7 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
     marginTopMm,
     marginBottomMm,
     store.fileDetails,
+    store.degreeType,
     fontFamily,
     fontSizePt,
     lineSpacing,
@@ -575,26 +589,108 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
   };
 
   return (
-    <div className="max-w-5xl mx-auto space-y-5 pb-6">
-      {/* 1. TOP HEADER & INSTITUTE STATUS BAR */}
-      <AuditHeroBanner
-        institute={activeRules}
-        fileInfo={store.fileDetails}
-        fileName={store.fileName}
-        hasFile={hasFile}
-        thesisText={store.thesisText}
-        auditReport={auditReport}
-        isFixing={store.isFixing}
-        aiLoading={store.aiLoading}
-        onOpenInstituteModal={onOpenInstituteModal}
-        onAutoFix={() => activeRules && store.handleAutoFix(activeRules)}
-        onExportPdf={handleExportPdf}
-        onExportMarkdown={handleExportMarkdown}
-        onRunAiAnalysis={() => activeRules && store.handleRunAiAnalysis(currentAnalysisState, activeRules, onNavigateToAudit)}
-        onRemoveFile={handleRemoveFile}
-      />
+    <div className="max-w-5xl mx-auto space-y-4 pb-6">
+      {/* 1. COMPACT DOCUMENT & ACTION BAR (Replaces bulky Hero Banner & Score) */}
+      {hasFile && (
+        <div className="bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <FileText className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                {store.fileName || 'Tez Belgesi'}
+              </h2>
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                <GraduationCap className="w-3 h-3" />
+                {store.degreeType === 'doctorate' ? 'Doktora Tezi' : 'Yüksek Lisans Tezi'}
+              </span>
+              {store.fileDetails?.totalWordCount !== undefined && (
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  ({store.fileDetails.totalWordCount.toLocaleString('tr-TR')} kelime)
+                </span>
+              )}
+            </div>
 
-      {/* 2. UPLOAD AREA */}
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+              <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <span className="font-medium">
+                {activeRules
+                  ? `${activeRules.institute_metadata.university} — ${activeRules.institute_metadata.institute}`
+                  : 'Kılavuz seçilmedi'}
+              </span>
+              <button
+                type="button"
+                onClick={onOpenInstituteModal}
+                className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer inline-flex items-center gap-1 ml-1"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Kılavuz / Derece Değiştir</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {activeRules && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => store.handleAutoFix(activeRules)}
+                  disabled={store.isFixing}
+                  className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                  title="Word (.docx) belgesini enstitü kurallarına göre doğrudan onar"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  <span>{store.isFixing ? 'Düzeltiliyor...' : 'Otomatik Düzelt'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    store.handleRunAiAnalysis(currentAnalysisState, activeRules, onNavigateToAudit)
+                  }
+                  disabled={store.aiLoading}
+                  className="px-3 py-2 bg-violet-600 hover:bg-violet-700 active:bg-violet-800 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                  title="Yapay Zekâ Akademik Yapı Değerlendirmesini Çalıştır"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                  <span>{store.aiLoading ? 'İnceleniyor...' : 'AI Analizi'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleExportPdf}
+                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs rounded-xl border border-slate-300/70 dark:border-slate-700 transition-all flex items-center gap-1.5 cursor-pointer"
+                  title="Denetim Raporunu PDF Olarak İndir"
+                >
+                  <Download className="w-3.5 h-3.5 text-rose-500" />
+                  <span>PDF</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleExportMarkdown}
+                  className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs rounded-xl border border-slate-300/70 dark:border-slate-700 transition-all flex items-center gap-1.5 cursor-pointer"
+                  title="Denetim Raporunu Markdown Olarak İndir"
+                >
+                  <FileDown className="w-3.5 h-3.5 text-blue-500" />
+                  <span>MD</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={handleRemoveFile}
+              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl transition-colors cursor-pointer"
+              title="Dosyayı Kaldır"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 2. UPLOAD AREA (When no file uploaded) */}
       {!hasFile && (
         <DocumentUploadArea
           isUploading={store.isUploading}
@@ -615,7 +711,7 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
               Lütfen Bir Tez Yazım Kılavuzu Seçin
             </h3>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
-              Yüklediğiniz <span className="font-semibold text-slate-700 dark:text-slate-200">"{store.fileName || 'belge'}"</span> dosyasının biçimsel denetimini yapabilmek ve kurallarla kıyaslayabilmek için öncelikle bağlı olduğunuz üniversite ve enstitüyü seçmeniz gerekmektedir. Kılavuz seçilmeden herhangi bir analiz veya puanlama gösterilmez.
+              Yüklediğiniz <span className="font-semibold text-slate-700 dark:text-slate-200">"{store.fileName || 'belge'}"</span> dosyasının biçimsel denetimini yapabilmek ve kurallarla kıyaslayabilmek için öncelikle bağlı olduğunuz üniversite, enstitü ve tez derecesini (Yüksek Lisans / Doktora) seçmeniz gerekmektedir.
             </p>
           </div>
           <div className="pt-2">
@@ -625,7 +721,7 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
               className="px-6 py-3 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-bold text-sm rounded-xl shadow-md shadow-blue-500/20 transition-all cursor-pointer inline-flex items-center space-x-2"
             >
               <RefreshCw className="w-4 h-4" />
-              <span>Yazım Kılavuzu Seç</span>
+              <span>Yazım Kılavuzu ve Derece Seç</span>
             </button>
           </div>
         </div>
@@ -768,7 +864,7 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
                             )}
                           </button>
 
-                          {/* 3. Yan Yana Karşılaştırma (Split View) Butonu - DAİMA GÖRÜNÜR */}
+                          {/* 3. Yan Yana Karşılaştırma (Split View) Butonu */}
                           <button
                             type="button"
                             onClick={() => setPreviewMode('split')}
@@ -798,150 +894,48 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
                             className="w-full sm:w-auto px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center justify-center space-x-2 cursor-pointer hover:scale-102"
                           >
                             <Download className="w-4 h-4" />
-                            <span>Düzeltilmiş Belgeyi İndir (.docx)</span>
+                            <span>Düzeltilmiş DOCX İndir</span>
                           </button>
                         )}
                       </div>
                     </div>
-
-                    {/* Düzeltilmiş belge henüz yokken yönlendirici aksiyon kartı */}
-                    {!store.fixedDocxBlob && (previewMode === 'split' || store.activeDocVersion === 'fixed') && (
-                      <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 text-xs">
-                        <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200">
-                          <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
-                          <span>
-                            {previewMode === 'split'
-                              ? 'Yan Yana karşılaştırma için tezinizin enstitü kurallarına göre otomatik düzeltilmiş versiyonu gerekiyor.'
-                              : 'Düzeltilmiş belgeyi görüntülemek için önce otomatik onarımı çalıştırmalısınız.'}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => activeRules && store.handleAutoFix(activeRules)}
-                          disabled={store.isFixing}
-                          className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-bold text-xs rounded-lg transition-all shrink-0 flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs hover:scale-102"
-                        >
-                          {store.isFixing ? (
-                            <>
-                              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                              <span>Onarılıyor...</span>
-                            </>
-                          ) : (
-                            <>
-                              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                              <span>Otomatik Onarımı Başlat</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    )}
-
-                    {store.fixedDocxBlob && (store.activeDocVersion === 'fixed' || previewMode === 'split') && store.appliedFixes.length > 0 && (
-                      <div className="pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            Uygulanan Otomatik İyileştirmeler ({store.appliedFixes.length})
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setShowAppliedFixesList(!showAppliedFixesList)}
-                            className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                          >
-                            {showAppliedFixesList ? 'Listeyi Gizle' : 'Tümünü Göster'}
-                          </button>
-                        </div>
-                        {showAppliedFixesList && (
-                          <ul className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-slate-600 dark:text-slate-300 text-[11px]">
-                            {store.appliedFixes.map((fix, fIdx) => (
-                              <li
-                                key={fIdx}
-                                className="flex items-start gap-1.5 bg-slate-50 dark:bg-slate-900/60 p-2 rounded-lg border border-slate-200/60 dark:border-slate-800"
-                              >
-                                <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                                <span className="leading-tight">{fix}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    )}
                   </div>
                 )}
 
-                {/* Document Display Area: Split View OR Single View */}
-                {previewMode === 'split' && store.fixedDocxBlob && store.docxSource ? (
-                  <div className="docx-split-view-grid">
-                    <div className="space-y-2">
-                      <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-200/70 dark:bg-slate-800/80 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300">
-                        <FileText className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                        <span>Orijinal Belge</span>
-                      </div>
-                      <DocxDocumentViewer
-                        fileOrUrlOrBuffer={store.docxSource}
-                        fileName={store.fileName || 'Orijinal_Tez.docx'}
-                        className="w-full shadow-xs"
-                        isActive={store.activeMainTab === 'preview'}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <div className="flex items-center gap-2 px-3 py-1.5 bg-blue-100/70 dark:bg-blue-950/60 rounded-xl text-xs font-bold text-blue-800 dark:text-blue-300">
-                        <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                        <span>✨ Düzeltilmiş Belge (Enstitü Standartları)</span>
-                      </div>
-                      <DocxDocumentViewer
-                        fileOrUrlOrBuffer={store.fixedDocxBlob}
-                        fileName={store.fixedFileName}
-                        className="w-full shadow-xs"
-                        isActive={store.activeMainTab === 'preview'}
-                      />
-                    </div>
-                  </div>
-                ) : store.activeDocVersion === 'fixed' && store.fixedDocxBlob ? (
-                  <DocxDocumentViewer
-                    fileOrUrlOrBuffer={store.fixedDocxBlob}
-                    fileName={store.fixedFileName}
-                    className="w-full shadow-xs"
-                    isActive={store.activeMainTab === 'preview'}
-                  />
-                ) : store.docxSource ? (
-                  <DocxDocumentViewer
-                    fileOrUrlOrBuffer={store.docxSource}
-                    fileName={store.fileName || 'Tez_Belgesi.docx'}
-                    className="w-full shadow-xs"
-                    isActive={store.activeMainTab === 'preview'}
-                  />
-                ) : (
-                  <div className="bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-10 text-center text-slate-500 dark:text-slate-400 text-xs shadow-xs">
-                    Önizlenecek Word belgesi bulunamadı.
-                  </div>
-                )}
+                {/* DOCX Görüntüleyici */}
+                <DocxDocumentViewer
+                  docxSource={store.docxSource}
+                  fixedDocxBlob={store.fixedDocxBlob}
+                  fileName={store.fileName}
+                  fixedFileName={store.fixedFileName}
+                  activeVersion={store.activeDocVersion}
+                  onVersionChange={(v) => store.setActiveDocVersion(v)}
+                  previewMode={previewMode}
+                  onPreviewModeChange={(m) => setPreviewMode(m)}
+                />
               </div>
             </motion.div>
           </div>
 
-          {/* TAB 4: A4 MARJ SİMÜLATÖRÜ */}
+          {/* TAB 4: A4 SİMÜLATÖRÜ */}
           <div className={store.activeMainTab === 'simulator' ? 'block' : 'hidden'}>
             <motion.div
-              animate={store.activeMainTab === 'simulator' ? { opacity: 1 } : { opacity: 0 }}
-              initial={{ opacity: 0 }}
-              transition={{ duration: 0.18, ease: 'easeOut' }}
+              animate={store.activeMainTab === 'simulator' ? { opacity: 1, y: 0 } : { opacity: 0, y: 10 }}
+              initial={{ opacity: 0, y: 10 }}
+              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
               className="w-full"
             >
-              <div className="bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-5 sm:p-6 shadow-xs">
-                <PageLayoutSimulator
-                  rules={activeRules}
-                  marginLeftMm={marginLeftMm}
-                  marginRightMm={marginRightMm}
-                  marginTopMm={marginTopMm}
-                  marginBottomMm={marginBottomMm}
-                  fontFamily={fontFamily}
-                  fontSizePt={fontSizePt}
-                  lineSpacing={lineSpacing}
-                  issues={auditReport.issues}
-                  hasFile={hasFile}
-                />
-              </div>
+              <PageLayoutSimulator
+                institute={activeRules}
+                marginLeftMm={marginLeftMm}
+                marginRightMm={marginRightMm}
+                marginTopMm={marginTopMm}
+                marginBottomMm={marginBottomMm}
+                fontFamily={fontFamily}
+                fontSizePt={fontSizePt}
+                lineSpacing={lineSpacing}
+                firstLineIndentCm={firstLineIndentCm}
+              />
             </motion.div>
           </div>
         </div>
@@ -949,5 +943,3 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
     </div>
   );
 };
-
-export default ThesisAuditView;

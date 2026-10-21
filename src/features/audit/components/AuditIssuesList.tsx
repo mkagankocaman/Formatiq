@@ -3,6 +3,7 @@ import {
   XCircle,
   AlertTriangle,
   CheckCircle2,
+  Info,
   Sparkles,
   ChevronLeft,
   ChevronRight,
@@ -12,7 +13,7 @@ import { InstituteRules, AuditReportResult, AuditIssue, AiAcademicFeedback } fro
 import { AuditIssueCard } from './AuditIssueCard';
 import { AiFeedbackSection } from './AiFeedbackSection';
 
-export type IssueFilterType = 'all' | 'critical' | 'warning' | 'success' | 'ai';
+export type IssueFilterType = 'all' | 'critical' | 'warning' | 'info' | 'success' | 'ai';
 
 export interface AuditIssuesListProps {
   institute: InstituteRules | null;
@@ -141,6 +142,19 @@ export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
 
           <button
             type="button"
+            onClick={() => onFilterChange('info')}
+            className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1 sm:gap-1.5 cursor-pointer shrink-0 whitespace-nowrap ${
+              activeFilter === 'info'
+                ? 'bg-sky-600 text-white shadow-xs'
+                : 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-900/60 hover:bg-sky-100 dark:hover:bg-sky-900/40'
+            }`}
+          >
+            <Info className="w-3.5 h-3.5" />
+            <span>Manuel Kontrol ({institute ? auditReport.summaryStats.info : '—'})</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => onFilterChange('success')}
             className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1 sm:gap-1.5 cursor-pointer shrink-0 whitespace-nowrap ${
               activeFilter === 'success'
@@ -149,7 +163,7 @@ export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
             }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Başarılı ({institute ? auditReport.summaryStats.success : '—'})</span>
+            <span>Uyumlu ({institute ? auditReport.summaryStats.success : '—'})</span>
           </button>
 
           {aiResult && (
@@ -228,9 +242,15 @@ export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
 
           {activeFilter !== 'ai' && (
             <div className="space-y-3">
-              {filteredIssues.map((issue) => (
-                <AuditIssueCard key={issue.id} issue={issue} />
-              ))}
+              {filteredIssues.length === 0 ? (
+                <div className="text-center py-8 text-xs text-slate-500 dark:text-slate-400">
+                  Bu filtrede görüntülenecek denetim maddesi bulunmuyor.
+                </div>
+              ) : (
+                filteredIssues.map((issue) => (
+                  <AuditIssueCard key={issue.id} issue={issue} />
+                ))
+              )}
             </div>
           )}
         </>

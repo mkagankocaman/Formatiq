@@ -1,4 +1,5 @@
 import { InstituteRules, AuditIssue, ThesisAnalysisState } from '../../types/thesis';
+import { normalizeCaptionPosition } from './ruleNormalizer';
 
 export function checkVisualElements(
   state: ThesisAnalysisState,
@@ -24,7 +25,7 @@ export function checkVisualElements(
         ruleExpected: 'Dikey Çizgisiz (No Vertical Borders)',
         actualValue: 'Dikey Çizgiler Var',
         fixInstructions:
-          "Word'de: Tabloyu seçin > Tablo Tasarımı sekmesi > Kenarlıklar > 'İç Dikey Kenarlık' seçeneğini kaldırın."
+          "Word'de: Tabloyu seçin > Tablo Tasarımı sekmesi > Kenarlıklar > 'İç Dikey Kenarlık' seçeneğini kaldırın.",
       });
     } else {
       issues.push({
@@ -36,7 +37,7 @@ export function checkVisualElements(
           'Tablolar dikey çizgisiz, yalnızca yatay üst/başlık/alt çizgileriyle APA formatına uygun tasarlanmıştır.',
         ruleExpected: 'Dikey Çizgisiz',
         actualValue: 'Dikey Çizgisiz',
-        fixInstructions: 'Değişiklik gerekmiyor.'
+        fixInstructions: 'Değişiklik gerekmiyor.',
       });
     }
   }
@@ -61,7 +62,7 @@ export function checkVisualElements(
           ruleExpected: `${expectedTableSize} pt`,
           actualValue: `${actualTblSize} pt`,
           location: 'Tablo Hücreleri',
-          fixInstructions: `Word'de: Tablo içeriğini seçip yazı boyutunu ${expectedTableSize} pt olarak ayarlayın.`
+          fixInstructions: `Word'de: Tablo içeriğini seçip yazı boyutunu ${expectedTableSize} pt olarak ayarlayın.`,
         });
       } else {
         issues.push({
@@ -72,7 +73,7 @@ export function checkVisualElements(
           description: `Tablo içi metin boyutu (${actualTblSize} pt) kılavuzdaki ${expectedTableSize} pt kuralına uygundur.`,
           ruleExpected: `${expectedTableSize} pt`,
           actualValue: `${actualTblSize} pt`,
-          fixInstructions: 'Değişiklik gerekmiyor.'
+          fixInstructions: 'Değişiklik gerekmiyor.',
         });
       }
     } else if ((minTableSize != null || maxTableSize != null) && actualTblSize) {
@@ -95,7 +96,7 @@ export function checkVisualElements(
           ruleExpected: expRange,
           actualValue: `${actualTblSize} pt`,
           location: 'Tablo Hücreleri',
-          fixInstructions: `Word'de tablo içi yazı boyutunu ${expRange} aralığında ayarlayın.`
+          fixInstructions: `Word'de tablo içi yazı boyutunu ${expRange} aralığında ayarlayın.`,
         });
       } else {
         issues.push({
@@ -106,71 +107,114 @@ export function checkVisualElements(
           description: `Tablo içi metin boyutu (${actualTblSize} pt) izin verilen ${expRange} aralığına uygundur.`,
           ruleExpected: expRange,
           actualValue: `${actualTblSize} pt`,
-          fixInstructions: 'Değişiklik gerekmiyor.'
+          fixInstructions: 'Değişiklik gerekmiyor.',
         });
       }
     }
   }
 
-  const tableCaptionPos = visual?.tables?.caption_position?.allowed;
-  if (tableCaptionPos && tableCount > 0) {
-    const actualPos = detectedTables?.captionPosition || 'above';
-    const isAllowed = tableCaptionPos.includes(actualPos);
-    if (!isAllowed) {
+  // Table Caption Position Check (Normalized: "above" / "top_center" -> "above")
+  const tableCaptionPosAllowed = (visual?.tables?.caption_position?.allowed || [])
+    .map((p) => normalizeCaptionPosition(p))
+    .filter((p): p is NonNullable<typeof p> => Boolean(p));
+
+  if (tableCaptionPosAllowed.length > 0 && tableCount > 0) {
+    const actualPos = detectedTables?.captionPosition;
+    const expectedLabel = tableCaptionPosAllowed.includes('above')
+      ? 'Tablo Üstünde'
+      : 'Tablo Altında';
+
+    if (!actualPos || actualPos === 'none') {
       issues.push({
-        id: 'table_caption_pos_error',
+        id: 'table_caption_pos_unverified',
         category: 'visuals',
-        severity: 'warning',
-        title: 'Tablo Başlığı Konumu Uyuşmazlığı',
-        description: `Kılavuza göre tablo başlıkları tablonun ${tableCaptionPos.includes('above') ? 'üstünde' : 'altında'} yer almalıdır.`,
-        ruleExpected: `Tablo ${tableCaptionPos.includes('above') ? 'Üstünde' : 'Altında'}`,
-        actualValue: `Tablo ${actualPos === 'above' ? 'Üstünde' : 'Altında'}`,
-        fixInstructions: "Word'de: Tablo başlığını tablonun üstüne taşıyın."
+        severity: 'info',
+        title: 'Tablo Başlığı Konumu (Manuel Kontrol)',
+        description: `Belgede ${tableCount} adet tablo bulundu ancak standart 'Tablo X:' başlık satırı komşuluğu otomatik doğrulanamadı. Kılavuza göre tablo başlıkları ${expectedLabel.toLowerCase()} yer almalıdır.`,
+        ruleExpected: expectedLabel,
+        actualValue: 'Otomatik Doğrulanamadı – Manuel Kontrol Edin',
+        fixInstructions: `Word'de: Tablo başlıklarının ${expectedLabel.toLowerCase()} yer aldığından emin olun.`,
       });
     } else {
-      issues.push({
-        id: 'table_caption_pos_ok',
-        category: 'visuals',
-        severity: 'success',
-        title: 'Tablo Başlığı Konumu Doğru (Üstte)',
-        description:
-          'Tablo başlıkları kılavuza uygun olarak tablonun üstünde yer almaktadır.',
-        ruleExpected: 'Tablo Üstünde (Above Table)',
-        actualValue: 'Tablo Üstünde',
-        fixInstructions: 'Değişiklik gerekmiyor.'
-      });
+      const normalizedActual = normalizeCaptionPosition(actualPos);
+      const isAllowed = normalizedActual && tableCaptionPosAllowed.includes(normalizedActual);
+      if (!isAllowed) {
+        issues.push({
+          id: 'table_caption_pos_error',
+          category: 'visuals',
+          severity: 'warning',
+          title: 'Tablo Başlığı Konumu Uyuşmazlığı',
+          description: `Kılavuza göre tablo başlıkları ${expectedLabel.toLowerCase()} yer almalıdır.`,
+          ruleExpected: expectedLabel,
+          actualValue: normalizedActual === 'above' ? 'Tablo Üstünde' : 'Tablo Altında',
+          fixInstructions: `Word'de: Tablo başlığını ${expectedLabel.toLowerCase()} taşıyın.`,
+        });
+      } else {
+        issues.push({
+          id: 'table_caption_pos_ok',
+          category: 'visuals',
+          severity: 'success',
+          title: `Tablo Başlığı Konumu Doğru (${expectedLabel})`,
+          description: `Tablo başlıkları kılavuza uygun olarak ${expectedLabel.toLowerCase()} yer almaktadır.`,
+          ruleExpected: expectedLabel,
+          actualValue: expectedLabel,
+          fixInstructions: 'Değişiklik gerekmiyor.',
+        });
+      }
     }
   }
 
+  // Figure Caption Position Check (Normalized: "below" / "top_center")
   const detectedFigures = fileInfo.figures;
   const figureCount = detectedFigures?.count ?? 0;
-  const figureCaptionPos = visual?.figures?.caption_position?.allowed;
-  if (figureCaptionPos && figureCount > 0) {
-    const actualFigPos = detectedFigures?.captionPosition || 'below';
-    const isFigAllowed = figureCaptionPos.includes(actualFigPos);
-    if (!isFigAllowed) {
+  const figureCaptionPosAllowed = (visual?.figures?.caption_position?.allowed || [])
+    .map((p) => normalizeCaptionPosition(p))
+    .filter((p): p is NonNullable<typeof p> => Boolean(p));
+
+  if (figureCaptionPosAllowed.length > 0 && figureCount > 0) {
+    const actualFigPos = detectedFigures?.captionPosition;
+    const expectedFigLabel = figureCaptionPosAllowed.includes('below')
+      ? 'Şekil Altında'
+      : 'Şekil Üstünde';
+
+    if (!actualFigPos || actualFigPos === 'none') {
       issues.push({
-        id: 'figure_caption_pos_error',
+        id: 'figure_caption_pos_unverified',
         category: 'visuals',
-        severity: 'warning',
-        title: 'Şekil Başlığı Konumu Uyuşmazlığı',
-        description: `Kılavuza göre şekil ve grafik başlıkları şeklin ${figureCaptionPos.includes('below') ? 'altında' : 'üstünde'} yer almalıdır.`,
-        ruleExpected: `Şekil ${figureCaptionPos.includes('below') ? 'Altında' : 'Üstünde'}`,
-        actualValue: `Şekil ${actualFigPos === 'below' ? 'Altında' : 'Üstünde'}`,
-        fixInstructions: "Word'de: Şekil başlığını şeklin altına taşıyın."
+        severity: 'info',
+        title: 'Şekil Başlığı Konumu (Manuel Kontrol)',
+        description: `Belgede ${figureCount} adet şekil/çizim bulundu ancak standart 'Şekil X:' başlık satırı komşuluğu otomatik doğrulanamadı. Kılavuza göre şekil başlıkları ${expectedFigLabel.toLowerCase()} yer almalıdır.`,
+        ruleExpected: expectedFigLabel,
+        actualValue: 'Otomatik Doğrulanamadı – Manuel Kontrol Edin',
+        fixInstructions: `Word'de: Şekil başlıklarının ${expectedFigLabel.toLowerCase()} yer aldığından emin olun.`,
       });
     } else {
-      issues.push({
-        id: 'figure_caption_pos_ok',
-        category: 'visuals',
-        severity: 'success',
-        title: 'Şekil Başlığı Konumu Doğru (Altta)',
-        description:
-          'Şekil ve grafik başlıkları kılavuza uygun olarak şeklin altında yer almaktadır.',
-        ruleExpected: 'Şekil Altında (Below Figure)',
-        actualValue: 'Şekil Altında',
-        fixInstructions: 'Değişiklik gerekmiyor.'
-      });
+      const normalizedActualFig = normalizeCaptionPosition(actualFigPos);
+      const isFigAllowed =
+        normalizedActualFig && figureCaptionPosAllowed.includes(normalizedActualFig);
+      if (!isFigAllowed) {
+        issues.push({
+          id: 'figure_caption_pos_error',
+          category: 'visuals',
+          severity: 'warning',
+          title: 'Şekil Başlığı Konumu Uyuşmazlığı',
+          description: `Kılavuza göre şekil ve grafik başlıkları ${expectedFigLabel.toLowerCase()} yer almalıdır.`,
+          ruleExpected: expectedFigLabel,
+          actualValue: normalizedActualFig === 'below' ? 'Şekil Altında' : 'Şekil Üstünde',
+          fixInstructions: `Word'de: Şekil başlığını ${expectedFigLabel.toLowerCase()} taşıyın.`,
+        });
+      } else {
+        issues.push({
+          id: 'figure_caption_pos_ok',
+          category: 'visuals',
+          severity: 'success',
+          title: `Şekil Başlığı Konumu Doğru (${expectedFigLabel})`,
+          description: `Şekil ve grafik başlıkları kılavuza uygun olarak ${expectedFigLabel.toLowerCase()} yer almaktadır.`,
+          ruleExpected: expectedFigLabel,
+          actualValue: expectedFigLabel,
+          fixInstructions: 'Değişiklik gerekmiyor.',
+        });
+      }
     }
   }
 

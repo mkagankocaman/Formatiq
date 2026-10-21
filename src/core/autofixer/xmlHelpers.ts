@@ -48,12 +48,31 @@ const PPR_SEQUENCE = [
   'w:sectPr'
 ];
 
+/**
+ * Finds a direct child element matching `tagName` (never descends into nested elements).
+ */
+export function getDirectChild(parent: Element, tagName: string): Element | null {
+  const localTarget = tagName.includes(':') ? tagName.split(':')[1] : tagName;
+  for (let i = 0; i < parent.childNodes.length; i++) {
+    const child = parent.childNodes[i];
+    if (child.nodeType === 1) {
+      const el = child as Element;
+      const elLocal =
+        el.localName || (el.nodeName.includes(':') ? el.nodeName.split(':')[1] : el.nodeName);
+      if (el.nodeName === tagName || elLocal === localTarget) {
+        return el;
+      }
+    }
+  }
+  return null;
+}
+
 export function getOrCreateChild(
   doc: Document,
   parent: Element,
   tagName: string
 ): Element {
-  let el = parent.getElementsByTagName(tagName)[0];
+  let el = getDirectChild(parent, tagName);
   if (!el) {
     el = doc.createElementNS(WORD_PROCESSING_ML_NS, tagName);
     parent.appendChild(el);
@@ -91,7 +110,7 @@ export function getOrCreateChildInPPr(
   pPr: Element,
   tagName: string
 ): Element {
-  let el = pPr.getElementsByTagName(tagName)[0];
+  let el = getDirectChild(pPr, tagName);
   if (!el) {
     el = doc.createElementNS(WORD_PROCESSING_ML_NS, tagName);
     insertInPPrOrder(pPr, el);
@@ -109,6 +128,35 @@ export function ensurePPrFirst(p: Element, pPr: Element): void {
   } else if (p.firstChild !== pPr) {
     p.insertBefore(pPr, p.firstChild);
   }
+}
+
+/**
+ * Ensures `<w:rPr>` is always the first child of `<w:r>` per ECMA-376 OpenXML schema.
+ */
+export function ensureRPrFirst(r: Element, rPr: Element): void {
+  if (rPr.parentNode !== r) {
+    if (r.firstChild) {
+      r.insertBefore(rPr, r.firstChild);
+    } else {
+      r.appendChild(rPr);
+    }
+  } else if (r.firstChild !== rPr) {
+    r.insertBefore(rPr, r.firstChild);
+  }
+}
+
+/**
+ * Sets explicit font family attributes on `<w:rFonts>` and removes theme font overrides
+ * (`w:asciiTheme`, `w:hAnsiTheme`, `w:eastAsiaTheme`, `w:cstheme`) so Word respects the font.
+ */
+export function applyExplicitFont(rFonts: Element, fontName: string): void {
+  rFonts.setAttribute('w:ascii', fontName);
+  rFonts.setAttribute('w:hAnsi', fontName);
+  rFonts.setAttribute('w:cs', fontName);
+  rFonts.removeAttribute('w:asciiTheme');
+  rFonts.removeAttribute('w:hAnsiTheme');
+  rFonts.removeAttribute('w:eastAsiaTheme');
+  rFonts.removeAttribute('w:cstheme');
 }
 
 export function toTurkishUpper(str: string): string {

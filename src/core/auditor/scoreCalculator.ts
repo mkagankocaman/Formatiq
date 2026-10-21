@@ -1,36 +1,27 @@
-import { AuditIssue } from '../../types/thesis';
+import { AuditIssue, AuditReportResult } from '../../types/thesis';
 
-export interface ScoreCalculationResult {
-  score: number;
-  summaryStats: {
-    critical: number;
-    warning: number;
-    info: number;
-    success: number;
-    total: number;
-  };
+export interface SummaryCalculationResult {
+  summaryStats: AuditReportResult['summaryStats'];
 }
 
-export function calculateAuditScore(issues: AuditIssue[]): ScoreCalculationResult {
+/**
+ * Computes issue count breakdown by severity without any artificial 0-100 score.
+ */
+export function calculateAuditSummary(issues: AuditIssue[]): SummaryCalculationResult {
   const criticalCount = issues.filter((i) => i.severity === 'critical').length;
   const warningCount = issues.filter((i) => i.severity === 'warning').length;
   const successCount = issues.filter((i) => i.severity === 'success').length;
   const infoCount = issues.filter((i) => i.severity === 'info').length;
 
-  let score = 100;
-  score -= criticalCount * 20;
-  score -= warningCount * 8;
-  if (score < 0) score = 0;
-  if (criticalCount === 0 && warningCount === 0 && successCount > 0) score = 100;
-
   return {
-    score,
     summaryStats: {
       critical: criticalCount,
       warning: warningCount,
       info: infoCount,
       success: successCount,
-      total: issues.length
-    }
+      total: issues.length,
+    },
   };
 }
+
+export const calculateAuditScore = calculateAuditSummary;

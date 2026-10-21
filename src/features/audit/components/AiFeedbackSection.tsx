@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, Download, FileDown } from 'lucide-react';
+import { Sparkles, Download, FileDown, Info } from 'lucide-react';
 import { AiAcademicFeedback } from '../../../types/thesis';
 
 export interface AiFeedbackSectionProps {
@@ -19,9 +19,18 @@ export const AiFeedbackSection: React.FC<AiFeedbackSectionProps> = ({
       className="bg-violet-50/60 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800/60 rounded-2xl p-5 space-y-4 scroll-mt-6"
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex items-center space-x-2 text-violet-950 dark:text-violet-200 font-bold text-sm">
+        <div className="flex flex-wrap items-center gap-2 text-violet-950 dark:text-violet-200 font-bold text-sm">
           <Sparkles className="w-5 h-5 text-violet-600 dark:text-violet-400 flex-shrink-0" />
           <span>Yapay Zeka Akademik Tez Yapı Raporu</span>
+          {aiResult.isFallback && (
+            <span
+              className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-800"
+              title="Bulut modeli yanıt vermediği veya API anahtarı tanımlı olmadığı için yerel deterministik akademik analiz motoru kullanıldı."
+            >
+              <Info className="w-3 h-3" />
+              <span>Kural Tabanlı Yedek Analiz</span>
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <button

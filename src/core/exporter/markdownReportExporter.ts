@@ -14,7 +14,7 @@ export const CATEGORY_NAMES: Record<IssueCategory, string> = {
 export const SEVERITY_ICONS: Record<IssueSeverity, string> = {
   critical: '❌ KRİTİK',
   warning: '⚠️ UYARI',
-  info: 'ℹ️ BİLGİ',
+  info: 'ℹ️ BİLGİ / MANUEL',
   success: '✅ UYUMLU'
 };
 
@@ -40,6 +40,13 @@ export function exportReportAsMarkdown(
     ? `(${institute.institute_metadata.version_year} Kılavuzu)`
     : '';
 
+  const complianceStatus =
+    report.summaryStats.critical > 0
+      ? 'Kritik Sorunlar Mevcut'
+      : report.summaryStats.warning > 0
+      ? 'Biçim Uyarıları Mevcut'
+      : 'Tam Uyumlu';
+
   let md = `# Formatiq Tez Format Denetim Raporu\n\n`;
   md += `> **Oluşturulma Tarihi:** ${dateFormatted}\n`;
   md += `> **İncelenen Dosya:** \`${fileName || 'Tez Belgesi.docx'}\`\n`;
@@ -47,10 +54,11 @@ export function exportReportAsMarkdown(
 
   md += `---\n\n`;
   md += `## 📊 Genel Uyum Özeti\n\n`;
-  md += `- **Genel Uyum Skoru:** **%${report.score} / 100**\n`;
+  md += `- **Genel Durum:** **${complianceStatus}**\n`;
   md += `- **Toplam Kontrol Sayısı:** ${report.summaryStats.total}\n`;
   md += `- **❌ Kritik Hatalar:** ${report.summaryStats.critical}\n`;
   md += `- **⚠️ Biçim Uyarıları:** ${report.summaryStats.warning}\n`;
+  md += `- **ℹ️ Manuel Kontrol (Bilgi):** ${report.summaryStats.info}\n`;
   md += `- **✅ Tam Uyumlu Kurallar:** ${report.summaryStats.success}\n\n`;
 
   if (fileDetails) {

@@ -154,6 +154,7 @@ export interface InstituteRules {
 
 export type IssueSeverity = 'critical' | 'warning' | 'info' | 'success';
 export type IssueCategory = 'margins' | 'typography' | 'headings' | 'page_numbering' | 'visuals' | 'content' | 'bibliography' | 'ai_check';
+export type ThesisDegreeType = 'master' | 'doctorate';
 
 export interface AuditIssue {
   id: string;
@@ -224,13 +225,17 @@ export interface DetectedBibliographyInfo {
 export interface DetectedPageNumberingInfo {
   position?: 'bottom_center' | 'bottom_right' | 'bottom_left' | 'top_center' | 'top_right' | 'top_left';
   preliminaryStyle?: 'roman_lowercase' | 'roman_uppercase' | 'arabic';
-  mainBodyStyle?: 'arabic' | 'roman';
+  mainBodyStyle?: 'arabic' | 'roman' | 'roman_lowercase' | 'roman_uppercase';
+  mainBodyStartNumber?: number;
   hasNumberOnFirstPage?: boolean;
   fontSizePt?: number;
+  fontFamily?: string;
   distanceFromBottomMm?: number;
+  hasFooterXml?: boolean;
 }
 
 export interface ThesisAnalysisState {
+  degreeType?: ThesisDegreeType;
   fileInfo: {
     name: string;
     sizeKb?: number;
@@ -246,6 +251,7 @@ export interface ThesisAnalysisState {
       gutter?: number;
     };
     detectedPaperSize?: string;
+    detectedOrientation?: 'portrait' | 'landscape';
     detectedLineSpacing?: number;
     detectedSpaceBeforePt?: number;
     detectedSpaceAfterPt?: number;
@@ -280,11 +286,11 @@ export interface ThesisAnalysisState {
 }
 
 export interface AuditReportResult {
-  score: number;
   timestamp: string;
   instituteId: string;
   universityName: string;
   instituteName: string;
+  degreeType?: ThesisDegreeType;
   issues: AuditIssue[];
   summaryStats: {
     critical: number;
@@ -299,6 +305,7 @@ export interface AuditReportResult {
     academicToneEvaluation: string;
     bibliographyFeedback: string;
     suggestedImprovements: string[];
+    isFallback?: boolean;
   };
 }
 

@@ -16,7 +16,12 @@ Herhangi bir kod yazma işlemine başlamadan önce her zaman bir implementation 
 
 ---
 
-## 3. Yanıt ve Çıktı Standardı
+## 3. Planlama Aşamasında Netleşmemiş Konu Bırakmama
+* Planlarken net olmayan tercihleri ve onay gerektiren durumları her zaman mülakat ile sor (/grill-me). Implementation planı bu cevaplara göre oluştur.
+
+---
+
+## 4. Yanıt ve Çıktı Standardı
 * Kod yazmaya başlamadan önce, yukarıdaki sorgulamanın sonucunu ve **neden bu yöntemi seçtiğini** 1-2 cümleyle kısaca açıkla.
-* Eğer önerdiğin yöntemden daha güncel veya daha verimli bir alternatif varsa, bunu belirt ve seçimi kullanıcıya bırak.
+* Eğer önerdiğin yöntemden daha güncel veya daha verimli bir alternatif varsa, bunu belirt ve seçimi bana bırak.
 * Kod bloklarında karmaşık yerleri temiz ve kısa satır içi yorumlarla (comments) açıkla.

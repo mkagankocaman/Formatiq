@@ -2,7 +2,7 @@ import {
   InstituteRules,
   AuditIssue,
   AuditReportResult,
-  ThesisAnalysisState
+  ThesisAnalysisState,
 } from '../../types/thesis';
 import { checkPageMargins } from './marginChecker';
 import { checkTypography } from './typographyChecker';
@@ -11,8 +11,9 @@ import { checkPageNumbering } from './numberingChecker';
 import { checkVisualElements } from './visualsChecker';
 import { checkBibliography } from './bibliographyChecker';
 import { checkContentConstraints } from './contentChecker';
-import { calculateAuditScore } from './scoreCalculator';
+import { calculateAuditSummary } from './scoreCalculator';
 
+export * from './ruleNormalizer';
 export * from './marginChecker';
 export * from './typographyChecker';
 export * from './headingChecker';
@@ -28,19 +29,19 @@ export function runThesisAuditEngine(
 ): AuditReportResult {
   if (!rules) {
     return {
-      score: 0,
       timestamp: new Date().toISOString(),
       instituteId: 'none',
       universityName: 'Seçilmedi',
       instituteName: 'Seçilmedi',
+      degreeType: state.degreeType,
       issues: [],
       summaryStats: {
         critical: 0,
         warning: 0,
         info: 0,
         success: 0,
-        total: 0
-      }
+        total: 0,
+      },
     };
   }
 
@@ -51,18 +52,18 @@ export function runThesisAuditEngine(
     ...checkPageNumbering(state, rules),
     ...checkVisualElements(state, rules),
     ...checkBibliography(state, rules),
-    ...checkContentConstraints(state, rules)
+    ...checkContentConstraints(state, rules),
   ];
 
-  const { score, summaryStats } = calculateAuditScore(issues);
+  const { summaryStats } = calculateAuditSummary(issues);
 
   return {
-    score,
     timestamp: new Date().toISOString(),
     instituteId: rules.institute_metadata.id,
     universityName: rules.institute_metadata.university,
     instituteName: rules.institute_metadata.institute,
+    degreeType: state.degreeType,
     issues,
-    summaryStats
+    summaryStats,
   };
 }

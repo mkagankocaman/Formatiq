@@ -1,7 +1,7 @@
-import { 
-  InstituteRules, 
-  ThesisAnalysisState, 
-  AuditReportResult 
+import {
+  InstituteRules,
+  ThesisAnalysisState,
+  AuditReportResult
 } from '../types/thesis';
 import { runThesisAuditEngine } from '../core/auditor';
 import { AutoFixResult } from '../core/autofixer';
@@ -16,7 +16,9 @@ export class AuditService {
   /**
    * Parses uploaded .docx file via Web Worker and returns extracted state + raw text
    */
-  static async parseDocx(file: File | Blob | ArrayBuffer): Promise<{ text: string; fileInfo: ThesisAnalysisState['fileInfo'] }> {
+  static async parseDocx(
+    file: File | Blob | ArrayBuffer
+  ): Promise<{ text: string; fileInfo: ThesisAnalysisState['fileInfo'] }> {
     return parseDocxWithWorker(file);
   }
 
@@ -40,12 +42,16 @@ export class AuditService {
     thesisText: string
   ): Promise<NonNullable<AuditReportResult['aiFeedback']>> {
     const textSample = (thesisText || '').slice(0, 8000);
-    const headingsData = currentState.fileInfo?.headings?.slice(0, 30).map(h => ({
-      level: h.level,
-      text: h.text,
-      fontSizePt: h.fontSizePt,
-      bold: h.bold
-    })) || [];
+    const headingsData =
+      currentState.fileInfo?.headings?.slice(0, 30).map((h) => ({
+        level: h.level,
+        text: h.text,
+        fontSizePt: h.fontSizePt,
+        bold: h.bold
+      })) || [];
+
+    const degreeLabel =
+      currentState.degreeType === 'doctorate' ? 'doktora' : 'yüksek lisans';
 
     const response = await fetch('/api/gemini/audit-thesis', {
       method: 'POST',
@@ -54,7 +60,7 @@ export class AuditService {
         thesisText: textSample,
         universityName: selectedInstitute.institute_metadata.university,
         instituteName: selectedInstitute.institute_metadata.institute,
-        degreeType: 'lisansüstü',
+        degreeType: degreeLabel,
         headings: headingsData,
         fileName: fileName || 'Tez Belgesi'
       })
@@ -70,7 +76,10 @@ export class AuditService {
       throw new Error(data.error || 'AI Analiz sonucu alınamadı.');
     }
 
-    return data.aiFeedback;
+    return {
+      ...data.aiFeedback,
+      isFallback: Boolean(data.isFallback)
+    };
   }
 
   /**

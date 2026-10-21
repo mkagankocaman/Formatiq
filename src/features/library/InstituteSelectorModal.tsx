@@ -1,9 +1,10 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Building2, Search } from 'lucide-react';
+import { X, Building2, Search, GraduationCap } from 'lucide-react';
 import { ALL_INSTITUTES } from '../../data/instituteRules';
-import { InstituteRules } from '../../types/thesis';
+import { InstituteRules, ThesisDegreeType } from '../../types/thesis';
+import { useThesisStore } from '../../store/useThesisStore';
 import { Button } from '../../components/ui/Button';
 import { UniversityAccordionItem } from './components';
 
@@ -22,8 +23,11 @@ export const InstituteSelectorModal: React.FC<InstituteSelectorModalProps> = ({
   onSelectInstitute,
   onViewDetailedGuide
 }) => {
+  const degreeType = useThesisStore((s) => s.degreeType);
+  const setDegreeType = useThesisStore((s) => s.setDegreeType);
+
   const [searchTerm, setSearchTerm] = useState('');
-  
+
   const [expandedUnis, setExpandedUnis] = useState<Record<string, boolean>>(() => {
     if (selectedInstitute) {
       return { [selectedInstitute.institute_metadata.university]: true };
@@ -115,6 +119,10 @@ export const InstituteSelectorModal: React.FC<InstituteSelectorModalProps> = ({
     onClose();
   };
 
+  const handleDegreeChange = (type: ThesisDegreeType) => {
+    setDegreeType(type);
+  };
+
   if (typeof document === 'undefined') return null;
 
   return createPortal(
@@ -149,10 +157,10 @@ export const InstituteSelectorModal: React.FC<InstituteSelectorModalProps> = ({
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white tracking-tight truncate leading-tight">
-                    Enstitü Tez Kılavuzu Seçimi
+                    Enstitü Tez Kılavuzu ve Derece Seçimi
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate leading-tight">
-                    Üniversite seçip ilgili enstitünün onaylı kılavuzunu aktif yapın
+                    Tez derecenizi belirleyip üniversite/enstitü kılavuzunu aktif yapın
                   </p>
                 </div>
               </div>
@@ -173,6 +181,48 @@ export const InstituteSelectorModal: React.FC<InstituteSelectorModalProps> = ({
                 >
                   <X className="w-4 h-4" />
                 </Button>
+              </div>
+            </div>
+
+            {/* Mandatory Degree Level Selector Bar */}
+            <div className="px-3 py-2.5 sm:px-4 border-b border-slate-200 dark:border-slate-800 bg-blue-50/40 dark:bg-blue-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2">
+                <GraduationCap className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                  Tez Derecesi (Zorunlu):
+                </span>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Tez Derecesi"
+                className="inline-flex p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl border border-slate-300/60 dark:border-slate-700"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={degreeType === 'master'}
+                  onClick={() => handleDegreeChange('master')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    degreeType === 'master'
+                      ? 'bg-blue-600 text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  Yüksek Lisans Tezi
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={degreeType === 'doctorate'}
+                  onClick={() => handleDegreeChange('doctorate')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    degreeType === 'doctorate'
+                      ? 'bg-blue-600 text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  Doktora Tezi
+                </button>
               </div>
             </div>
 

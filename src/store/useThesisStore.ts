@@ -1,15 +1,19 @@
 import { create } from 'zustand';
-import { 
-  InstituteRules, 
-  ThesisAnalysisState, 
-  AuditReportResult 
+import {
+  InstituteRules,
+  ThesisAnalysisState,
+  ThesisDegreeType,
+  AuditReportResult
 } from '../types/thesis';
 import { AuditService } from '../services/auditService';
 import { AutoFixResult } from '../core/autofixer';
 
+export type ReportIssueFilter = 'all' | 'critical' | 'warning' | 'info' | 'success' | 'ai';
+
 export interface ThesisState {
-  // Document and Institute state
+  // Document, Degree and Institute state
   selectedSampleId: string | undefined;
+  degreeType: ThesisDegreeType;
   thesisText: string;
   fileName: string;
   fileDetails: ThesisAnalysisState['fileInfo'] | null;
@@ -33,7 +37,7 @@ export interface ThesisState {
   showOverrideForm: boolean;
 
   // Filter in Report tab
-  activeFilter: 'all' | 'critical' | 'warning' | 'success' | 'ai';
+  activeFilter: ReportIssueFilter;
 
   // Auto-Fix State
   isFixing: boolean;
@@ -51,6 +55,7 @@ export interface ThesisState {
 
   // Setters
   setSelectedSampleId: (id?: string) => void;
+  setDegreeType: (degreeType: ThesisDegreeType) => void;
   setThesisText: (text: string) => void;
   setFileName: (name: string) => void;
   setFileDetails: (details: ThesisAnalysisState['fileInfo'] | null) => void;
@@ -68,7 +73,7 @@ export interface ThesisState {
   setMarginTopMm: (margin: number | '') => void;
   setMarginBottomMm: (margin: number | '') => void;
   setShowOverrideForm: (show: boolean | ((prev: boolean) => boolean)) => void;
-  setActiveFilter: (filter: 'all' | 'critical' | 'warning' | 'success' | 'ai') => void;
+  setActiveFilter: (filter: ReportIssueFilter) => void;
   setIsFixing: (fixing: boolean) => void;
   setFixedDocxBlob: (blob: Blob | null) => void;
   setAppliedFixes: (fixes: string[]) => void;
@@ -84,12 +89,17 @@ export interface ThesisState {
   resetOverrides: () => void;
   handleFileUpload: (file: File) => Promise<void>;
   handleSampleSelect: (sample: any, rules: InstituteRules | null) => Promise<void>;
-  handleRunAiAnalysis: (currentState: ThesisAnalysisState, rules: InstituteRules | null, onNavigate?: () => void) => Promise<void>;
+  handleRunAiAnalysis: (
+    currentState: ThesisAnalysisState,
+    rules: InstituteRules | null,
+    onNavigate?: () => void
+  ) => Promise<void>;
   handleAutoFix: (rules: InstituteRules | null) => Promise<AutoFixResult>;
 }
 
 export const useThesisStore = create<ThesisState>((set, get) => ({
   selectedSampleId: 'sample-social-1',
+  degreeType: 'master',
   thesisText: '',
   fileName: '',
   fileDetails: null,
@@ -125,6 +135,7 @@ export const useThesisStore = create<ThesisState>((set, get) => ({
   copied: false,
 
   setSelectedSampleId: (selectedSampleId) => set({ selectedSampleId }),
+  setDegreeType: (degreeType) => set({ degreeType }),
   setThesisText: (thesisText) => set({ thesisText }),
   setFileName: (fileName) => set({ fileName }),
   setFileDetails: (fileDetails) => set({ fileDetails }),
@@ -215,7 +226,6 @@ export const useThesisStore = create<ThesisState>((set, get) => ({
       get().resetOverrides();
     } catch (err: any) {
       console.error('Error reading uploaded file:', err);
-      // Keep docxSource so user can still view the preview if JSZip parsing failed on custom XML
       set({ docxSource: file });
     } finally {
       set({ isUploading: false });
@@ -357,7 +367,11 @@ export const useThesisStore = create<ThesisState>((set, get) => ({
     }
   },
 
-  handleRunAiAnalysis: async (currentState: ThesisAnalysisState, rules: InstituteRules | null, onNavigate?: () => void) => {
+  handleRunAiAnalysis: async (
+    currentState: ThesisAnalysisState,
+    rules: InstituteRules | null,
+    onNavigate?: () => void
+  ) => {
     const { thesisText, fileName } = get();
     if (!rules) return;
 

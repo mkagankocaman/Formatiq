@@ -11,6 +11,22 @@ export function countWords(str: string): number {
   return tokens ? tokens.length : 0;
 }
 
+/**
+ * Checks whether a keyword candidate is merely a template placeholder
+ * such as "(en az 5 adet anahtar kelime)", "... (at least 5 keywords)", or "[...]".
+ */
+function isPlaceholderKeyword(token: string): boolean {
+  const cleaned = token.replace(/^[\s.…\-–—]+|[\s.…\-–—]+$/g, '').trim();
+  if (!cleaned) return true;
+  if (/^\(.*\)$/.test(cleaned) || /^\[.*\]$/.test(cleaned) || /^\{.*\}$/.test(cleaned)) {
+    return true;
+  }
+  if (/en\s+az\s+\d+|at\s+least\s+\d+|anahtar\s+kelime\s+yaz|kelime\s+ekle/i.test(cleaned)) {
+    return true;
+  }
+  return false;
+}
+
 export interface ExtractedSections {
   abstractWordCount?: number;
   foreignAbstractWordCount?: number;
@@ -60,7 +76,7 @@ export function extractDocumentSections(
 
     // Section terminating headings
     if (
-      /^(İÇİNDEKİLER|TABLE OF CONTENTS|KISALTMALAR|TABLOLAR LİSTESİ|ŞEKİLLER LİSTESİ|BÖLÜM\s*\d+|\d+\.\s*GİRİŞ|GİRİŞ|CHAPTER\s*\d+|\d+\.\s*INTRODUCTION)/u.test(
+      /^(İÇİNDEKİLER|TABLE OF CONTENTS|KISALTMALAR|TABLOLAR LİSTESİ|ŞEKİLLER LİSTESİ|ÖNSÖZ|TEŞEKKÜR|BÖLÜM\s*\d+|\d+\.\s*GİRİŞ|GİRİŞ|CHAPTER\s*\d+|\d+\.\s*INTRODUCTION)/u.test(
         upperText
       )
     ) {
@@ -70,15 +86,15 @@ export function extractDocumentSections(
 
     // Keywords detection
     const kwMatch = text.match(
-      /^(?:Anahtar\s*Kelimeler|Keywords|Key\s*Words)\s*[:：]\s*(.*)$/i
+      /^(?:Anahtar\s*Kelimeler|Anahtar\s*Sözcükler|Keywords|Key\s*Words)\s*[:：]\s*(.*)$/i
     );
     if (kwMatch) {
       const rawKw = kwMatch[1].trim();
       if (rawKw) {
         const splitKw = rawKw
           .split(/[,;•\n\r]/)
-          .map((k) => k.trim())
-          .filter((k) => k.length > 0 && !/^anahtar kelimeler/i.test(k));
+          .map((k) => k.trim().replace(/\.$/, '').trim())
+          .filter((k) => k.length > 0 && !isPlaceholderKeyword(k));
         if (splitKw.length > 0 && detectedKeywordsList.length === 0) {
           detectedKeywordsList = splitKw;
         }
@@ -106,7 +122,7 @@ export function extractDocumentSections(
   // Fallback regex if heading extraction yielded 0 words
   if (abstractWords === 0) {
     const abstractMatch = fullText.match(
-      /(?:^|\n)\s*(?:ÖZET|TÜRKÇE ÖZET)\s*(?:\n|\r)+([\s\S]*?)(?=(?:\n|\r)\s*(?:ABSTRACT|İÇİNDEKİLER|BÖLÜM|\d+\.\s*GİRİŞ|GİRİŞ|Anahtar\s*Kelimeler)|$)/iu
+      /(?:^|\n)\s*(?:ÖZET|TÜRKÇE ÖZET|ÖZ)\s*(?:\n|\r)+([\s\S]*?)(?=(?:\n|\r)\s*(?:ABSTRACT|İÇİNDEKİLER|ÖNSÖZ|BÖLÜM|\d+\.\s*GİRİŞ|GİRİŞ|Anahtar\s*Kelimeler)|$)/iu
     );
     if (abstractMatch && abstractMatch[1]) {
       abstractWords = countWords(abstractMatch[1]);
@@ -115,7 +131,7 @@ export function extractDocumentSections(
 
   if (foreignAbstractWords === 0) {
     const foreignAbstractMatch = fullText.match(
-      /(?:^|\n)\s*(?:ABSTRACT|ENGLISH ABSTRACT)\s*(?:\n|\r)+([\s\S]*?)(?=(?:\n|\r)\s*(?:İÇİNDEKİLER|TABLE OF CONTENTS|BÖLÜM|\d+\.\s*GİRİŞ|CHAPTER|Keywords)|$)/iu
+      /(?:^|\n)\s*(?:ABSTRACT|ENGLISH ABSTRACT)\s*(?:\n|\r)+([\s\S]*?)(?=(?:\n|\r)\s*(?:İÇİNDEKİLER|TABLE OF CONTENTS|ÖNSÖZ|BÖLÜM|\d+\.\s*GİRİŞ|CHAPTER|Keywords|Key\s*Words)|$)/iu
     );
     if (foreignAbstractMatch && foreignAbstractMatch[1]) {
       foreignAbstractWords = countWords(foreignAbstractMatch[1]);
@@ -126,13 +142,13 @@ export function extractDocumentSections(
   let keywordsCount = detectedKeywordsList.length;
   if (keywordsCount === 0) {
     const keywordsMatch = fullText.match(
-      /(?:Anahtar\s*Kelimeler|Keywords)\s*[:：]\s*(.*?)(\n|\r|$)/iu
+      /(?:Anahtar\s*Kelimeler|Anahtar\s*Sözcükler|Keywords|Key\s*Words)\s*[:：]\s*(.*?)(\n|\r|$)/iu
     );
     if (keywordsMatch && keywordsMatch[1]) {
       keywordsCount = keywordsMatch[1]
         .split(/[,;•]/)
-        .map((k) => k.trim())
-        .filter((k) => k.length > 0).length;
+        .map((k) => k.trim().replace(/\.$/, '').trim())
+        .filter((k) => k.length > 0 && !isPlaceholderKeyword(k)).length;
     }
   }
 

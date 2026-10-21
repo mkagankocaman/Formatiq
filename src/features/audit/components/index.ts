@@ -1,4 +1,3 @@
-export * from './AuditHeroBanner';
 export * from './DocumentUploadArea';
 export * from './AuditTabsNav';
 export * from './AuditIssueCard';
