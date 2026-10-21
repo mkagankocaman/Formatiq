@@ -77,3 +77,5 @@ Formatiq, Algoritmik ve Mantıksal Yeniden Yapılandırma süreci (Faz 0 - Faz 5
 - **Yapay Skor Yanıltıcılığı:** 0–100 arası yanıltıcı skor tüm tiplerden ve arayüzden kaldırılarak yerine nesnel kategorik bulgular getirildi.
 - **Stil Mirası ve Tema Fontları:** `w:basedOn`, `pPrDefault`, `rPrDefault` ve `theme1.xml` desteğiyle varsayılan font ve boyut tespitindeki sapmalar sıfırlandı.
 - **AutoFixer Tahribatı:** Belirtilmeyen kurallar için varsayılan punto ve satır aralığı uydurma davranışı sonlandırılarak dokunma politikası devreye alındı.
+- **Kapak Sayfası Bozulmaları:** Kapak sayfasındaki (T.C., Üniversite, Tez Başlığı, Yazar, Danışman) özel puntoların (18 pt/14 pt) ve hizalamaların gövde veya başlık kuralları tarafından ezilmesi, ilk bölüme/ön sayfalara kadar olan aralığın tam dokunulmazlık kapsamına alınmasıyla (%100 non-destructive) çözüldü.
+- **Bölüm Başlıkları ve Boşluk Sorunları:** "BİRİNCİ BÖLÜM..." gibi metinlerin gövde paragrafı sanılarak satır aralığının açılması ve girinti alması engellendi; Level 1 başlık olarak tanındı. Başlık boşlukları için kılavuzdaki değerlere tam sadakat sağlandı.

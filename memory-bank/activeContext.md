@@ -56,6 +56,13 @@
 - **Boş Sayfa Oluşumunun Önlenmesi (Page Break Deduplication):** Başlık 1 öncesinde zaten manuel sayfa sonu veya bölüm sonu varsa fazladan `<w:pageBreakBefore/>` eklenmesi engellenerek Word içinde boş sayfa oluşması sıfırlandı.
 - **Kılavuz Düzeltmeleri:** `istanbul_sbe.json` içinde Level 1-4 başlıkların tamamı kılavuza uygun olarak 14 pt standardına eşitlendi.
 
+### 9. Kapak Sayfası Dokunulmazlığı ve Başlık Boşlukları Hassas Onarımı (Cover Immunity & Heading Spacing Isolation)
+- **Kapak Sayfası Dokunulmazlığı (Cover Page Complete Exemption):** Belgenin ilk bölüm/ön sayfa başlığına (`ÖZ`, `ABSTRACT`, `ÖNSÖZ`, `İÇİNDEKİLER`, `GİRİŞ`) veya ilk bölüm sonuna (`<w:sectPr>`) kadar olan tüm kapak paragrafları `coverEndIdx` ile tam koruma altına alındı. Kapaktaki 18 pt tez başlıkları, 14 pt üniversite/yazar/danışman bilgileri ve özel hizalamalar %100 orijinal haliyle korunması sağlandı; gövde veya başlık kurallarının kapak metinlerini ezmesi engellendi.
+- **Bölüm Başlıklarının Eksiksiz Ayrıştırılması:** `(?:BİRİNCİ|İKİNCİ|ÜÇÜNCÜ...)\s*BÖLÜM.*`, `BÖLÜM\s+[\dIVXLCDM]+.*` ve `[\dIVXLCDM]+\.?\s*BÖLÜM.*` kalıpları `isSpecialSectionHeading` içine dahil edildi. Böylece bölüm başlıklarının gövde metni sanılarak 11 pt'ye küçültülmesi, 1.5 satır aralığı ve ilk satır girintisi alması engellendi.
+- **Başlık Boşluklarının İzolasyonu (Strict Heading Spacing Isolation):** Kılavuzda açıkça belirtilmeyen başlık boşluklarına dokunulmaması (`null` koruması) güvenceye alındı. `styles.xml` içinde kılavuzda tanımlı olan `space_before_pt` ve `space_after_pt` değerleri doğrudan heading stillerine yansıtıldı.
+- **Kapak Koruma Bildirimi:** AutoFix raporuna `Kapak Sayfası: Kapak metinlerinin puntoları, hizalamaları ve yerleşimi orijinal haliyle %100 korundu.` maddesi eklendi.
+- **Kapsamlı Test Koruması:** `src/test/core.spec.ts` içerisine kapak dokunulmazlığını ve bölüm başlığı ayrıştırmasını doğrulayan 2 yeni birim testi eklendi; toplam test sayısı 12'ye çıkarıldı ve tümü başarıyla geçti.
+
 ## Aktif Kararlar ve Değerlendirmeler
 * **Skorsuz Nesnel Denetim:** Akademik tez formatı için yapay bir 100 üzerinden puan yerine açık, denetlenebilir durum kategorileri (`Kritik`, `Uyarı`, `Manuel Kontrol`, `Uyumlu`) esastır.
 * **Non-Destructive Auto-Fix:** Kılavuzda yer almayan kurallar için keyfi değer ataması yapılmaz; belgenin orijinal tasarımı bozulmaz.

@@ -476,6 +476,19 @@ export async function autoFixDocxWithRules(
             const jc = getOrCreateChildInPPr(stylesDoc!, pPr, 'w:jc');
             jc.setAttribute('w:val', toOoxmlJc(hRule.alignment.allowed[0]));
           }
+
+          const hHasBefore = isValidValue(hRule.space_before_pt?.exact);
+          const hHasAfter = isValidValue(hRule.space_after_pt?.exact);
+          if (hHasBefore || hHasAfter) {
+            const pPr = getOrCreateChild(stylesDoc!, s, 'w:pPr');
+            const spacing = getOrCreateChildInPPr(stylesDoc!, pPr, 'w:spacing');
+            if (hHasBefore && hRule.space_before_pt?.exact !== null && hRule.space_before_pt?.exact !== undefined) {
+              spacing.setAttribute('w:before', String(Math.round(hRule.space_before_pt.exact * 20)));
+            }
+            if (hHasAfter && hRule.space_after_pt?.exact !== null && hRule.space_after_pt?.exact !== undefined) {
+              spacing.setAttribute('w:after', String(Math.round(hRule.space_after_pt.exact * 20)));
+            }
+          }
         }
       }
     });
@@ -516,6 +529,44 @@ export async function autoFixDocxWithRules(
         directBodyParagraphs.push(el);
       }
     }
+  }
+
+  // Identify Cover Section boundary:
+  // All paragraphs from index 0 up to the first preliminary/body heading
+  // (ÖZ, ABSTRACT, ÖNSÖZ, İÇİNDEKİLER, BÖLÜM 1, GİRİŞ), or fallback to the first section break (<w:sectPr>).
+  let coverEndIdx = -1;
+  let firstSectPrIdx = -1;
+  for (let i = 0; i < directBodyParagraphs.length; i++) {
+    const p = directBodyParagraphs[i];
+    const pPr = getDirectChild(p, 'w:pPr');
+    const hasSectPr = pPr ? getDirectChild(pPr, 'w:sectPr') !== null : false;
+    if (hasSectPr && firstSectPrIdx === -1) {
+      firstSectPrIdx = i + 1; // Include this paragraph in the cover section
+    }
+
+    // Extract text
+    const ts = p.getElementsByTagName('w:t');
+    let pText = '';
+    for (let t = 0; t < ts.length; t++) {
+      pText += ts[t].textContent || '';
+    }
+    pText = pText.trim();
+
+    // Check if this paragraph is the start of preliminary pages or main body
+    const isPrelimOrBodyStart =
+      /^(ÖZ|ÖZET|ABSTRACT|ÖNSÖZ|İÇİNDEKİLER|TABLO(LAR)?\s+LİSTESİ|ŞEKİL(LER)?\s+LİSTESİ|KISALTMALAR(\s+LİSTESİ)?|SİMGELER(\s+LİSTESİ)?|GİRİŞ|BÖLÜM\s+[\dIVXLCDM]+|[\dIVXLCDM]+\.?\s*BÖLÜM|(?:BİRİNCİ|İKİNCİ|ÜÇÜNCÜ)\s*BÖLÜM)/iu.test(
+        pText
+      );
+
+    if (isPrelimOrBodyStart) {
+      coverEndIdx = i;
+      break;
+    }
+  }
+
+  // If no preliminary or body heading was found, fallback to the first section break
+  if (coverEndIdx === -1 && firstSectPrIdx !== -1) {
+    coverEndIdx = firstSectPrIdx;
   }
 
   let headingsFixedCount = 0;
@@ -617,6 +668,23 @@ export async function autoFixDocxWithRules(
 
     if (!pText) return;
 
+    // KAPAK SAYFASI DOKUNULMAZLIĞI (Cover Page Complete Exemption)
+    // As requested: Do NOT modify run font sizes (<w:sz>), bold, italic,
+    // paragraph alignment (<w:jc>), or spacing (<w:spacing>).
+    // Keep user's exact cover layout 100% intact!
+    if (coverEndIdx >= 0 && pIdx < coverEndIdx) {
+      if (targetFont && shouldChangeFontFamily) {
+        runs.forEach((r) => {
+          if (isProtectedRun(r)) return;
+          const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
+          ensureRPrFirst(r, rPr);
+          const rf = getOrCreateChild(xmlDoc, rPr, 'w:rFonts');
+          applyExplicitFont(rf, targetFont);
+        });
+      }
+      return;
+    }
+
     // Exclude TOC entries / dot-leader lines from heading & body indent tampering
     const tabsNode = existingPPr ? getDirectChild(existingPPr, 'w:tabs') : null;
     let hasLeaderTab = false;
@@ -672,7 +740,7 @@ export async function autoFixDocxWithRules(
       /heading\s*4|ba[sş]l[iı]k\s*4|^balk4$/i.test(pStyle) || outlineLvl === 3;
 
     const isSpecialSectionHeading =
-      /^(BÖLÜM\s+[IVXLCDM\d]+|KAYNAKÇA|KAYNAKLAR|REFERENCES|BIBLIOGRAPHY|ÖZET|ABSTRACT|İÇİNDEKİLER|TABLOLAR LİSTESİ|ŞEKİLLER LİSTESİ|KISALTMALAR|SİMGELER|EKLER|EK\s*[\d\.]+|ÖZGEÇMİŞ|CURRICULUM\s*VITAE|GİRİŞ|SONUÇ(\s+VE\s+ÖNERİLER)?|TARTIŞMA)$/i.test(
+      /^(BÖLÜM\s+[\dIVXLCDM]+.*|[\dIVXLCDM]+\.?\s*BÖLÜM.*|(?:BİRİNCİ|İKİNCİ|ÜÇÜNCÜ|DÖRDÜNCÜ|BEŞİNCİ|ALTINCI|YEDİNCİ|SEKİZİNCİ|DOKUZUNCU|ONUNCU)\s*BÖLÜM.*|KAYNAKÇA|KAYNAKLAR|REFERENCES|BIBLIOGRAPHY|BİBLİYOGRAFYA(\s*\/\s*KAYNAKÇA)?|ÖZ|ÖZET|ABSTRACT|ÖNSÖZ|İÇİNDEKİLER|TABLO(LAR)?\s+LİSTESİ|ŞEKİL(LER)?\s+LİSTESİ|KISALTMALAR(\s+LİSTESİ)?|SİMGELER(\s+LİSTESİ)?|KISALTMALAR\s+VE\s+SİMGELER(\s+LİSTESİ)?|SİMGELER\s+VE\s+KISALTMALAR(\s+LİSTESİ)?|EKLER|EK\s*[\d\.]+|ÖZGEÇMİŞ(\s+VE\s+YAYIN\s+LİSTESİ)?|CURRICULUM\s*VITAE|GİRİŞ|SONUÇ(\s+VE\s+ÖNERİLER)?|TARTIŞMA)$/iu.test(
         pText
       );
 
@@ -976,6 +1044,12 @@ export async function autoFixDocxWithRules(
       }
     }
   });
+
+  if (coverEndIdx > 0) {
+    appliedFixes.push(
+      'Kapak Sayfası: Kapak metinlerinin puntoları, hizalamaları ve yerleşimi orijinal haliyle %100 korundu.'
+    );
+  }
 
   if (headingsFixedCount > 0) {
     appliedFixes.push(

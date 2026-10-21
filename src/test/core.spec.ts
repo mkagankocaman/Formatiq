@@ -324,4 +324,98 @@ describe('Faz 4: DOCX AutoFixer "Dokunma" Politikası ve Yatay Sayfa Koruması',
     const fixedXml = await zip.file('word/document.xml')?.async('text');
     assert.ok(fixedXml?.includes('w:val="superscript"'), 'Üst simge vertAlign korunmalı');
   });
+
+  it('Kapak Sayfası Dokunulmazlığı: Kapak metinlerinin punto, stil ve hizalamalarını %100 korur', async () => {
+    const docxBytes = await createInMemoryDocx({
+      documentXml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:body>
+            <w:p>
+              <w:pPr><w:jc w:val="center"/></w:pPr>
+              <w:r><w:rPr><w:sz w:val="28"/><w:b/></w:rPr><w:t>T.C. İSTANBUL ÜNİVERSİTESİ</w:t></w:r>
+            </w:p>
+            <w:p>
+              <w:pPr><w:jc w:val="center"/></w:pPr>
+              <w:r><w:rPr><w:sz w:val="36"/><w:b/></w:rPr><w:t>DOKTORA TEZİ BAŞLIĞI BURADA</w:t></w:r>
+            </w:p>
+            <w:p>
+              <w:pPr><w:jc w:val="center"/></w:pPr>
+              <w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>Öğrenci Adı Soyadı</w:t></w:r>
+            </w:p>
+            <w:p>
+              <w:pPr>
+                <w:sectPr>
+                  <w:pgSz w:w="11906" w:h="16838"/>
+                  <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>
+                </w:sectPr>
+              </w:pPr>
+            </w:p>
+            <w:p>
+              <w:pPr><w:jc w:val="center"/></w:pPr>
+              <w:r><w:rPr><w:sz w:val="28"/><w:b/></w:rPr><w:t>ÖZ</w:t></w:r>
+            </w:p>
+            <w:p>
+              <w:r><w:t>Bu tez çalışması kapsamında modern web standartları ve openxml yapısı incelenmiştir. Tüm gövde kuralları uygulanacaktır.</w:t></w:r>
+            </w:p>
+          </w:body>
+        </w:document>`,
+    });
+
+    const result = await autoFixDocxWithRules(
+      docxBytes as any,
+      ISTANBUL_SBE_RULES,
+      'test_cover.docx'
+    );
+
+    assert.ok(result.appliedFixes.some((f) => f.includes('Kapak Sayfası: Kapak metinlerinin')));
+
+    const zip = await DocxZip.loadAsync(result.fixedBlob);
+    const fixedXml = await zip.file('word/document.xml')?.async('text');
+
+    // 18 pt (36 half-pt) tez başlığı ve 14 pt (28 half-pt) kapak yazıları korunmalıdır:
+    assert.ok(fixedXml?.includes('w:val="36"'), 'Kapak tez başlığının 18 pt boyutu korunmalı');
+    assert.ok(fixedXml?.includes('w:val="28"'), 'Kapak üniversite/öğrenci 14 pt boyutu korunmalı');
+    // Gövde paragrafında ise iki yana yaslama uygulanmalıdır:
+    assert.ok(fixedXml?.includes('w:val="both"'), 'Gövde metni iki yana yaslanmalı');
+  });
+
+  it('Bölüm Başlıkları ve Başlık Boşlukları: BİRİNCİ BÖLÜM... ifadesini Level 1 başlık olarak algılar, gövde satır aralığı basmaz', async () => {
+    const docxBytes = await createInMemoryDocx({
+      documentXml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:body>
+            <w:p>
+              <w:pPr><w:jc w:val="center"/></w:pPr>
+              <w:r><w:rPr><w:sz w:val="28"/><w:b/></w:rPr><w:t>BİRİNCİ BÖLÜM TEZ HAZIRLAMA YÖNERGESİ</w:t></w:r>
+            </w:p>
+            <w:p>
+              <w:pPr><w:pStyle w:val="Heading1"/></w:pPr>
+              <w:r><w:rPr><w:sz w:val="28"/><w:b/></w:rPr><w:t>1. TEZ YÖNETİMİYLE İLGİLİ TEMEL İLKELER</w:t></w:r>
+            </w:p>
+            <w:p>
+              <w:r><w:t>Tezlerde kullanılan terimlerde birlik sağlanmalıdır ve dil kurallarına uyulmalıdır.</w:t></w:r>
+            </w:p>
+          </w:body>
+        </w:document>`,
+    });
+
+    const result = await autoFixDocxWithRules(
+      docxBytes as any,
+      ISTANBUL_SBE_RULES,
+      'test_heading_chapter.docx'
+    );
+
+    assert.ok(result.appliedFixes.some((f) => f.includes('Başlık Hiyerarşisi')));
+
+    const zip = await DocxZip.loadAsync(result.fixedBlob);
+    const fixedXml = await zip.file('word/document.xml')?.async('text');
+
+    // BİRİNCİ BÖLÜM paragrafının gövde paragrafına dönüşüp firstLine girintisi almadığı doğrulanmalıdır:
+    const parser = new (await import('@xmldom/xmldom')).DOMParser();
+    const doc = parser.parseFromString(fixedXml!, 'text/xml');
+    const ps = Array.from(doc.getElementsByTagName('w:p'));
+    const chapterP = ps[0];
+    const ind = chapterP.getElementsByTagName('w:ind')[0];
+    assert.equal(ind?.getAttribute('w:firstLine'), undefined, 'Bölüm başlığına gövde ilk satır girintisi basılmamalı');
+  });
 });
