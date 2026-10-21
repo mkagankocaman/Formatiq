@@ -47,6 +47,15 @@
 - `.agents/rules/docx-viewer.md` kuralı uyarınca `docx.renderAsync` çağrısına `renderHeaders: true`, `renderFooters: true`, `renderFootnotes: true` opsiyonları eklendi.
 - Kullanıcı tercihi doğrultusunda, henüz otomatik onarım çalıştırılmamışken (`store.fixedDocxBlob === null`) kafa karışıklığını önlemek için "Yan Yana" ve "Düzeltilmiş Belge" butonları gizlendi; yalnızca düzeltme tamamlandıktan sonra bu karşılaştırma kontrolleri devreye alındı.
 
+### 8. AutoFixer, Denetim Motoru ve Kılavuz Kuralları Kapsamlı Yeniden Yapılandırması
+- **Akıllı Font Seçimi (Intelligent Font Selection):** Belgenin mevcut yazı tipi kılavuzun izin verdiği fontlar arasındaysa (örn. İstanbul SBE için Arial) dokunulmaz ve korunur; yalnızca kılavuz dışı bir fontsa kılavuzun ilk fontuna dönüştürülür.
+- **Dinamik Font-Punto Çözümlemesi:** İstanbul SBE gibi şartlı kılavuzlarda font Arial ise 11 pt, Times New Roman ise 12 pt olarak denetlenir ve AutoFix tarafından doğru ikili olarak üretilir.
+- **Stil Öncelikli (Style-First) Onarım & Run Koruması:** `word/styles.xml` ve `w:docDefaults` güncellenir; gövdede üst simgeler (dipnot referansları, üslü sayılar), alt simgeler (kimyasal formüller), matematiksel semboller ve kod blokları (`isProtectedRun`) doğrudan punto ve font ezmesinden muaf tutulur.
+- **Ön Sayfa, Kısaltmalar ve Anahtar Kelime Koruması:** Ön sayfalar (kapak, onay, ithaf vb.), anahtar kelimeler ve kısaltmalar listesi iki yana yaslama (`jc="both"`) ve ilk satır girintisinden muaf tutulur.
+- **Blok Alıntı Koruması:** Uzun alıntılar gövde satır aralığına ve girintisine zorlanmaz; kılavuzun blok alıntı kuralına (tek satır aralığı, sol girinti) göre biçimlendirilir.
+- **Boş Sayfa Oluşumunun Önlenmesi (Page Break Deduplication):** Başlık 1 öncesinde zaten manuel sayfa sonu veya bölüm sonu varsa fazladan `<w:pageBreakBefore/>` eklenmesi engellenerek Word içinde boş sayfa oluşması sıfırlandı.
+- **Kılavuz Düzeltmeleri:** `istanbul_sbe.json` içinde Level 1-4 başlıkların tamamı kılavuza uygun olarak 14 pt standardına eşitlendi.
+
 ## Aktif Kararlar ve Değerlendirmeler
 * **Skorsuz Nesnel Denetim:** Akademik tez formatı için yapay bir 100 üzerinden puan yerine açık, denetlenebilir durum kategorileri (`Kritik`, `Uyarı`, `Manuel Kontrol`, `Uyumlu`) esastır.
 * **Non-Destructive Auto-Fix:** Kılavuzda yer almayan kurallar için keyfi değer ataması yapılmaz; belgenin orijinal tasarımı bozulmaz.

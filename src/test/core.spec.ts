@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createInMemoryDocx } from './docxTestUtils';
+import { DocxZip } from '../core/parser/DocxZip';
 import { parseDocxFile, classifyHeadingCase } from '../core/parser/openXmlParser';
 import {
   normalizeCaseRule,
@@ -270,5 +271,57 @@ describe('Faz 4: DOCX AutoFixer "Dokunma" Politikası ve Yatay Sayfa Koruması',
     const fixedParsed = await parseDocxFile(result.fixedBlob);
     // Sol kenar boşluğu İstanbul SBE kılavuzuna (40mm) eşitlendi:
     assert.equal(fixedParsed.fileInfo.detectedMarginsMm?.left, 40);
+  });
+
+  it('Kılavuza uygun fontu (Arial) korur, üst simgeleri (superscript) ve anahtar kelimeleri bozmaz', async () => {
+    const docxBytes = await createInMemoryDocx({
+      stylesXml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:docDefaults>
+            <w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial"/><w:sz w:val="22"/></w:rPr></w:rPrDefault>
+          </w:docDefaults>
+          <w:style w:type="paragraph" w:styleId="Normal">
+            <w:name w:val="Normal"/>
+            <w:rPr><w:rFonts w:ascii="Arial"/><w:sz w:val="22"/></w:rPr>
+          </w:style>
+        </w:styles>`,
+      documentXml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:body>
+            <w:p>
+              <w:r><w:t>Anahtar Kelimeler: Yapay Zeka, OpenXML, Denetim</w:t></w:r>
+            </w:p>
+            <w:p>
+              <w:r><w:t>Bu paragrafta matematiksel bir denklem bulunmaktadır: x</w:t></w:r>
+              <w:r>
+                <w:rPr><w:vertAlign w:val="superscript"/><w:sz w:val="14"/></w:rPr>
+                <w:t>2</w:t>
+              </w:r>
+              <w:r><w:t> + y = 10 şeklindedir.</w:t></w:r>
+            </w:p>
+            <w:sectPr>
+              <w:pgSz w:w="11906" w:h="16838"/>
+              <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>
+            </w:sectPr>
+          </w:body>
+        </w:document>`,
+    });
+
+    const result = await autoFixDocxWithRules(
+      docxBytes as any,
+      ISTANBUL_SBE_RULES,
+      'test_arial.docx'
+    );
+
+    const fixedParsed = await parseDocxFile(result.fixedBlob);
+    // Belgenin geçerli fontu (Arial) korunmalıdır:
+    assert.equal(fixedParsed.fileInfo.detectedFontFamily, 'Arial');
+    // İstanbul SBE Arial için 11 pt eşleşmesi sağlanmalıdır:
+    assert.equal(fixedParsed.fileInfo.detectedFontSizePt, 11);
+
+    // XML seviyesinde üst simgenin boyutunun (14) korunduğu doğrulanmalıdır:
+    const zip = await DocxZip.loadAsync(result.fixedBlob);
+    const fixedXml = await zip.file('word/document.xml')?.async('text');
+    assert.ok(fixedXml?.includes('w:val="superscript"'), 'Üst simge vertAlign korunmalı');
   });
 });

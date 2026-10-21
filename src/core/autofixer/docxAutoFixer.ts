@@ -1,5 +1,6 @@
 import { DocxZip } from '../parser/DocxZip';
 import { SafeDOMParser, SafeXMLSerializer } from '../parser/xmlParserShim';
+import { parseDocxFile } from '../parser/openXmlParser';
 import { InstituteRules, SampleDocument } from '../../types/thesis';
 import { generateDocxBlob } from '../exporter/docxSampleExporter';
 import { MM_TO_TWIP, CM_TO_TWIP } from '../parser/units';
@@ -24,6 +25,88 @@ export interface AutoFixResult {
 }
 
 const SKIP_RUN_CONTAINERS = new Set(['txbxContent', 'pict', 'drawing', 'tbl', 'del']);
+
+/**
+ * Checks whether a run has special semantics that should NOT be overwritten with
+ * body font family or body font size (e.g. superscripts, subscripts, math, symbols, code).
+ */
+function isProtectedRun(r: Element): boolean {
+  const rPr = getDirectChild(r, 'w:rPr');
+  if (!rPr) return false;
+
+  // 1. Superscript (footnotes citations, exponents) or Subscript (chemical formulas)
+  const vertAlign = getDirectChild(rPr, 'w:vertAlign');
+  const val = vertAlign?.getAttribute('w:val');
+  if (val === 'superscript' || val === 'subscript') {
+    return true;
+  }
+
+  // 2. Footnote / endnote reference styles or characters
+  const rStyle = getDirectChild(rPr, 'w:rStyle')?.getAttribute('w:val');
+  if (rStyle && /footnote|endnote|b[aş]vuru|ref/i.test(rStyle)) {
+    return true;
+  }
+  if (getDirectChild(r, 'w:footnoteReference') || getDirectChild(r, 'w:endnoteReference')) {
+    return true;
+  }
+
+  // 3. Special font characters (Math, Symbols, Code)
+  const rFonts = getDirectChild(rPr, 'w:rFonts');
+  if (rFonts) {
+    const ascii = (rFonts.getAttribute('w:ascii') || '').toLowerCase();
+    const hAnsi = (rFonts.getAttribute('w:hAnsi') || '').toLowerCase();
+    const cs = (rFonts.getAttribute('w:cs') || '').toLowerCase();
+    const isSpecialFont = [ascii, hAnsi, cs].some((f) =>
+      f.includes('math') ||
+      f.includes('symbol') ||
+      f.includes('wingdings') ||
+      f.includes('webdings') ||
+      f.includes('consolas') ||
+      f.includes('courier')
+    );
+    if (isSpecialFont) return true;
+  }
+
+  return false;
+}
+
+/**
+ * Checks if a heading paragraph is already preceded by a page break or section break,
+ * to prevent injecting redundant <w:pageBreakBefore/> that causes blank pages in Word.
+ */
+function isPrecededByBreakOrStart(
+  p: Element,
+  pIdx: number,
+  allDirectPs: Element[]
+): boolean {
+  // First paragraph of document is already on page 1
+  if (pIdx === 0) return true;
+
+  const prevP = allDirectPs[pIdx - 1];
+  if (!prevP) return false;
+
+  // 1. Check if previous paragraph ends with a page break: <w:br w:type="page"/>
+  const brs = prevP.getElementsByTagName('w:br');
+  for (let i = 0; i < brs.length; i++) {
+    if (brs[i].getAttribute('w:type') === 'page') {
+      return true;
+    }
+  }
+
+  // 2. Check if previous paragraph has section break: <w:sectPr>
+  const prevPPr = getDirectChild(prevP, 'w:pPr');
+  if (prevPPr && getDirectChild(prevPPr, 'w:sectPr')) {
+    return true;
+  }
+
+  // 3. Check if current paragraph already has pageBreakBefore
+  const currPPr = getDirectChild(p, 'w:pPr');
+  if (currPPr && getDirectChild(currPPr, 'w:pageBreakBefore')) {
+    return true;
+  }
+
+  return false;
+}
 
 function collectParagraphRuns(pNode: Element): Element[] {
   const runs: Element[] = [];
@@ -103,20 +186,51 @@ export async function autoFixDocxWithRules(
   const parser = new SafeDOMParser();
   const serializer = new SafeXMLSerializer();
 
-  // Determine Target Font Family (only if explicitly specified by the guideline)
-  const targetFont =
-    (hasValidAllowed(rules.typography.allowed_font_families) &&
-      rules.typography.allowed_font_families?.[0]) ||
-    (hasValidAllowed(rules.typography.body_text.font_family.allowed) &&
-      rules.typography.body_text.font_family.allowed?.[0]) ||
-    null;
+  // 1. Determine Document dominant font and evaluate guideline compatibility
+  let detectedFont: string | null = null;
+  try {
+    const quickParsed = await parseDocxFile(baseBlob);
+    detectedFont = quickParsed.fileInfo.detectedFontFamily || null;
+  } catch {
+    // If parsing fails for any reason, detectedFont remains null
+  }
 
-  // Determine Target Body Font Size (only if exact or min is explicitly specified)
-  const targetFontSizePt = isValidValue(rules.typography.body_text.size_pt.exact)
-    ? rules.typography.body_text.size_pt.exact
-    : isValidValue(rules.typography.body_text.size_pt.min)
-    ? rules.typography.body_text.size_pt.min
-    : null;
+  const allowedFonts =
+    rules.typography?.allowed_font_families ||
+    rules.typography?.body_text?.font_family?.allowed;
+
+  let targetFont: string | null = null;
+  let shouldChangeFontFamily = false;
+
+  if (hasValidAllowed(allowedFonts) && allowedFonts) {
+    const isDetectedAllowed = Boolean(
+      detectedFont &&
+        allowedFonts.some(
+          (f) => f.trim().toLowerCase() === detectedFont!.trim().toLowerCase()
+        )
+    );
+
+    if (isDetectedAllowed && detectedFont) {
+      // Document's existing font is already authorized by the guideline (e.g. Arial in Istanbul SBE)
+      // "Dokunma" policy: Retain user's chosen valid font!
+      targetFont = detectedFont;
+      shouldChangeFontFamily = false;
+    } else {
+      // Document uses an unauthorized font (e.g. Comic Sans); convert to primary allowed font
+      targetFont = allowedFonts[0];
+      shouldChangeFontFamily = true;
+    }
+  }
+
+  // 2. Determine Target Body Font Size (dynamically coupled for rules with font-specific sizing)
+  let targetFontSizePt: number | null = null;
+  if (meta.id === 'istanbul_sbe') {
+    targetFontSizePt = targetFont?.toLowerCase().includes('arial') ? 11.0 : 12.0;
+  } else if (isValidValue(rules.typography.body_text.size_pt.exact)) {
+    targetFontSizePt = rules.typography.body_text.size_pt.exact;
+  } else if (isValidValue(rules.typography.body_text.size_pt.min)) {
+    targetFontSizePt = rules.typography.body_text.size_pt.min;
+  }
   const targetFontSizeHalfPt = targetFontSizePt !== null ? Math.round(targetFontSizePt * 2) : null;
 
   // Determine Target Line Spacing
@@ -369,7 +483,13 @@ export async function autoFixDocxWithRules(
     zip.file('word/styles.xml', serializer.serializeToString(stylesDoc));
 
     const styleDetails: string[] = [];
-    if (targetFont) styleDetails.push(targetFont);
+    if (targetFont) {
+      styleDetails.push(
+        shouldChangeFontFamily
+          ? `${targetFont} (Yazı tipi uyarlandı)`
+          : `${targetFont} (Mevcut geçerli yazı tipi korundu)`
+      );
+    }
     if (targetFontSizePt) styleDetails.push(`${targetFontSizePt} pt`);
     if (targetLineSpacing) styleDetails.push(`${targetLineSpacing} satır aralığı`);
     if (targetSpaceBeforePt !== null || targetSpaceAfterPt !== null) {
@@ -401,9 +521,11 @@ export async function autoFixDocxWithRules(
   let headingsFixedCount = 0;
   let bodyParagraphsFixedCount = 0;
   let isInBibliographySection = false;
+  let isInAbbreviationsSection = false;
 
   const applyHeadingFormatting = (
     p: Element,
+    pIdx: number,
     runs: Element[],
     levelKey: 'level_1' | 'level_2' | 'level_3' | 'level_4'
   ) => {
@@ -431,7 +553,10 @@ export async function autoFixDocxWithRules(
     }
 
     if (levelKey === 'level_1' && hRule?.page_break_before?.exact === true) {
-      getOrCreateChildInPPr(xmlDoc, pPr, 'w:pageBreakBefore');
+      // Prevent redundant page breaks that cause completely blank pages in Word
+      if (!isPrecededByBreakOrStart(p, pIdx, directBodyParagraphs)) {
+        getOrCreateChildInPPr(xmlDoc, pPr, 'w:pageBreakBefore');
+      }
     }
 
     // Case transformation: only if rule strictly requires uppercase (and not title_case)
@@ -455,9 +580,11 @@ export async function autoFixDocxWithRules(
         : null;
 
     runs.forEach((r) => {
+      if (isProtectedRun(r)) return;
+
       const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
       ensureRPrFirst(r, rPr);
-      if (targetFont) {
+      if (targetFont && shouldChangeFontFamily) {
         const rf = getOrCreateChild(xmlDoc, rPr, 'w:rFonts');
         applyExplicitFont(rf, targetFont);
       }
@@ -470,7 +597,7 @@ export async function autoFixDocxWithRules(
     });
   };
 
-  directBodyParagraphs.forEach((p) => {
+  directBodyParagraphs.forEach((p, pIdx) => {
     const existingPPr = getDirectChild(p, 'w:pPr');
     const pStyleNode = existingPPr ? getDirectChild(existingPPr, 'w:pStyle') : null;
     const pStyle = pStyleNode?.getAttribute('w:val') || '';
@@ -510,9 +637,10 @@ export async function autoFixDocxWithRules(
       /\t\d+$/.test(pText);
 
     if (isTocLine) {
-      // Only unify font family on TOC lines if targetFont is specified
-      if (targetFont) {
+      // Only unify font family on TOC lines if font family needs changing
+      if (targetFont && shouldChangeFontFamily) {
         runs.forEach((r) => {
+          if (isProtectedRun(r)) return;
           const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
           ensureRPrFirst(r, rPr);
           const rf = getOrCreateChild(xmlDoc, rPr, 'w:rFonts');
@@ -524,6 +652,10 @@ export async function autoFixDocxWithRules(
 
     const jcNode = existingPPr ? getDirectChild(existingPPr, 'w:jc') : null;
     const existingAlignment = jcNode?.getAttribute('w:val') || '';
+
+    const indNode = existingPPr ? getDirectChild(existingPPr, 'w:ind') : null;
+    const leftIndentAttr = indNode?.getAttribute('w:left') || indNode?.getAttribute('w:start');
+    const leftIndentTwips = leftIndentAttr ? parseInt(leftIndentAttr, 10) : 0;
 
     const isTableCaption = /^(Tablo|Table|Çizelge)\s+\d+[\.\d]*\s*[:\.\-–—]?/i.test(pText) && pText.length < 250;
     const isFigureCaption = /^(Şekil|Sekil|Figure|Grafik|Resim)\s+\d+[\.\d]*\s*[:\.\-–—]?/i.test(pText) && pText.length < 250;
@@ -592,16 +724,23 @@ export async function autoFixDocxWithRules(
       const isBibHeading =
         /^(KAYNAK(ÇA|LAR)|REFERENCES|BIBLIOGRAPHY)/i.test(pText) || /kaynak/i.test(pStyle);
       isInBibliographySection = isBibHeading;
-      applyHeadingFormatting(p, runs, 'level_1');
+
+      if (/^(KISALTMALAR|SİMGELER|ABBREVIATIONS)/i.test(pText)) {
+        isInAbbreviationsSection = true;
+      } else {
+        isInAbbreviationsSection = false;
+      }
+
+      applyHeadingFormatting(p, pIdx, runs, 'level_1');
     } else if (isL2) {
       headingsFixedCount++;
-      applyHeadingFormatting(p, runs, 'level_2');
+      applyHeadingFormatting(p, pIdx, runs, 'level_2');
     } else if (isL3) {
       headingsFixedCount++;
-      applyHeadingFormatting(p, runs, 'level_3');
+      applyHeadingFormatting(p, pIdx, runs, 'level_3');
     } else if (isL4) {
       headingsFixedCount++;
-      applyHeadingFormatting(p, runs, 'level_4');
+      applyHeadingFormatting(p, pIdx, runs, 'level_4');
     } else if (isTableCaption || isFigureCaption) {
       const formatRule = isTableCaption
         ? rules.visual_elements?.tables
@@ -614,9 +753,10 @@ export async function autoFixDocxWithRules(
         captionSizePt !== null ? Math.round(captionSizePt * 2) : null;
 
       runs.forEach((r) => {
+        if (isProtectedRun(r)) return;
         const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
         ensureRPrFirst(r, rPr);
-        if (targetFont) {
+        if (targetFont && shouldChangeFontFamily) {
           const rf = getOrCreateChild(xmlDoc, rPr, 'w:rFonts');
           applyExplicitFont(rf, targetFont);
         }
@@ -626,16 +766,18 @@ export async function autoFixDocxWithRules(
         applyBooleanRPrToggle(xmlDoc, rPr, 'w:b', formatRule?.label_bold?.exact);
       });
     } else {
+      // 1. Cover & Title Pages Protection
       const isCoverOrTitleElement =
         existingAlignment === 'center' ||
         existingAlignment === 'right' ||
-        /^(T\.C\.|[A-ZÇĞİÖŞÜ\s]+ÜNİVERSİTESİ|[A-ZÇĞİÖŞÜ\s]+ENSTİTÜSÜ|YÜKSEK LİSANS TEZİ|DOKTORA TEZİ|DANIŞMAN|JÜRİ ÜYELERİ|İMZA|İTHAF|TEŞEKKÜR)/i.test(
+        /^(T\.C\.|[A-ZÇĞİÖŞÜ\s]+ÜNİVERSİTESİ|[A-ZÇĞİÖŞÜ\s]+ENSTİTÜSÜ|YÜKSEK LİSANS TEZİ|DOKTORA TEZİ|DANIŞMAN|JÜRİ ÜYELERİ|İMZA|İTHAF|TEŞEKKÜR|BİLDİRİM|ETİK BEYAN)/i.test(
           pText
         );
 
       if (isCoverOrTitleElement) {
-        if (targetFont) {
+        if (targetFont && shouldChangeFontFamily) {
           runs.forEach((r) => {
+            if (isProtectedRun(r)) return;
             const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
             ensureRPrFirst(r, rPr);
             const rf = getOrCreateChild(xmlDoc, rPr, 'w:rFonts');
@@ -645,10 +787,82 @@ export async function autoFixDocxWithRules(
         return;
       }
 
+      // 2. Keyword Line Protection (Anahtar Kelimeler / Keywords: left aligned, no firstLine indent)
+      const isKeywordLine = /^(Anahtar\s*Kelimeler|Keywords)\s*[:–\-]/i.test(pText);
+      if (isKeywordLine) {
+        if (targetFont && shouldChangeFontFamily) {
+          runs.forEach((r) => {
+            if (isProtectedRun(r)) return;
+            const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
+            ensureRPrFirst(r, rPr);
+            const rf = getOrCreateChild(xmlDoc, rPr, 'w:rFonts');
+            applyExplicitFont(rf, targetFont);
+          });
+        }
+        return;
+      }
+
+      // 3. Abbreviations / Acronyms List Protection (e.g. ANN: Artificial Neural Network)
+      const isAbbreviationItem =
+        isInAbbreviationsSection ||
+        (/^[A-Z0-9\.\-]{2,15}\s*[:–\-]\s+[A-Za-zÇĞİÖŞÜa-zçğıöşü]/i.test(pText) && pText.length < 80);
+      if (isAbbreviationItem) {
+        if (targetFont && shouldChangeFontFamily) {
+          runs.forEach((r) => {
+            if (isProtectedRun(r)) return;
+            const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
+            ensureRPrFirst(r, rPr);
+            const rf = getOrCreateChild(xmlDoc, rPr, 'w:rFonts');
+            applyExplicitFont(rf, targetFont);
+          });
+        }
+        return;
+      }
+
+      // 4. Block Quotes Protection (uzun blok alıntılar - 0.8 cm+ sol girintili paragraflar)
+      const pPrExisting = getDirectChild(p, 'w:pPr');
+      const isNumberedOrBulletList = pPrExisting ? getDirectChild(pPrExisting, 'w:numPr') !== null : false;
+      const isBlockQuote =
+        (leftIndentTwips >= 450 || /quote|al[iı]nt[iı]|blok/i.test(pStyle)) &&
+        !isNumberedOrBulletList &&
+        pText.length > 35;
+
+      if (isBlockQuote) {
+        const bqRule = rules.typography?.block_quotes;
+        const bqLineSpacing = isValidValue(bqRule?.line_spacing_value?.exact)
+          ? bqRule.line_spacing_value.exact
+          : 1.0;
+        const bqSizePt = isValidValue(bqRule?.size_pt?.exact)
+          ? bqRule.size_pt.exact
+          : null;
+        const bqSizeHalfPt = bqSizePt !== null ? Math.round(bqSizePt * 2) : null;
+
+        const pPr = getOrCreateChild(xmlDoc, p, 'w:pPr');
+        ensurePPrFirst(p, pPr);
+        const spacing = getOrCreateChildInPPr(xmlDoc, pPr, 'w:spacing');
+        spacing.setAttribute('w:line', String(Math.round(bqLineSpacing * 240)));
+        spacing.setAttribute('w:lineRule', 'auto');
+
+        runs.forEach((r) => {
+          if (isProtectedRun(r)) return;
+          const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
+          ensureRPrFirst(r, rPr);
+          if (targetFont && shouldChangeFontFamily) {
+            const rf = getOrCreateChild(xmlDoc, rPr, 'w:rFonts');
+            applyExplicitFont(rf, targetFont);
+          }
+          if (bqSizeHalfPt !== null) {
+            applySizeHalfPt(xmlDoc, rPr, bqSizeHalfPt);
+          }
+          applyBooleanRPrToggle(xmlDoc, rPr, 'w:i', bqRule?.italic?.exact);
+        });
+        return;
+      }
+
+      // 5. Standard Body Paragraphs
       bodyParagraphsFixedCount++;
       const pPr = getOrCreateChild(xmlDoc, p, 'w:pPr');
       ensurePPrFirst(p, pPr);
-      const isNumberedOrBulletList = getDirectChild(pPr, 'w:numPr') !== null;
 
       if (isInBibliographySection) {
         const bibFormat = rules.bibliography_formatting;
@@ -692,9 +906,10 @@ export async function autoFixDocxWithRules(
         }
 
         runs.forEach((r) => {
+          if (isProtectedRun(r)) return;
           const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
           ensureRPrFirst(r, rPr);
-          if (targetFont) {
+          if (targetFont && shouldChangeFontFamily) {
             const rf = getOrCreateChild(xmlDoc, rPr, 'w:rFonts');
             applyExplicitFont(rf, targetFont);
           }
@@ -705,8 +920,13 @@ export async function autoFixDocxWithRules(
       } else {
         if (targetBodyAlign !== null) {
           if (existingAlignment !== 'center' && existingAlignment !== 'right') {
-            const jc = getOrCreateChildInPPr(xmlDoc, pPr, 'w:jc');
-            jc.setAttribute('w:val', toOoxmlJc(targetBodyAlign));
+            // Only justify paragraphs that are long enough to wrap or be body text; protect short lines/items (< 45 chars)
+            if (targetBodyAlign === 'justified' && pText.length < 45 && !endsWithSentenceStop) {
+              // Leave short non-sentence lines with their original alignment
+            } else {
+              const jc = getOrCreateChildInPPr(xmlDoc, pPr, 'w:jc');
+              jc.setAttribute('w:val', toOoxmlJc(targetBodyAlign));
+            }
           }
         }
 
@@ -741,9 +961,10 @@ export async function autoFixDocxWithRules(
         }
 
         runs.forEach((r) => {
+          if (isProtectedRun(r)) return;
           const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
           ensureRPrFirst(r, rPr);
-          if (targetFont) {
+          if (targetFont && shouldChangeFontFamily) {
             const rf = getOrCreateChild(xmlDoc, rPr, 'w:rFonts');
             applyExplicitFont(rf, targetFont);
           }
@@ -808,12 +1029,13 @@ export async function autoFixDocxWithRules(
         }
       }
 
-      if (targetFont || tableFontSizeHalfPt !== null) {
+      if ((targetFont && shouldChangeFontFamily) || tableFontSizeHalfPt !== null) {
         const tblRuns = Array.from(tbl.getElementsByTagName('w:r'));
         tblRuns.forEach((r) => {
+          if (isProtectedRun(r)) return;
           const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
           ensureRPrFirst(r, rPr);
-          if (targetFont) {
+          if (targetFont && shouldChangeFontFamily) {
             const rf = getOrCreateChild(xmlDoc, rPr, 'w:rFonts');
             applyExplicitFont(rf, targetFont);
           }
@@ -869,12 +1091,13 @@ export async function autoFixDocxWithRules(
         spacing.setAttribute('w:lineRule', 'auto');
       }
 
-      if (targetFont || footnoteTargetSizeHalfPt !== null) {
+      if ((targetFont && shouldChangeFontFamily) || footnoteTargetSizeHalfPt !== null) {
         const runs = collectParagraphRuns(p);
         runs.forEach((r) => {
+          if (isProtectedRun(r)) return;
           const rPr = getOrCreateChild(fnDoc, r, 'w:rPr');
           ensureRPrFirst(r, rPr);
-          if (targetFont) {
+          if (targetFont && shouldChangeFontFamily) {
             const rf = getOrCreateChild(fnDoc, rPr, 'w:rFonts');
             applyExplicitFont(rf, targetFont);
           }

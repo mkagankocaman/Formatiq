@@ -69,22 +69,31 @@ export function checkTypography(
   }
 
   // Body Font Size (Punto)
-  const expectedSize = typography?.body_text?.size_pt?.exact;
-  const minSize = typography?.body_text?.size_pt?.min;
-  const maxSize = typography?.body_text?.size_pt?.max;
+  // Check for conditional font-size pairing (e.g. Istanbul SBE: Arial 11 pt, Times New Roman 12 pt)
+  let conditionalExpectedSize: number | null = null;
+  let conditionalExpectedLabel: string | null = null;
+  if (meta.id === 'istanbul_sbe') {
+    if (fontFamily.toLowerCase().includes('arial')) {
+      conditionalExpectedSize = 11.0;
+      conditionalExpectedLabel = 'Arial için 11 pt';
+    } else if (fontFamily.toLowerCase().includes('times')) {
+      conditionalExpectedSize = 12.0;
+      conditionalExpectedLabel = 'Times New Roman için 12 pt';
+    }
+  }
 
-  if (expectedSize !== null && expectedSize !== undefined) {
-    if (Math.abs(fontSizePt - expectedSize) > 0.1) {
+  if (conditionalExpectedSize !== null) {
+    if (Math.abs(fontSizePt - conditionalExpectedSize) > 0.1) {
       issues.push({
         id: 'font_size_error',
         category: 'typography',
         severity: 'critical',
         title: 'Ana Metin Yazı Boyutu (Punto) Uyuşmazlığı',
-        description: `${meta.university} kılavuzuna göre ana metin gövdesi tam olarak ${expectedSize} pt olmalıdır. Algılanan: ${fontSizePt} pt.`,
-        ruleExpected: `${expectedSize} pt`,
+        description: `${meta.university} kılavuzuna göre ${conditionalExpectedLabel} olmalıdır. Algılanan: ${fontSizePt} pt ("${fontFamily}").`,
+        ruleExpected: `${conditionalExpectedSize} pt (${conditionalExpectedLabel})`,
         actualValue: `${fontSizePt} pt`,
         location: 'Ana Metin Paragrafları',
-        fixInstructions: `Microsoft Word'de: Tüm metni seçin (Ctrl + A) > Giriş sekmesinden Yazı Boyutunu '${expectedSize}' pt yapın.`,
+        fixInstructions: `Microsoft Word'de: Tüm metni seçin (Ctrl + A) > Giriş sekmesinden Yazı Boyutunu '${conditionalExpectedSize}' pt yapın.`,
       });
     } else {
       issues.push({
@@ -92,43 +101,74 @@ export function checkTypography(
         category: 'typography',
         severity: 'success',
         title: 'Ana Metin Yazı Boyutu Uygun',
-        description: `Ana metin puntosu (${fontSizePt} pt) enstitü standardı ile tam eşleşmektedir.`,
-        ruleExpected: `${expectedSize} pt`,
+        description: `Ana metin puntosu (${fontSizePt} pt) enstitünün ${conditionalExpectedLabel} standardı ile tam eşleşmektedir.`,
+        ruleExpected: `${conditionalExpectedSize} pt (${conditionalExpectedLabel})`,
         actualValue: `${fontSizePt} pt`,
         fixInstructions: 'Değişiklik gerekmiyor.',
       });
     }
-  } else if (minSize != null || maxSize != null) {
-    const isMinViolated = minSize != null && fontSizePt < minSize - 0.1;
-    const isMaxViolated = maxSize != null && fontSizePt > maxSize + 0.1;
-    const expRange =
-      minSize != null && maxSize != null
-        ? `${minSize} - ${maxSize} pt`
-        : minSize != null
-        ? `En az ${minSize} pt`
-        : `En fazla ${maxSize} pt`;
-    if (isMinViolated || isMaxViolated) {
-      issues.push({
-        id: 'font_size_range_error',
-        category: 'typography',
-        severity: 'critical',
-        title: 'Yazı Boyutu Aralık Dışı',
-        description: `Ana metin puntosu ${expRange} olmalıdır. Algılanan: ${fontSizePt} pt.`,
-        ruleExpected: expRange,
-        actualValue: `${fontSizePt} pt`,
-        fixInstructions: `Word'de metin boyutunu ${expRange} aralığına ayarlayın.`,
-      });
-    } else {
-      issues.push({
-        id: 'font_size_range_ok',
-        category: 'typography',
-        severity: 'success',
-        title: 'Ana Metin Yazı Boyutu Uygun',
-        description: `Ana metin puntosu (${fontSizePt} pt) izin verilen aralıktadır.`,
-        ruleExpected: expRange,
-        actualValue: `${fontSizePt} pt`,
-        fixInstructions: 'Değişiklik gerekmiyor.',
-      });
+  } else {
+    const expectedSize = typography?.body_text?.size_pt?.exact;
+    const minSize = typography?.body_text?.size_pt?.min;
+    const maxSize = typography?.body_text?.size_pt?.max;
+
+    if (expectedSize !== null && expectedSize !== undefined) {
+      if (Math.abs(fontSizePt - expectedSize) > 0.1) {
+        issues.push({
+          id: 'font_size_error',
+          category: 'typography',
+          severity: 'critical',
+          title: 'Ana Metin Yazı Boyutu (Punto) Uyuşmazlığı',
+          description: `${meta.university} kılavuzuna göre ana metin gövdesi tam olarak ${expectedSize} pt olmalıdır. Algılanan: ${fontSizePt} pt.`,
+          ruleExpected: `${expectedSize} pt`,
+          actualValue: `${fontSizePt} pt`,
+          location: 'Ana Metin Paragrafları',
+          fixInstructions: `Microsoft Word'de: Tüm metni seçin (Ctrl + A) > Giriş sekmesinden Yazı Boyutunu '${expectedSize}' pt yapın.`,
+        });
+      } else {
+        issues.push({
+          id: 'font_size_ok',
+          category: 'typography',
+          severity: 'success',
+          title: 'Ana Metin Yazı Boyutu Uygun',
+          description: `Ana metin puntosu (${fontSizePt} pt) enstitü standardı ile tam eşleşmektedir.`,
+          ruleExpected: `${expectedSize} pt`,
+          actualValue: `${fontSizePt} pt`,
+          fixInstructions: 'Değişiklik gerekmiyor.',
+        });
+      }
+    } else if (minSize != null || maxSize != null) {
+      const isMinViolated = minSize != null && fontSizePt < minSize - 0.1;
+      const isMaxViolated = maxSize != null && fontSizePt > maxSize + 0.1;
+      const expRange =
+        minSize != null && maxSize != null
+          ? `${minSize} - ${maxSize} pt`
+          : minSize != null
+          ? `En az ${minSize} pt`
+          : `En fazla ${maxSize} pt`;
+      if (isMinViolated || isMaxViolated) {
+        issues.push({
+          id: 'font_size_range_error',
+          category: 'typography',
+          severity: 'critical',
+          title: 'Yazı Boyutu Aralık Dışı',
+          description: `Ana metin puntosu ${expRange} olmalıdır. Algılanan: ${fontSizePt} pt.`,
+          ruleExpected: expRange,
+          actualValue: `${fontSizePt} pt`,
+          fixInstructions: `Word'de metin boyutunu ${expRange} aralığına ayarlayın.`,
+        });
+      } else {
+        issues.push({
+          id: 'font_size_range_ok',
+          category: 'typography',
+          severity: 'success',
+          title: 'Ana Metin Yazı Boyutu Uygun',
+          description: `Ana metin puntosu (${fontSizePt} pt) izin verilen aralıktadır.`,
+          ruleExpected: expRange,
+          actualValue: `${fontSizePt} pt`,
+          fixInstructions: 'Değişiklik gerekmiyor.',
+        });
+      }
     }
   }
 

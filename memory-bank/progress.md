@@ -32,6 +32,11 @@ Formatiq, Algoritmik ve Mantıksal Yeniden Yapılandırma süreci (Faz 0 - Faz 5
 
 ### 4. Otomatik Düzeltme (Auto-Fixer)
 - [x] Kılavuzda belirtilmeyen özellikler için varsayılan uydurmayan "Dokunma" (Non-destructive) politikası.
+- [x] Belgenin mevcut onaylı yazı tipini (örn. Arial) koruyan, sadece yetkisiz fontları dönüştüren akıllı font seçimi.
+- [x] Şartlı kılavuzlarda (örn. İstanbul SBE) fonta göre dinamik punto eşleşmesi (Arial 11 pt, Times New Roman 12 pt).
+- [x] Üst simge (dipnot/üslü sayılar), alt simge, matematiksel formül ve sembolleri koruyan güvenli run onarımı (`isProtectedRun`).
+- [x] Ön sayfalar, kısaltmalar listesi, anahtar kelimeler ve blok alıntıların iki yana yaslama ve ilk satır girintisinden korunması.
+- [x] Manuel sayfa sonu içeren başlıklarda mükerrer `<w:pageBreakBefore/>` eklenmesinin engellenerek boş sayfa oluşumunun önlenmesi.
 - [x] Yatay (landscape) sayfa düzenlerinin (`w:orient="landscape"`) korunması.
 - [x] ECMA-376 şemasına uygun `<w:rPr>` düğümünün ilk çocuk olarak konumlandırılması (`ensureRPrFirst`).
 - [x] Tema fontlarını temizleyerek açık font ailesi ataması (`applyExplicitFont`).

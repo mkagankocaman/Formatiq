@@ -222,9 +222,9 @@
           "allowed": null
         },
         "size_pt": {
-          "exact": null,
-          "min": 11.0,
-          "max": 14.0
+          "exact": 14.0,
+          "min": null,
+          "max": null
         },
         "bold": {
           "exact": null
@@ -259,9 +259,9 @@
           "allowed": null
         },
         "size_pt": {
-          "exact": null,
-          "min": 11.0,
-          "max": 14.0
+          "exact": 14.0,
+          "min": null,
+          "max": null
         },
         "bold": {
           "exact": null
@@ -296,9 +296,9 @@
           "allowed": null
         },
         "size_pt": {
-          "exact": null,
-          "min": 11.0,
-          "max": 14.0
+          "exact": 14.0,
+          "min": null,
+          "max": null
         },
         "bold": {
           "exact": null
