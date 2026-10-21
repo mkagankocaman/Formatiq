@@ -41,6 +41,12 @@
 - PDF ve Markdown dışa aktarıcılarından skor kaldırıldı, uyum durum rozetleri ve `info` seviyesi eklendi.
 - `server/services/geminiService.ts` üzerinde güncel modeller (`gemini-2.5-flash`, `gemini-2.0-flash`) devrede tutuldu ve yerel deterministik analiz durumunda `isFallback` şeffaflığı sağlandı.
 
+### 7. Canlı Belge Önizleme Onarımı ve docx-viewer.md Uyumu
+- Kullanıcının yüklediği tezin "Canlı Word (.docx)" sekmesinde prop uyumsuzluğundan (`docxSource` yerine `fileOrUrlOrBuffer`) ötürü önizlenememe hatası giderildi.
+- `autoStart={true}` ile sekme açıldığında belgenin anında otomatik render edilmesi sağlandı.
+- `.agents/rules/docx-viewer.md` kuralı uyarınca `docx.renderAsync` çağrısına `renderHeaders: true`, `renderFooters: true`, `renderFootnotes: true` opsiyonları eklendi.
+- Kullanıcı tercihi doğrultusunda, henüz otomatik onarım çalıştırılmamışken (`store.fixedDocxBlob === null`) kafa karışıklığını önlemek için "Yan Yana" ve "Düzeltilmiş Belge" butonları gizlendi; yalnızca düzeltme tamamlandıktan sonra bu karşılaştırma kontrolleri devreye alındı.
+
 ## Aktif Kararlar ve Değerlendirmeler
 * **Skorsuz Nesnel Denetim:** Akademik tez formatı için yapay bir 100 üzerinden puan yerine açık, denetlenebilir durum kategorileri (`Kritik`, `Uyarı`, `Manuel Kontrol`, `Uyumlu`) esastır.
 * **Non-Destructive Auto-Fix:** Kılavuzda yer almayan kurallar için keyfi değer ataması yapılmaz; belgenin orijinal tasarımı bozulmaz.

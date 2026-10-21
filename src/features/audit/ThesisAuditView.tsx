@@ -816,8 +816,8 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
               className="w-full"
             >
               <div className="space-y-4">
-                {/* Her Zaman Görünür Üst Görünüm ve Karşılaştırma Çubuğu */}
-                {store.docxSource && (
+                {/* Yalnızca Otomatik Düzeltme yapılmışsa görünen mod seçici ve indirme çubuğu */}
+                {store.fixedDocxBlob && store.docxSource && (
                   <div className="bg-white dark:bg-[#1E293B] border border-blue-200/90 dark:border-blue-800/80 rounded-2xl p-3.5 sm:p-4 shadow-xs space-y-3">
                     <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -857,11 +857,6 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
                           >
                             <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                             <span>✨ Düzeltilmiş Belge</span>
-                            {!store.fixedDocxBlob && (
-                              <span className="text-[10px] px-1 py-0.5 bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 rounded font-medium">
-                                Onar
-                              </span>
-                            )}
                           </button>
 
                           {/* 3. Yan Yana Karşılaştırma (Split View) Butonu */}
@@ -877,42 +872,80 @@ export const ThesisAuditView: React.FC<ThesisAuditViewProps> = ({
                           >
                             <Columns className="w-3.5 h-3.5" />
                             <span>↔ Yan Yana</span>
-                            {!store.fixedDocxBlob && (
-                              <span className="text-[10px] px-1 py-0.5 bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 rounded font-medium">
-                                Yeni
-                              </span>
-                            )}
                           </button>
                         </div>
                       </div>
 
                       <div className="flex items-center gap-2 w-full sm:w-auto">
-                        {store.fixedDocxBlob && (
-                          <button
-                            type="button"
-                            onClick={handleDownloadFixedDocx}
-                            className="w-full sm:w-auto px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center justify-center space-x-2 cursor-pointer hover:scale-102"
-                          >
-                            <Download className="w-4 h-4" />
-                            <span>Düzeltilmiş DOCX İndir</span>
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={handleDownloadFixedDocx}
+                          className="w-full sm:w-auto px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center justify-center space-x-2 cursor-pointer hover:scale-102"
+                        >
+                          <Download className="w-4 h-4" />
+                          <span>Düzeltilmiş DOCX İndir</span>
+                        </button>
                       </div>
                     </div>
                   </div>
                 )}
 
-                {/* DOCX Görüntüleyici */}
-                <DocxDocumentViewer
-                  docxSource={store.docxSource}
-                  fixedDocxBlob={store.fixedDocxBlob}
-                  fileName={store.fileName}
-                  fixedFileName={store.fixedFileName}
-                  activeVersion={store.activeDocVersion}
-                  onVersionChange={(v) => store.setActiveDocVersion(v)}
-                  previewMode={previewMode}
-                  onPreviewModeChange={(m) => setPreviewMode(m)}
-                />
+                {/* DOCX Görüntüleyici Alanı: Yan Yana (Split) veya Tekli Görünüm */}
+                {previewMode === 'split' && store.fixedDocxBlob && store.docxSource ? (
+                  <div className="docx-split-view-grid">
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-200/70 dark:bg-slate-800/80 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <FileText className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        <span>Orijinal Belge</span>
+                      </div>
+                      <DocxDocumentViewer
+                        fileOrUrlOrBuffer={store.docxSource}
+                        fileName={store.fileName || 'Orijinal_Tez.docx'}
+                        className="w-full shadow-xs"
+                        isActive={store.activeMainTab === 'preview'}
+                        autoStart={true}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2 px-3 py-1.5 bg-blue-100/70 dark:bg-blue-950/60 rounded-xl text-xs font-bold text-blue-800 dark:text-blue-300">
+                        <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                        <span>✨ Düzeltilmiş Belge (Enstitü Standartları)</span>
+                      </div>
+                      <DocxDocumentViewer
+                        fileOrUrlOrBuffer={store.fixedDocxBlob}
+                        fileName={store.fixedFileName || 'Duzeltilmis_Tez.docx'}
+                        className="w-full shadow-xs"
+                        isActive={store.activeMainTab === 'preview'}
+                        autoStart={true}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  (() => {
+                    const isFixedActive =
+                      store.activeDocVersion === 'fixed' && !!store.fixedDocxBlob;
+                    const activeDocSource = isFixedActive
+                      ? store.fixedDocxBlob!
+                      : store.docxSource;
+                    const activeDocName = isFixedActive
+                      ? store.fixedFileName
+                      : store.fileName || 'Tez_Belgesi.docx';
+
+                    return activeDocSource ? (
+                      <DocxDocumentViewer
+                        fileOrUrlOrBuffer={activeDocSource}
+                        fileName={activeDocName}
+                        className="w-full shadow-xs"
+                        isActive={store.activeMainTab === 'preview'}
+                        autoStart={true}
+                      />
+                    ) : (
+                      <div className="bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-10 text-center text-slate-500 dark:text-slate-400 text-xs shadow-xs">
+                        Önizlenecek Word belgesi bulunamadı.
+                      </div>
+                    );
+                  })()
+                )}
               </div>
             </motion.div>
           </div>

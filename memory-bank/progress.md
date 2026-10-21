@@ -49,6 +49,9 @@ Formatiq, Algoritmik ve Mantıksal Yeniden Yapılandırma süreci (Faz 0 - Faz 5
 - [x] Kılavuz seçilmediğinde analizi kilitleyip doğrudan kılavuz seçme ekranına yönlendirme koruması.
 - [x] Modern, koyu/açık/sistem tema desteği (Tailwind CSS v4 + Motion + View Transitions API).
 - [x] Canlı sayfa simülatörü (`PageLayoutSimulator`) ve çift panelli Yan Yana Karşılaştırma (Split View) modu (`DocxDocumentViewer`).
+- [x] Kullanıcının yüklediği tez belgesinin önizleme hatasının giderilmesi (`fileOrUrlOrBuffer` ve `autoStart={true}`).
+- [x] `.agents/rules/docx-viewer.md` standardıyla %100 uyum: `renderHeaders: true`, `renderFooters: true`, `renderFootnotes: true`.
+- [x] Otomatik onarım yapılmamışken "Yan Yana" ve "Düzeltilmiş Belge" butonlarının gizlenmesi.
 
 ### 7. Arka Uç ve AI Entegrasyonu
 - [x] Google Gemini API güncel modelleri (`gemini-2.5-flash`, `gemini-2.0-flash`) entegrasyonu.

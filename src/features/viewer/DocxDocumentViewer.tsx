@@ -431,7 +431,10 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
         ignoreFonts: false,
         breakPages: true,
         experimental: false,
-        useBase64URL: true
+        useBase64URL: true,
+        renderHeaders: true,
+        renderFooters: true,
+        renderFootnotes: true
       });
 
       if (currentSeq !== renderSeqRef.current) return;
