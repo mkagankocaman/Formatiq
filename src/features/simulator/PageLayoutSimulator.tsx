@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { InstituteRules, AuditIssue } from '../../types/thesis';
+import { DocumentRules, AuditIssue } from '../../types/document';
 import { SimulatorToolbar, SimulatedPaper, SimulatorSpecsSummary } from './components';
 
 export interface PageLayoutSimulatorProps {
-  rules?: InstituteRules | null;
+  rules?: DocumentRules | null;
   marginLeftMm?: number;
   marginRightMm?: number;
   marginTopMm?: number;
@@ -27,7 +27,7 @@ export const PageLayoutSimulator: React.FC<PageLayoutSimulatorProps> = ({
   fontSizePt = 12.0,
   lineSpacing = 1.5,
   issues = [],
-  hasFile = false
+  hasFile = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);

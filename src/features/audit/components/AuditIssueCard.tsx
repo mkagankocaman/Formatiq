@@ -1,6 +1,6 @@
 import React from 'react';
 import { XCircle, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
-import { AuditIssue } from '../../../types/thesis';
+import { AuditIssue } from '../../../types/document';
 
 export const CATEGORY_LABELS: Record<string, string> = {
   margins: 'Sayfa Düzeni',
@@ -8,9 +8,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   headings: 'Başlık Hiyerarşisi',
   page_numbering: 'Sayfa Numaralandırma',
   visuals: 'Görsel Öğeler (Tablo/Şekil)',
-  content: 'İçerik Kısıtları',
-  bibliography: 'Kaynakça',
-  ai_check: 'Akademik Değerlendirme'
+  content: 'Kelime Sayısı',
 };
 
 export interface AuditIssueCardProps {
@@ -71,7 +69,7 @@ export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue }) => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 my-2.5 text-xs bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs font-mono">
               <div>
                 <span className="text-slate-500 dark:text-slate-400 block text-[10px] font-sans">
-                  Kılavuz Kuralı:
+                  Belirlenen Kural:
                 </span>
                 <span className="text-emerald-700 dark:text-emerald-400 font-bold">
                   {issue.ruleExpected}

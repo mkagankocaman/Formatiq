@@ -6,9 +6,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   XCircle,
-  Edit3
 } from 'lucide-react';
-import { ParameterOverrides, ParameterOverridesProps } from './ParameterOverrides';
 
 export interface ComparisonMetricRow {
   label: string;
@@ -20,16 +18,10 @@ export interface ComparisonMetricRow {
 
 export interface MetricsComparisonProps {
   metrics: ComparisonMetricRow[];
-  showOverrideForm: boolean;
-  onToggleOverrideForm: () => void;
-  overrideProps: Omit<ParameterOverridesProps, 'show'>;
 }
 
 export const MetricsComparison: React.FC<MetricsComparisonProps> = ({
   metrics,
-  showOverrideForm,
-  onToggleOverrideForm,
-  overrideProps
 }) => {
   const tableScrollRef = useRef<HTMLDivElement>(null);
   const [canScrollTableLeft, setCanScrollTableLeft] = useState(false);
@@ -65,45 +57,24 @@ export const MetricsComparison: React.FC<MetricsComparisonProps> = ({
 
   return (
     <div className="bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-5 sm:p-6 shadow-xs space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
-        <div>
-          <h3 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base">
-            Tespit Edilen Belge Değerleri ve Kılavuz Karşılaştırması
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Word belgenizden otomatik okunan tipografi, marj ve başlık değerleri enstitü kuralları ile
-            yan yana listelenmiştir.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={onToggleOverrideForm}
-          className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold text-xs transition-colors flex items-center space-x-1.5 cursor-pointer self-start sm:self-auto"
-        >
-          <Edit3 className="w-3.5 h-3.5" />
-          <span>
-            {showOverrideForm ? 'Düzenleme Panelini Kapat' : 'Değerleri Manuel Düzenle'}
-          </span>
-        </button>
+      <div className="border-b border-slate-100 dark:border-slate-800 pb-4">
+        <h3 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base">
+          Tespit Edilen Belge Değerleri ve Kural Karşılaştırması
+        </h3>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          Word belgenizden otomatik okunan sayfa düzeni, tipografi ve başlık değerleri belirlediğiniz kurallar ile yan yana listelenmiştir.
+        </p>
       </div>
 
-      {/* Optional Manual Overrides Drawer */}
-      <ParameterOverrides show={showOverrideForm} {...overrideProps} />
-
-      {/* Clean Comparison Table with Visual Scroll Indicators */}
+      {/* Comparison Table with Visual Scroll Indicators */}
       <div className="space-y-2.5">
-        {/* Mobile / Responsive Scroll Control & Indicator Header */}
         <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-900/80 px-3 py-2 rounded-xl border border-slate-200/80 dark:border-slate-800">
           <div className="flex items-center space-x-2 min-w-0">
-            <span className="inline-flex items-center justify-center p-1 bg-blue-100/80 dark:bg-blue-950/80 text-blue-600 dark:text-blue-400 rounded-lg shrink-0">
+            <span className="inline-flex items-center justify-center p-1 bg-indigo-100/80 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-400 rounded-lg shrink-0">
               <MoveHorizontal className="w-3.5 h-3.5" />
             </span>
             <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 truncate">
-              Karşılaştırma Tablosu
-            </span>
-            <span className="hidden sm:inline-block text-[10px] text-slate-400 dark:text-slate-500 font-mono">
-              (Tüm cihazlarda sağa/sola kaydırılabilir)
+              Ölçüm Karşılaştırma Tablosu
             </span>
           </div>
 
@@ -145,9 +116,8 @@ export const MetricsComparison: React.FC<MetricsComparisonProps> = ({
           </div>
         </div>
 
-        {/* Table Viewport with Left/Right Dynamic Gradient Fades */}
+        {/* Table Viewport */}
         <div className="relative rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-2xs">
-          {/* Left Scroll Indicator Shadow Fade */}
           {canScrollTableLeft && (
             <div
               className="absolute left-0 top-0 bottom-0 w-6 bg-gradient-to-r from-slate-900/15 dark:from-slate-950/40 to-transparent pointer-events-none z-10"
@@ -155,13 +125,12 @@ export const MetricsComparison: React.FC<MetricsComparisonProps> = ({
             />
           )}
 
-          {/* Right Scroll Indicator Shadow Fade */}
           {canScrollTableRight && (
             <div
               className="absolute right-0 top-0 bottom-0 w-8 bg-gradient-to-l from-slate-900/20 dark:from-slate-950/50 to-transparent pointer-events-none z-10 flex items-center justify-end pr-1"
               aria-hidden="true"
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-blue-600 dark:bg-blue-400 animate-pulse shadow-xs" />
+              <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 dark:bg-indigo-400 animate-pulse shadow-xs" />
             </div>
           )}
 
@@ -175,7 +144,7 @@ export const MetricsComparison: React.FC<MetricsComparisonProps> = ({
                 <tr className="bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 font-bold border-b border-slate-200 dark:border-slate-800">
                   <th className="p-3">Biçimsel Kural</th>
                   <th className="p-3">Belgenizde Tespit Edilen</th>
-                  <th className="p-3">Enstitü Kılavuz Kuralı</th>
+                  <th className="p-3">Belirlediğiniz Kural</th>
                   <th className="p-3 text-center">Uyum Durumu</th>
                 </tr>
               </thead>

@@ -15,7 +15,7 @@ export interface DocxDocumentViewerProps {
 
 export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
   fileOrUrlOrBuffer,
-  fileName = 'Tez_Belgesi.docx',
+  fileName = 'Belge.docx',
   className = '',
   onDownloadDocx,
   onClose,

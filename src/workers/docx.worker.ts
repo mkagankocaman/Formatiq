@@ -1,7 +1,7 @@
 import * as Comlink from 'comlink';
 import { parseDocxFile, ExtractedDocxData } from '../core/parser/openXmlParser';
 import { autoFixDocxWithRules } from '../core/autofixer/docxAutoFixer';
-import { InstituteRules } from '../types/thesis';
+import { DocumentRules } from '../types/document';
 
 export interface WorkerAutoFixResult {
   fixedArrayBuffer: ArrayBuffer;
@@ -17,7 +17,7 @@ export const docxWorkerApi = {
 
   async autoFixDocx(
     fileBuffer: ArrayBuffer,
-    rules: InstituteRules,
+    rules: DocumentRules,
     customFileName?: string
   ): Promise<WorkerAutoFixResult> {
     const blob = new Blob([fileBuffer], {

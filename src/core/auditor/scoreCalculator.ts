@@ -1,4 +1,4 @@
-import { AuditIssue, AuditReportResult } from '../../types/thesis';
+import { AuditIssue, AuditReportResult } from '../../types/document';
 
 export interface SummaryCalculationResult {
   summaryStats: AuditReportResult['summaryStats'];

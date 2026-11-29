@@ -1,22 +1,21 @@
 import { DocxZip } from './DocxZip';
 import { SafeDOMParser } from './xmlParserShim';
 import {
-  ThesisAnalysisState,
+  DocumentAnalysisState,
   DetectedHeadingInfo,
   DetectedTableInfo,
   DetectedFigureInfo,
   DetectedFootnoteInfo,
   DetectedBlockQuoteInfo,
-  DetectedBibliographyInfo,
   DetectedPageNumberingInfo,
-} from '../../types/thesis';
+} from '../../types/document';
 import { TWIP_TO_MM, TWIP_TO_CM, twipsToLineMultiplier } from './units';
 import { parseStylesXml, extractFontFromRFonts } from './styleResolver';
 import { extractDocumentSections } from './sectionTokenizer';
 
 export interface ExtractedDocxData {
   text: string;
-  fileInfo: ThesisAnalysisState['fileInfo'];
+  fileInfo: DocumentAnalysisState['fileInfo'];
 }
 
 function getDominant<T extends string | number>(
@@ -1046,14 +1045,6 @@ export async function parseDocxFile(
     bibAlignment = getDominant<string>(bibAlignCounts, 'justified');
   }
 
-  const detectedBibliography: DetectedBibliographyInfo = {
-    count: bibParagraphs.length > 0 ? bibParagraphs.length : hasBibText ? 1 : 0,
-    hangingIndentCm: bibHangingIndentCm,
-    lineSpacing: bibLineSpacing,
-    spaceAfterPt: bibSpaceAfterPt,
-    alignment: bibAlignment,
-  };
-
   const detectedBlockQuotes: DetectedBlockQuoteInfo = {
     count: detectedBlockQuotesList.length,
     fontSizePt:
@@ -1091,9 +1082,6 @@ export async function parseDocxFile(
       detectedMarginsMm: margins,
       detectedPaperSize,
       detectedOrientation,
-      abstractWordCount: sectionData.abstractWordCount,
-      foreignAbstractWordCount: sectionData.foreignAbstractWordCount,
-      keywordsCount: sectionData.keywordsCount,
       totalWordCount: sectionData.totalWordCount,
       headings: detectedHeadings,
       detectedHeadingsCount: detectedHeadings.length,
@@ -1101,7 +1089,6 @@ export async function parseDocxFile(
       figures: detectedFigures,
       footnotes: detectedFootnotes,
       blockQuotes: detectedBlockQuotes,
-      bibliography: detectedBibliography,
       pageNumbering: detectedPageNumbering,
     },
   };

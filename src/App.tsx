@@ -1,18 +1,12 @@
-import React, { useState, startTransition } from 'react';
-import { motion } from 'motion/react';
+import React, { useState } from 'react';
 import { Navbar, Footer } from './components/layout';
-import { ThesisAuditView } from './features/audit';
-import { InstituteGuideLibrary, InstituteSelectorModal } from './features/library';
-import { SampleThesesView } from './features/samples';
+import { RuleBuilderPanel } from './features/rules';
+import { DocumentAuditView } from './features/audit';
 import { LegalModal } from './features/legal';
-import { InstituteRules, SampleDocument } from './types/thesis';
-import { ALL_INSTITUTES } from './data/instituteRules';
+import { useDocumentStore } from './store/useDocumentStore';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'audit' | 'library' | 'samples'>('audit');
-  const [selectedInstitute, setSelectedInstitute] = useState<InstituteRules | null>(null);
-  const [activeSampleId, setActiveSampleId] = useState<string | undefined>(undefined);
-  const [isInstituteModalOpen, setIsInstituteModalOpen] = useState<boolean>(false);
+  const { isRulePanelOpen, setIsRulePanelOpen } = useDocumentStore();
   const [isLegalModalOpen, setIsLegalModalOpen] = useState<boolean>(false);
   const [activeLegalDocId, setActiveLegalDocId] = useState<'kvkk' | 'privacy' | 'terms' | 'disclaimer'>('kvkk');
 
@@ -21,117 +15,45 @@ export default function App() {
     setIsLegalModalOpen(true);
   };
 
-  const handleTabChange = (newTab: 'audit' | 'library' | 'samples') => {
-    if (newTab !== activeTab) {
-      startTransition(() => {
-        setActiveTab(newTab);
-      });
-      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-    }
-  };
-
-  const handleSelectInstitute = (rules: InstituteRules) => {
-    setSelectedInstitute(rules);
-    handleTabChange('audit');
-  };
-
-  const handleViewInstituteInLibrary = (rules: InstituteRules) => {
-    setSelectedInstitute(rules);
-    handleTabChange('library');
-    setTimeout(() => {
-      const el = document.getElementById('institute-guide-details');
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    }, 100);
-  };
-
-  const handleSelectSampleForAudit = (sample: SampleDocument) => {
-    const matchedRules = ALL_INSTITUTES[sample.universityId];
-    if (matchedRules) {
-      setSelectedInstitute(matchedRules);
-    }
-    setActiveSampleId(sample.id);
-    handleTabChange('audit');
-  };
-
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0F172A] text-[#0F172A] dark:text-[#F1F5F9] font-sans selection:bg-blue-600 dark:selection:bg-blue-500 selection:text-white flex flex-col overflow-x-clip transition-colors duration-200">
-      {/* Top Navbar */}
-      <Navbar
-        activeTab={activeTab}
-        setActiveTab={handleTabChange}
-        selectedInstitute={selectedInstitute}
-        onOpenInstituteModal={() => setIsInstituteModalOpen(true)}
-      />
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0F172A] text-[#0F172A] dark:text-[#F1F5F9] font-sans selection:bg-indigo-600 dark:selection:bg-indigo-500 selection:text-white flex flex-col transition-colors duration-200">
+      {/* 1. Üst Navbar */}
+      <Navbar onOpenLegal={openLegalModal} />
 
-      {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-8">
-        <div className={`w-full ${activeTab === 'audit' ? 'block' : 'hidden'}`}>
-          <motion.div
-            animate={activeTab === 'audit' ? { opacity: 1, y: 0 } : { opacity: 0, y: 12 }}
-            initial={{ opacity: 0, y: 12 }}
-            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-            className="w-full"
-          >
-            <ThesisAuditView
-              selectedInstitute={selectedInstitute}
-              onOpenInstituteModal={() => setIsInstituteModalOpen(true)}
-              activeSampleId={activeSampleId}
-              onOpenLegal={openLegalModal}
-              onNavigateToAudit={() => handleTabChange('audit')}
-              onSelectSample={handleSelectSampleForAudit}
-            />
-          </motion.div>
+      {/* 2. Studio Çift Sütunlu Çalışma Alanı (Live Studio Layout) */}
+      <div className="flex-1 flex overflow-hidden w-full relative">
+        {/* Sol Panel: Kural Tanımlayıcı (Masaüstü Sabit Sütun) */}
+        <div className="hidden md:flex w-80 lg:w-96 flex-shrink-0 h-[calc(100vh-3.5rem)] sm:h-[calc(100vh-4rem)]">
+          <RuleBuilderPanel />
         </div>
 
-        <div className={`w-full ${activeTab === 'library' ? 'block' : 'hidden'}`}>
-          <motion.div
-            animate={activeTab === 'library' ? { opacity: 1, y: 0 } : { opacity: 0, y: 12 }}
-            initial={{ opacity: 0, y: 12 }}
-            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-            className="w-full"
-          >
-            <InstituteGuideLibrary
-              onSelectInstitute={handleSelectInstitute}
-              selectedInstituteId={selectedInstitute?.institute_metadata.id}
-              onOpenLegal={openLegalModal}
+        {/* Mobil Kural Çekmecesi (Drawer Overlay) */}
+        {isRulePanelOpen && (
+          <div className="fixed inset-0 z-50 md:hidden flex">
+            {/* Karartma Arka Planı */}
+            <div
+              className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
+              onClick={() => setIsRulePanelOpen(false)}
             />
-          </motion.div>
-        </div>
+            {/* Çekmece Gövdesi */}
+            <div className="relative w-5/6 max-w-sm h-full bg-white dark:bg-slate-900 shadow-2xl z-10 flex flex-col">
+              <RuleBuilderPanel />
+            </div>
+          </div>
+        )}
 
-        <div className={`w-full ${activeTab === 'samples' ? 'block' : 'hidden'}`}>
-          <motion.div
-            animate={activeTab === 'samples' ? { opacity: 1, y: 0 } : { opacity: 0, y: 12 }}
-            initial={{ opacity: 0, y: 12 }}
-            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-            className="w-full"
-          >
-            <SampleThesesView
-              onSelectSample={handleSelectSampleForAudit}
-              onOpenLegal={openLegalModal}
-            />
-          </motion.div>
-        </div>
-      </main>
+        {/* Sağ Panel: Belge Yükleme, Önizleme ve Denetim Raporu */}
+        <main className="flex-1 flex flex-col min-w-0 h-[calc(100vh-3.5rem)] sm:h-[calc(100vh-4rem)] overflow-y-auto">
+          <DocumentAuditView onOpenLegal={openLegalModal} />
+          <Footer onOpenLegal={openLegalModal} />
+        </main>
+      </div>
 
-      {/* Footer */}
-      <Footer onOpenLegal={openLegalModal} />
-
-      {/* Institute Selector Modal */}
-      <InstituteSelectorModal
-        isOpen={isInstituteModalOpen}
-        onClose={() => setIsInstituteModalOpen(false)}
-        selectedInstitute={selectedInstitute}
-        onSelectInstitute={handleSelectInstitute}
-        onViewDetailedGuide={handleViewInstituteInLibrary}
-      />
-
-      {/* Legal & KVKK Modal */}
+      {/* 3. Hukuki ve KVKK Bilgilendirme Modalı */}
       <LegalModal
         isOpen={isLegalModalOpen}
         onClose={() => setIsLegalModalOpen(false)}
-        activeDocId={activeLegalDocId}
+        defaultDocId={activeLegalDocId}
       />
     </div>
   );

@@ -1,8 +1,8 @@
 import React from 'react';
-import { InstituteRules } from '../../../types/thesis';
+import { DocumentRules } from '../../../types/document';
 
 export interface SimulatorSpecsSummaryProps {
-  rules?: InstituteRules | null;
+  rules?: DocumentRules | null;
   marginLeftMm: number;
   marginRightMm: number;
   marginTopMm: number;
@@ -20,7 +20,7 @@ export const SimulatorSpecsSummary: React.FC<SimulatorSpecsSummaryProps> = ({
   marginBottomMm,
   fontFamily,
   fontSizePt,
-  lineSpacing
+  lineSpacing,
 }) => {
   const reqMargins = rules?.page_setup.margins_mm;
 
@@ -32,7 +32,7 @@ export const SimulatorSpecsSummary: React.FC<SimulatorSpecsSummaryProps> = ({
           {marginLeftMm} mm
         </span>
         <span className="text-[10px] text-slate-400 block">
-          Hedef: {reqMargins?.left.exact ?? 30} mm
+          Hedef: {reqMargins?.left.exact !== null && reqMargins?.left.exact !== undefined ? `${reqMargins.left.exact} mm` : '—'}
         </span>
       </div>
 
@@ -42,7 +42,7 @@ export const SimulatorSpecsSummary: React.FC<SimulatorSpecsSummaryProps> = ({
           {marginRightMm} mm
         </span>
         <span className="text-[10px] text-slate-400 block">
-          Hedef: {reqMargins?.right.exact ?? 25} mm
+          Hedef: {reqMargins?.right.exact !== null && reqMargins?.right.exact !== undefined ? `${reqMargins.right.exact} mm` : '—'}
         </span>
       </div>
 
@@ -52,17 +52,17 @@ export const SimulatorSpecsSummary: React.FC<SimulatorSpecsSummaryProps> = ({
           {marginTopMm} / {marginBottomMm} mm
         </span>
         <span className="text-[10px] text-slate-400 block">
-          Hedef: {reqMargins?.top.exact ?? 30} / {reqMargins?.bottom.exact ?? 25} mm
+          Hedef: {reqMargins?.top.exact ?? '—'} / {reqMargins?.bottom.exact ?? '—'} mm
         </span>
       </div>
 
       <div className="bg-slate-50 dark:bg-slate-800/80 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
         <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Tipografi</span>
         <span className="font-bold text-slate-900 dark:text-slate-100 text-sm truncate block">
-          {fontFamily}
+          {fontFamily || '—'}
         </span>
         <span className="text-[10px] text-slate-400 block">
-          {fontSizePt} pt &bull; {lineSpacing} Satır
+          {fontSizePt ? `${fontSizePt} pt` : '—'} &bull; {lineSpacing ? `${lineSpacing} Satır` : '—'}
         </span>
       </div>
     </div>

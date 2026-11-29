@@ -1,8 +1,7 @@
 import { DocxZip } from '../parser/DocxZip';
 import { SafeDOMParser, SafeXMLSerializer } from '../parser/xmlParserShim';
 import { parseDocxFile } from '../parser/openXmlParser';
-import { InstituteRules, SampleDocument } from '../../types/thesis';
-import { generateDocxBlob } from '../exporter/docxSampleExporter';
+import { DocumentRules } from '../../types/document';
 import { MM_TO_TWIP, CM_TO_TWIP } from '../parser/units';
 import { normalizeAlignment, normalizeCaseRule } from '../auditor/ruleNormalizer';
 import {
@@ -79,13 +78,12 @@ function isPrecededByBreakOrStart(
   pIdx: number,
   allDirectPs: Element[]
 ): boolean {
-  // First paragraph of document is already on page 1
   if (pIdx === 0) return true;
 
   const prevP = allDirectPs[pIdx - 1];
   if (!prevP) return false;
 
-  // 1. Check if previous paragraph ends with a page break: <w:br w:type="page"/>
+  // Check if previous paragraph ends with a page break: <w:br w:type="page"/>
   const brs = prevP.getElementsByTagName('w:br');
   for (let i = 0; i < brs.length; i++) {
     if (brs[i].getAttribute('w:type') === 'page') {
@@ -93,13 +91,13 @@ function isPrecededByBreakOrStart(
     }
   }
 
-  // 2. Check if previous paragraph has section break: <w:sectPr>
+  // Check if previous paragraph has section break: <w:sectPr>
   const prevPPr = getDirectChild(prevP, 'w:pPr');
   if (prevPPr && getDirectChild(prevPPr, 'w:sectPr')) {
     return true;
   }
 
-  // 3. Check if current paragraph already has pageBreakBefore
+  // Check if current paragraph already has pageBreakBefore
   const currPPr = getDirectChild(p, 'w:pPr');
   if (currPPr && getDirectChild(currPPr, 'w:pageBreakBefore')) {
     return true;
@@ -158,41 +156,35 @@ function applyBooleanRPrToggle(
       rPr.removeChild(existing);
     }
   }
-  // When exactVal is null or undefined: "Dokunma" policy — leave untouched.
 }
 
 export async function autoFixDocxWithRules(
-  fileOrBlobOrSample: File | Blob | SampleDocument,
-  rules: InstituteRules,
+  fileOrBlob: File | Blob | ArrayBuffer,
+  rules: DocumentRules,
   customFileName?: string
 ): Promise<AutoFixResult> {
   const appliedFixes: string[] = [];
-  const meta = rules.institute_metadata;
   const originalFileName =
-    (fileOrBlobOrSample as File).name ||
-    (fileOrBlobOrSample as SampleDocument).title ||
+    (fileOrBlob as File).name ||
     customFileName ||
-    'tez_belgesi.docx';
+    'belge.docx';
 
-  // If input is a SampleDocument, first generate its base blob
-  let baseBlob: Blob;
-  if ('contentText' in fileOrBlobOrSample && 'simulatedStats' in fileOrBlobOrSample) {
-    baseBlob = await generateDocxBlob(fileOrBlobOrSample as SampleDocument);
-  } else {
-    baseBlob = fileOrBlobOrSample as Blob;
-  }
+  const baseBlob =
+    fileOrBlob instanceof ArrayBuffer
+      ? new Blob([fileOrBlob])
+      : (fileOrBlob as Blob);
 
   const zip = await DocxZip.loadAsync(baseBlob);
   const parser = new SafeDOMParser();
   const serializer = new SafeXMLSerializer();
 
-  // 1. Determine Document dominant font and evaluate guideline compatibility
+  // 1. Dominant font evaluation
   let detectedFont: string | null = null;
   try {
     const quickParsed = await parseDocxFile(baseBlob);
     detectedFont = quickParsed.fileInfo.detectedFontFamily || null;
   } catch {
-    // If parsing fails for any reason, detectedFont remains null
+    // If parsing fails, detectedFont remains null
   }
 
   const allowedFonts =
@@ -211,72 +203,51 @@ export async function autoFixDocxWithRules(
     );
 
     if (isDetectedAllowed && detectedFont) {
-      // Document's existing font is already authorized by the guideline (e.g. Arial in Istanbul SBE)
-      // "Dokunma" policy: Retain user's chosen valid font!
       targetFont = detectedFont;
       shouldChangeFontFamily = false;
     } else {
-      // Document uses an unauthorized font (e.g. Comic Sans); convert to primary allowed font
       targetFont = allowedFonts[0];
       shouldChangeFontFamily = true;
     }
   }
 
-  // 2. Determine Target Body Font Size (dynamically coupled for rules with font-specific sizing)
+  // 2. Body Font Size
   let targetFontSizePt: number | null = null;
-  if (meta.id === 'istanbul_sbe') {
-    targetFontSizePt = targetFont?.toLowerCase().includes('arial') ? 11.0 : 12.0;
-  } else if (isValidValue(rules.typography.body_text.size_pt.exact)) {
+  if (isValidValue(rules.typography.body_text.size_pt.exact)) {
     targetFontSizePt = rules.typography.body_text.size_pt.exact;
   } else if (isValidValue(rules.typography.body_text.size_pt.min)) {
     targetFontSizePt = rules.typography.body_text.size_pt.min;
   }
   const targetFontSizeHalfPt = targetFontSizePt !== null ? Math.round(targetFontSizePt * 2) : null;
 
-  // Determine Target Line Spacing
-  const targetLineSpacing = isValidValue(
-    rules.typography.body_text.line_spacing_value.exact
-  )
+  // Body Line Spacing
+  const targetLineSpacing = isValidValue(rules.typography.body_text.line_spacing_value.exact)
     ? rules.typography.body_text.line_spacing_value.exact
     : null;
-  const targetLineTwips = targetLineSpacing !== null
-    ? Math.round(targetLineSpacing * 240)
-    : null;
+  const targetLineTwips = targetLineSpacing !== null ? Math.round(targetLineSpacing * 240) : null;
 
-  // Determine Target Paragraph Spacing
-  const targetSpaceBeforePt = isValidValue(
-    rules.typography.body_text.space_before_pt.exact
-  )
+  // Paragraph Spacing
+  const targetSpaceBeforePt = isValidValue(rules.typography.body_text.space_before_pt.exact)
     ? rules.typography.body_text.space_before_pt.exact
     : null;
-  const targetSpaceBeforeTwips =
-    targetSpaceBeforePt !== null ? Math.round(targetSpaceBeforePt * 20) : null;
+  const targetSpaceBeforeTwips = targetSpaceBeforePt !== null ? Math.round(targetSpaceBeforePt * 20) : null;
 
-  const targetSpaceAfterPt = isValidValue(
-    rules.typography.body_text.space_after_pt.exact
-  )
+  const targetSpaceAfterPt = isValidValue(rules.typography.body_text.space_after_pt.exact)
     ? rules.typography.body_text.space_after_pt.exact
     : null;
-  const targetSpaceAfterTwips =
-    targetSpaceAfterPt !== null ? Math.round(targetSpaceAfterPt * 20) : null;
+  const targetSpaceAfterTwips = targetSpaceAfterPt !== null ? Math.round(targetSpaceAfterPt * 20) : null;
 
-  // Determine Target First Line Indent
-  const targetFirstLineCm = isValidValue(
-    rules.typography.body_text.first_line_indent_cm.exact
-  )
+  // First Line Indent
+  const targetFirstLineCm = isValidValue(rules.typography.body_text.first_line_indent_cm.exact)
     ? rules.typography.body_text.first_line_indent_cm.exact
     : null;
-  const targetFirstLineTwips =
-    targetFirstLineCm !== null ? Math.round(targetFirstLineCm * CM_TO_TWIP) : null;
+  const targetFirstLineTwips = targetFirstLineCm !== null ? Math.round(targetFirstLineCm * CM_TO_TWIP) : null;
 
-  // Determine Target Body Alignment
+  // Body Alignment
   const bodyAlignAllowed = rules.typography.body_text.alignment?.allowed;
-  const targetBodyAlign =
-    hasValidAllowed(bodyAlignAllowed) && bodyAlignAllowed
-      ? bodyAlignAllowed[0]
-      : null;
+  const targetBodyAlign = hasValidAllowed(bodyAlignAllowed) && bodyAlignAllowed ? bodyAlignAllowed[0] : null;
 
-  // Determine Target Margins
+  // Margins
   const targetLeftMm = isValidValue(rules.page_setup.margins_mm.left.exact)
     ? rules.page_setup.margins_mm.left.exact
     : null;
@@ -296,9 +267,12 @@ export async function autoFixDocxWithRules(
     ? rules.page_setup.margins_mm.footer.exact
     : null;
 
-  // Determine Target Paper Size
+  // Paper Size & Orientation
   const paperAllowed = rules.page_setup.paper_size?.allowed;
   const targetPaper = hasValidAllowed(paperAllowed) ? paperAllowed[0].toUpperCase() : null;
+
+  const orientAllowed = rules.page_setup.orientation?.allowed;
+  const targetOrient = hasValidAllowed(orientAllowed) ? orientAllowed[0].toLowerCase() : null;
 
   // 1. ================= PAGE MARGINS & SETUP (<w:pgMar>, <w:pgSz>) =================
   const docFile = zip.file('word/document.xml') || zip.file(/^word\/document\.xml$/i)[0];
@@ -309,9 +283,13 @@ export async function autoFixDocxWithRules(
 
   const xmlDoc = parser.parseFromString(docXmlStr, 'text/xml');
 
-  // Update Section Properties for margins and paper size (preserving landscape sections)
   const sectPrNodes = Array.from(xmlDoc.getElementsByTagName('w:sectPr'));
-  sectPrNodes.forEach((sectPr) => {
+  sectPrNodes.forEach((sectPr, idx) => {
+    // İlk sayfa koruması etkinse ve birden çok bölüm varsa kapak bölümünün marj ve boyutuna dokunma
+    if (rules.options?.protect_first_page && sectPrNodes.length > 1 && idx === 0) {
+      return;
+    }
+
     const existingPgSz = getDirectChild(sectPr, 'w:pgSz');
     const isLandscape =
       existingPgSz?.getAttribute('w:orient') === 'landscape' ||
@@ -319,10 +297,29 @@ export async function autoFixDocxWithRules(
         Number(existingPgSz.getAttribute('w:w') || 0) >
           Number(existingPgSz.getAttribute('w:h') || 0));
 
-    if (targetPaper === 'A4' && !isLandscape) {
+    const finalLandscape = targetOrient === 'landscape' ? true : targetOrient === 'portrait' ? false : isLandscape;
+
+    if (targetPaper || targetOrient) {
       const pgSz = getOrCreateChild(xmlDoc, sectPr, 'w:pgSz');
-      pgSz.setAttribute('w:w', '11906');
-      pgSz.setAttribute('w:h', '16838');
+      let w = 11906; // A4 portrait width
+      let h = 16838; // A4 portrait height
+      if (targetPaper === 'LETTER') {
+        w = 12240;
+        h = 15840;
+      } else if (targetPaper === 'A5') {
+        w = 8390;
+        h = 11906;
+      }
+
+      if (finalLandscape) {
+        pgSz.setAttribute('w:w', String(Math.max(w, h)));
+        pgSz.setAttribute('w:h', String(Math.min(w, h)));
+        pgSz.setAttribute('w:orient', 'landscape');
+      } else {
+        pgSz.setAttribute('w:w', String(Math.min(w, h)));
+        pgSz.setAttribute('w:h', String(Math.max(w, h)));
+        pgSz.removeAttribute('w:orient');
+      }
     }
 
     if (
@@ -357,12 +354,10 @@ export async function autoFixDocxWithRules(
   if (targetBottomMm !== null) marginsUpdatedParts.push(`Alt ${targetBottomMm} mm`);
 
   if (marginsUpdatedParts.length > 0) {
-    appliedFixes.push(
-      `Sayfa Kenar Boşlukları: ${marginsUpdatedParts.join(', ')} olarak eşitlendi.`
-    );
+    appliedFixes.push(`Sayfa Kenar Boşlukları: ${marginsUpdatedParts.join(', ')} olarak eşitlendi.`);
   }
-  if (targetPaper === 'A4') {
-    appliedFixes.push('Sayfa Boyutu: A4 (210 x 297 mm) standardına uyarlandı (yatay sayfalar korundu).');
+  if (targetPaper) {
+    appliedFixes.push(`Sayfa Boyutu: ${targetPaper} standardına uyarlandı.`);
   }
 
   // 2. ================= STYLES DEFINITION (word/styles.xml) =================
@@ -372,7 +367,6 @@ export async function autoFixDocxWithRules(
   if (stylesXmlStr) {
     stylesDoc = parser.parseFromString(stylesXmlStr, 'text/xml');
 
-    // Update <w:docDefaults> font and size only if explicitly mandated
     const docDefaults = stylesDoc.getElementsByTagName('w:docDefaults')[0];
     if (docDefaults && (targetFont || targetFontSizeHalfPt !== null)) {
       const rPrDefault = getOrCreateChild(stylesDoc, docDefaults, 'w:rPrDefault');
@@ -388,7 +382,6 @@ export async function autoFixDocxWithRules(
       }
     }
 
-    // Update Normal and Heading styles non-destructively
     const styles = Array.from(stylesDoc.getElementsByTagName('w:style'));
     styles.forEach((s) => {
       const styleId = (s.getAttribute('w:styleId') || '').toLowerCase();
@@ -456,8 +449,8 @@ export async function autoFixDocxWithRules(
           ? 'level_4'
           : null;
 
-      if (headingLevelMatch) {
-        const hRule = rules.heading_system?.levels?.[headingLevelMatch];
+      if (headingLevelMatch && rules.heading_system?.levels) {
+        const hRule = rules.heading_system.levels[headingLevelMatch];
         if (hRule) {
           const rPr = getOrCreateChild(stylesDoc!, s, 'w:rPr');
           if (targetFont) {
@@ -517,8 +510,7 @@ export async function autoFixDocxWithRules(
   }
 
   // 3. ================= PARAGRAPHS & HEADINGS IN DOCUMENT =================
-  const bodyNode =
-    xmlDoc.getElementsByTagName('w:body')[0] || xmlDoc.documentElement;
+  const bodyNode = xmlDoc.getElementsByTagName('w:body')[0] || xmlDoc.documentElement;
   const directBodyParagraphs: Element[] = [];
   for (let i = 0; i < bodyNode.childNodes.length; i++) {
     const child = bodyNode.childNodes[i];
@@ -531,48 +523,32 @@ export async function autoFixDocxWithRules(
     }
   }
 
-  // Identify Cover Section boundary:
-  // All paragraphs from index 0 up to the first preliminary/body heading
-  // (ÖZ, ABSTRACT, ÖNSÖZ, İÇİNDEKİLER, BÖLÜM 1, GİRİŞ), or fallback to the first section break (<w:sectPr>).
+  // First page (Cover) boundary protection
   let coverEndIdx = -1;
-  let firstSectPrIdx = -1;
-  for (let i = 0; i < directBodyParagraphs.length; i++) {
-    const p = directBodyParagraphs[i];
-    const pPr = getDirectChild(p, 'w:pPr');
-    const hasSectPr = pPr ? getDirectChild(pPr, 'w:sectPr') !== null : false;
-    if (hasSectPr && firstSectPrIdx === -1) {
-      firstSectPrIdx = i + 1; // Include this paragraph in the cover section
+  if (rules.options?.protect_first_page) {
+    for (let i = 0; i < directBodyParagraphs.length; i++) {
+      const p = directBodyParagraphs[i];
+      const pPr = getDirectChild(p, 'w:pPr');
+      const hasSectPr = pPr ? getDirectChild(pPr, 'w:sectPr') !== null : false;
+      const brs = p.getElementsByTagName('w:br');
+      let hasPageBr = false;
+      for (let b = 0; b < brs.length; b++) {
+        if (brs[b].getAttribute('w:type') === 'page') {
+          hasPageBr = true;
+          break;
+        }
+      }
+      const hasLastRendered = p.getElementsByTagName('w:lastRenderedPageBreak').length > 0;
+
+      if (hasPageBr || hasLastRendered || hasSectPr) {
+        coverEndIdx = i + 1;
+        break;
+      }
     }
-
-    // Extract text
-    const ts = p.getElementsByTagName('w:t');
-    let pText = '';
-    for (let t = 0; t < ts.length; t++) {
-      pText += ts[t].textContent || '';
-    }
-    pText = pText.trim();
-
-    // Check if this paragraph is the start of preliminary pages or main body
-    const isPrelimOrBodyStart =
-      /^(ÖZ|ÖZET|ABSTRACT|ÖNSÖZ|İÇİNDEKİLER|TABLO(LAR)?\s+LİSTESİ|ŞEKİL(LER)?\s+LİSTESİ|KISALTMALAR(\s+LİSTESİ)?|SİMGELER(\s+LİSTESİ)?|GİRİŞ|BÖLÜM\s+[\dIVXLCDM]+|[\dIVXLCDM]+\.?\s*BÖLÜM|(?:BİRİNCİ|İKİNCİ|ÜÇÜNCÜ)\s*BÖLÜM)/iu.test(
-        pText
-      );
-
-    if (isPrelimOrBodyStart) {
-      coverEndIdx = i;
-      break;
-    }
-  }
-
-  // If no preliminary or body heading was found, fallback to the first section break
-  if (coverEndIdx === -1 && firstSectPrIdx !== -1) {
-    coverEndIdx = firstSectPrIdx;
   }
 
   let headingsFixedCount = 0;
   let bodyParagraphsFixedCount = 0;
-  let isInBibliographySection = false;
-  let isInAbbreviationsSection = false;
 
   const applyHeadingFormatting = (
     p: Element,
@@ -581,37 +557,35 @@ export async function autoFixDocxWithRules(
     levelKey: 'level_1' | 'level_2' | 'level_3' | 'level_4'
   ) => {
     const hRule = rules.heading_system?.levels?.[levelKey];
+    if (!hRule) return;
+
     const pPr = getOrCreateChild(xmlDoc, p, 'w:pPr');
     ensurePPrFirst(p, pPr);
 
-    // Alignment: only if specified
-    if (hRule && hasValidAllowed(hRule.alignment?.allowed)) {
+    if (hasValidAllowed(hRule.alignment?.allowed)) {
       const jc = getOrCreateChildInPPr(xmlDoc, pPr, 'w:jc');
       jc.setAttribute('w:val', toOoxmlJc(hRule.alignment.allowed[0]));
     }
 
-    // Space before / after: only modify attributes explicitly specified in rule
-    const hasSpaceBefore = isValidValue(hRule?.space_before_pt?.exact);
-    const hasSpaceAfter = isValidValue(hRule?.space_after_pt?.exact);
+    const hasSpaceBefore = isValidValue(hRule.space_before_pt?.exact);
+    const hasSpaceAfter = isValidValue(hRule.space_after_pt?.exact);
     if (hasSpaceBefore || hasSpaceAfter) {
       const spacing = getOrCreateChildInPPr(xmlDoc, pPr, 'w:spacing');
-      if (hasSpaceBefore && hRule?.space_before_pt?.exact !== null && hRule?.space_before_pt?.exact !== undefined) {
+      if (hasSpaceBefore && hRule.space_before_pt?.exact !== null && hRule.space_before_pt?.exact !== undefined) {
         spacing.setAttribute('w:before', String(Math.round(hRule.space_before_pt.exact * 20)));
       }
-      if (hasSpaceAfter && hRule?.space_after_pt?.exact !== null && hRule?.space_after_pt?.exact !== undefined) {
+      if (hasSpaceAfter && hRule.space_after_pt?.exact !== null && hRule.space_after_pt?.exact !== undefined) {
         spacing.setAttribute('w:after', String(Math.round(hRule.space_after_pt.exact * 20)));
       }
     }
 
-    if (levelKey === 'level_1' && hRule?.page_break_before?.exact === true) {
-      // Prevent redundant page breaks that cause completely blank pages in Word
+    if (levelKey === 'level_1' && hRule.page_break_before?.exact === true) {
       if (!isPrecededByBreakOrStart(p, pIdx, directBodyParagraphs)) {
         getOrCreateChildInPPr(xmlDoc, pPr, 'w:pageBreakBefore');
       }
     }
 
-    // Case transformation: only if rule strictly requires uppercase (and not title_case)
-    if (hRule && hasValidAllowed(hRule.case?.allowed)) {
+    if (hasValidAllowed(hRule.case?.allowed)) {
       const normalizedCases = hRule.case.allowed.map((c) => normalizeCaseRule(c));
       if (normalizedCases.includes('uppercase') && !normalizedCases.includes('title_case')) {
         runs.forEach((r) => {
@@ -625,10 +599,7 @@ export async function autoFixDocxWithRules(
       }
     }
 
-    const sizeHalfPt =
-      hRule && isValidValue(hRule.size_pt?.exact)
-        ? Math.round(hRule.size_pt.exact * 2)
-        : null;
+    const sizeHalfPt = isValidValue(hRule.size_pt?.exact) ? Math.round(hRule.size_pt.exact * 2) : null;
 
     runs.forEach((r) => {
       if (isProtectedRun(r)) return;
@@ -639,8 +610,8 @@ export async function autoFixDocxWithRules(
         const rf = getOrCreateChild(xmlDoc, rPr, 'w:rFonts');
         applyExplicitFont(rf, targetFont);
       }
-      applyBooleanRPrToggle(xmlDoc, rPr, 'w:b', hRule?.bold?.exact);
-      applyBooleanRPrToggle(xmlDoc, rPr, 'w:i', hRule?.italic?.exact);
+      applyBooleanRPrToggle(xmlDoc, rPr, 'w:b', hRule.bold?.exact);
+      applyBooleanRPrToggle(xmlDoc, rPr, 'w:i', hRule.italic?.exact);
 
       if (sizeHalfPt !== null) {
         applySizeHalfPt(xmlDoc, rPr, sizeHalfPt);
@@ -669,9 +640,6 @@ export async function autoFixDocxWithRules(
     if (!pText) return;
 
     // KAPAK SAYFASI DOKUNULMAZLIĞI (Cover Page Complete Exemption)
-    // As requested: Do NOT modify run font sizes (<w:sz>), bold, italic,
-    // paragraph alignment (<w:jc>), or spacing (<w:spacing>).
-    // Keep user's exact cover layout 100% intact!
     if (coverEndIdx >= 0 && pIdx < coverEndIdx) {
       if (targetFont && shouldChangeFontFamily) {
         runs.forEach((r) => {
@@ -685,7 +653,7 @@ export async function autoFixDocxWithRules(
       return;
     }
 
-    // Exclude TOC entries / dot-leader lines from heading & body indent tampering
+    // TOC Lines protection
     const tabsNode = existingPPr ? getDirectChild(existingPPr, 'w:tabs') : null;
     let hasLeaderTab = false;
     if (tabsNode) {
@@ -705,7 +673,6 @@ export async function autoFixDocxWithRules(
       /\t\d+$/.test(pText);
 
     if (isTocLine) {
-      // Only unify font family on TOC lines if font family needs changing
       if (targetFont && shouldChangeFontFamily) {
         runs.forEach((r) => {
           if (isProtectedRun(r)) return;
@@ -740,73 +707,25 @@ export async function autoFixDocxWithRules(
       /heading\s*4|ba[sş]l[iı]k\s*4|^balk4$/i.test(pStyle) || outlineLvl === 3;
 
     const isSpecialSectionHeading =
-      /^(BÖLÜM\s+[\dIVXLCDM]+.*|[\dIVXLCDM]+\.?\s*BÖLÜM.*|(?:BİRİNCİ|İKİNCİ|ÜÇÜNCÜ|DÖRDÜNCÜ|BEŞİNCİ|ALTINCI|YEDİNCİ|SEKİZİNCİ|DOKUZUNCU|ONUNCU)\s*BÖLÜM.*|KAYNAKÇA|KAYNAKLAR|REFERENCES|BIBLIOGRAPHY|BİBLİYOGRAFYA(\s*\/\s*KAYNAKÇA)?|ÖZ|ÖZET|ABSTRACT|ÖNSÖZ|İÇİNDEKİLER|TABLO(LAR)?\s+LİSTESİ|ŞEKİL(LER)?\s+LİSTESİ|KISALTMALAR(\s+LİSTESİ)?|SİMGELER(\s+LİSTESİ)?|KISALTMALAR\s+VE\s+SİMGELER(\s+LİSTESİ)?|SİMGELER\s+VE\s+KISALTMALAR(\s+LİSTESİ)?|EKLER|EK\s*[\d\.]+|ÖZGEÇMİŞ(\s+VE\s+YAYIN\s+LİSTESİ)?|CURRICULUM\s*VITAE|GİRİŞ|SONUÇ(\s+VE\s+ÖNERİLER)?|TARTIŞMA)$/iu.test(
+      /^(BÖLÜM\s+[\dIVXLCDM]+.*|[\dIVXLCDM]+\.?\s*BÖLÜM.*|(?:BİRİNCİ|İKİNCİ|ÜÇÜNCÜ|DÖRDÜNCÜ|BEŞİNCİ)\s*BÖLÜM.*|GİRİŞ|SONUÇ)$/iu.test(
         pText
       );
 
-    const isL1 =
-      !isTableCaption &&
-      !isFigureCaption &&
-      (isStyleL1 ||
-        isSpecialSectionHeading ||
-        (!isInBibliographySection &&
-          !endsWithSentenceStop &&
-          /^(\d+\.\s+[A-ZÇĞİÖŞÜ\s]+)$/.test(pText) &&
-          pText.length < 100));
+    const isL1 = !isTableCaption && !isFigureCaption && (isStyleL1 || isSpecialSectionHeading);
+    const isL2 = !isTableCaption && !isFigureCaption && !isL1 && isStyleL2;
+    const isL3 = !isTableCaption && !isFigureCaption && !isL1 && !isL2 && isStyleL3;
+    const isL4 = !isTableCaption && !isFigureCaption && !isL1 && !isL2 && !isL3 && isStyleL4;
 
-    const isL2 =
-      !isTableCaption &&
-      !isFigureCaption &&
-      !isL1 &&
-      !isInBibliographySection &&
-      (isStyleL2 ||
-        (!endsWithSentenceStop &&
-          /^(\d+\.\d+\.?\s+[A-ZÇĞİÖŞÜa-zçğıöşü])/i.test(pText) &&
-          pText.length < 120));
-
-    const isL3 =
-      !isTableCaption &&
-      !isFigureCaption &&
-      !isL1 &&
-      !isL2 &&
-      !isInBibliographySection &&
-      (isStyleL3 ||
-        (!endsWithSentenceStop &&
-          /^(\d+\.\d+\.\d+\.?\s+[A-ZÇĞİÖŞÜa-zçğıöşü])/i.test(pText) &&
-          pText.length < 120));
-
-    const isL4 =
-      !isTableCaption &&
-      !isFigureCaption &&
-      !isL1 &&
-      !isL2 &&
-      !isL3 &&
-      !isInBibliographySection &&
-      (isStyleL4 ||
-        (!endsWithSentenceStop &&
-          /^(\d+\.\d+\.\d+\.\d+\.?\s+[A-ZÇĞİÖŞÜa-zçğıöşü])/i.test(pText) &&
-          pText.length < 120));
-
-    if (isL1) {
+    if (isL1 && rules.heading_system?.levels?.level_1) {
       headingsFixedCount++;
-      const isBibHeading =
-        /^(KAYNAK(ÇA|LAR)|REFERENCES|BIBLIOGRAPHY)/i.test(pText) || /kaynak/i.test(pStyle);
-      isInBibliographySection = isBibHeading;
-
-      if (/^(KISALTMALAR|SİMGELER|ABBREVIATIONS)/i.test(pText)) {
-        isInAbbreviationsSection = true;
-      } else {
-        isInAbbreviationsSection = false;
-      }
-
       applyHeadingFormatting(p, pIdx, runs, 'level_1');
-    } else if (isL2) {
+    } else if (isL2 && rules.heading_system?.levels?.level_2) {
       headingsFixedCount++;
       applyHeadingFormatting(p, pIdx, runs, 'level_2');
-    } else if (isL3) {
+    } else if (isL3 && rules.heading_system?.levels?.level_3) {
       headingsFixedCount++;
       applyHeadingFormatting(p, pIdx, runs, 'level_3');
-    } else if (isL4) {
+    } else if (isL4 && rules.heading_system?.levels?.level_4) {
       headingsFixedCount++;
       applyHeadingFormatting(p, pIdx, runs, 'level_4');
     } else if (isTableCaption || isFigureCaption) {
@@ -817,8 +736,7 @@ export async function autoFixDocxWithRules(
         formatRule && isValidValue(formatRule.caption_font_size_pt?.exact)
           ? formatRule.caption_font_size_pt.exact
           : null;
-      const captionSizeHalfPt =
-        captionSizePt !== null ? Math.round(captionSizePt * 2) : null;
+      const captionSizeHalfPt = captionSizePt !== null ? Math.round(captionSizePt * 2) : null;
 
       runs.forEach((r) => {
         if (isProtectedRun(r)) return;
@@ -834,15 +752,13 @@ export async function autoFixDocxWithRules(
         applyBooleanRPrToggle(xmlDoc, rPr, 'w:b', formatRule?.label_bold?.exact);
       });
     } else {
-      // 1. Cover & Title Pages Protection
-      const isCoverOrTitleElement =
-        existingAlignment === 'center' ||
-        existingAlignment === 'right' ||
-        /^(T\.C\.|[A-ZÇĞİÖŞÜ\s]+ÜNİVERSİTESİ|[A-ZÇĞİÖŞÜ\s]+ENSTİTÜSÜ|YÜKSEK LİSANS TEZİ|DOKTORA TEZİ|DANIŞMAN|JÜRİ ÜYELERİ|İMZA|İTHAF|TEŞEKKÜR|BİLDİRİM|ETİK BEYAN)/i.test(
-          pText
-        );
+      // Short / special aligned line protection (e.g. date, signature, centered subheader)
+      const isSpecialAlignedLine =
+        (existingAlignment === 'center' || existingAlignment === 'right') &&
+        pText.length < 80 &&
+        !endsWithSentenceStop;
 
-      if (isCoverOrTitleElement) {
+      if (isSpecialAlignedLine) {
         if (targetFont && shouldChangeFontFamily) {
           runs.forEach((r) => {
             if (isProtectedRun(r)) return;
@@ -855,39 +771,7 @@ export async function autoFixDocxWithRules(
         return;
       }
 
-      // 2. Keyword Line Protection (Anahtar Kelimeler / Keywords: left aligned, no firstLine indent)
-      const isKeywordLine = /^(Anahtar\s*Kelimeler|Keywords)\s*[:–\-]/i.test(pText);
-      if (isKeywordLine) {
-        if (targetFont && shouldChangeFontFamily) {
-          runs.forEach((r) => {
-            if (isProtectedRun(r)) return;
-            const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
-            ensureRPrFirst(r, rPr);
-            const rf = getOrCreateChild(xmlDoc, rPr, 'w:rFonts');
-            applyExplicitFont(rf, targetFont);
-          });
-        }
-        return;
-      }
-
-      // 3. Abbreviations / Acronyms List Protection (e.g. ANN: Artificial Neural Network)
-      const isAbbreviationItem =
-        isInAbbreviationsSection ||
-        (/^[A-Z0-9\.\-]{2,15}\s*[:–\-]\s+[A-Za-zÇĞİÖŞÜa-zçğıöşü]/i.test(pText) && pText.length < 80);
-      if (isAbbreviationItem) {
-        if (targetFont && shouldChangeFontFamily) {
-          runs.forEach((r) => {
-            if (isProtectedRun(r)) return;
-            const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
-            ensureRPrFirst(r, rPr);
-            const rf = getOrCreateChild(xmlDoc, rPr, 'w:rFonts');
-            applyExplicitFont(rf, targetFont);
-          });
-        }
-        return;
-      }
-
-      // 4. Block Quotes Protection (uzun blok alıntılar - 0.8 cm+ sol girintili paragraflar)
+      // Block Quotes Protection
       const pPrExisting = getDirectChild(p, 'w:pPr');
       const isNumberedOrBulletList = pPrExisting ? getDirectChild(pPrExisting, 'w:numPr') !== null : false;
       const isBlockQuote =
@@ -900,9 +784,7 @@ export async function autoFixDocxWithRules(
         const bqLineSpacing = isValidValue(bqRule?.line_spacing_value?.exact)
           ? bqRule.line_spacing_value.exact
           : 1.0;
-        const bqSizePt = isValidValue(bqRule?.size_pt?.exact)
-          ? bqRule.size_pt.exact
-          : null;
+        const bqSizePt = isValidValue(bqRule?.size_pt?.exact) ? bqRule.size_pt.exact : null;
         const bqSizeHalfPt = bqSizePt !== null ? Math.round(bqSizePt * 2) : null;
 
         const pPr = getOrCreateChild(xmlDoc, p, 'w:pPr');
@@ -927,152 +809,81 @@ export async function autoFixDocxWithRules(
         return;
       }
 
-      // 5. Standard Body Paragraphs
+      // Standard Body Paragraphs
       bodyParagraphsFixedCount++;
       const pPr = getOrCreateChild(xmlDoc, p, 'w:pPr');
       ensurePPrFirst(p, pPr);
 
-      if (isInBibliographySection) {
-        const bibFormat = rules.bibliography_formatting;
-        const bibAlign = hasValidAllowed(bibFormat?.alignment?.allowed)
-          ? bibFormat.alignment.allowed[0]
-          : null;
-        const bibLineSpacing = isValidValue(bibFormat?.line_spacing?.exact)
-          ? bibFormat.line_spacing.exact
-          : null;
-        const bibAfterPt = isValidValue(bibFormat?.space_after_pt?.exact)
-          ? bibFormat.space_after_pt.exact
-          : null;
-        const bibHangingCm = isValidValue(bibFormat?.hanging_indent_cm?.exact)
-          ? bibFormat.hanging_indent_cm.exact
-          : null;
-
-        if (bibAlign !== null) {
-          const jc = getOrCreateChildInPPr(xmlDoc, pPr, 'w:jc');
-          jc.setAttribute('w:val', toOoxmlJc(bibAlign));
-        }
-
-        if (bibLineSpacing !== null || bibAfterPt !== null) {
-          const spacing = getOrCreateChildInPPr(xmlDoc, pPr, 'w:spacing');
-          if (bibLineSpacing !== null) {
-            spacing.setAttribute('w:line', String(Math.round(bibLineSpacing * 240)));
-            spacing.setAttribute('w:lineRule', 'auto');
-          }
-          if (bibAfterPt !== null) {
-            spacing.setAttribute('w:after', String(Math.round(bibAfterPt * 20)));
+      if (targetBodyAlign !== null) {
+        if (existingAlignment !== 'center' && existingAlignment !== 'right') {
+          if (targetBodyAlign === 'justified' && pText.length < 45 && !endsWithSentenceStop) {
+            // Keep short non-sentence lines intact
+          } else {
+            const jc = getOrCreateChildInPPr(xmlDoc, pPr, 'w:jc');
+            jc.setAttribute('w:val', toOoxmlJc(targetBodyAlign));
           }
         }
-
-        if (bibHangingCm !== null) {
-          const bibHangingTwips = Math.round(bibHangingCm * CM_TO_TWIP);
-          const ind = getOrCreateChildInPPr(xmlDoc, pPr, 'w:ind');
-          ind.removeAttribute('w:firstLine');
-          if (bibHangingTwips > 0) {
-            ind.setAttribute('w:left', String(bibHangingTwips));
-            ind.setAttribute('w:hanging', String(bibHangingTwips));
-          }
-        }
-
-        runs.forEach((r) => {
-          if (isProtectedRun(r)) return;
-          const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
-          ensureRPrFirst(r, rPr);
-          if (targetFont && shouldChangeFontFamily) {
-            const rf = getOrCreateChild(xmlDoc, rPr, 'w:rFonts');
-            applyExplicitFont(rf, targetFont);
-          }
-          if (targetFontSizeHalfPt !== null) {
-            applySizeHalfPt(xmlDoc, rPr, targetFontSizeHalfPt);
-          }
-        });
-      } else {
-        if (targetBodyAlign !== null) {
-          if (existingAlignment !== 'center' && existingAlignment !== 'right') {
-            // Only justify paragraphs that are long enough to wrap or be body text; protect short lines/items (< 45 chars)
-            if (targetBodyAlign === 'justified' && pText.length < 45 && !endsWithSentenceStop) {
-              // Leave short non-sentence lines with their original alignment
-            } else {
-              const jc = getOrCreateChildInPPr(xmlDoc, pPr, 'w:jc');
-              jc.setAttribute('w:val', toOoxmlJc(targetBodyAlign));
-            }
-          }
-        }
-
-        if (
-          targetLineTwips !== null ||
-          targetSpaceBeforeTwips !== null ||
-          targetSpaceAfterTwips !== null
-        ) {
-          const spacing = getOrCreateChildInPPr(xmlDoc, pPr, 'w:spacing');
-          if (targetLineTwips !== null) {
-            spacing.setAttribute('w:line', String(targetLineTwips));
-            spacing.setAttribute('w:lineRule', 'auto');
-          }
-          if (targetSpaceBeforeTwips !== null) {
-            spacing.setAttribute('w:before', String(targetSpaceBeforeTwips));
-          }
-          if (targetSpaceAfterTwips !== null) {
-            spacing.setAttribute('w:after', String(targetSpaceAfterTwips));
-          }
-        }
-
-        if (!isNumberedOrBulletList && pText.length > 50 && targetFirstLineTwips !== null) {
-          if (targetFirstLineTwips > 0) {
-            const ind = getOrCreateChildInPPr(xmlDoc, pPr, 'w:ind');
-            ind.setAttribute('w:firstLine', String(targetFirstLineTwips));
-          } else if (targetFirstLineTwips === 0) {
-            const ind = getDirectChild(pPr, 'w:ind');
-            if (ind) {
-              ind.removeAttribute('w:firstLine');
-            }
-          }
-        }
-
-        runs.forEach((r) => {
-          if (isProtectedRun(r)) return;
-          const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
-          ensureRPrFirst(r, rPr);
-          if (targetFont && shouldChangeFontFamily) {
-            const rf = getOrCreateChild(xmlDoc, rPr, 'w:rFonts');
-            applyExplicitFont(rf, targetFont);
-          }
-
-          if (targetFontSizeHalfPt !== null) {
-            applySizeHalfPt(xmlDoc, rPr, targetFontSizeHalfPt);
-          }
-        });
       }
+
+      if (targetLineTwips !== null || targetSpaceBeforeTwips !== null || targetSpaceAfterTwips !== null) {
+        const spacing = getOrCreateChildInPPr(xmlDoc, pPr, 'w:spacing');
+        if (targetLineTwips !== null) {
+          spacing.setAttribute('w:line', String(targetLineTwips));
+          spacing.setAttribute('w:lineRule', 'auto');
+        }
+        if (targetSpaceBeforeTwips !== null) {
+          spacing.setAttribute('w:before', String(targetSpaceBeforeTwips));
+        }
+        if (targetSpaceAfterTwips !== null) {
+          spacing.setAttribute('w:after', String(targetSpaceAfterTwips));
+        }
+      }
+
+      if (!isNumberedOrBulletList && pText.length > 50 && targetFirstLineTwips !== null) {
+        if (targetFirstLineTwips > 0) {
+          const ind = getOrCreateChildInPPr(xmlDoc, pPr, 'w:ind');
+          ind.setAttribute('w:firstLine', String(targetFirstLineTwips));
+        } else if (targetFirstLineTwips === 0) {
+          const ind = getDirectChild(pPr, 'w:ind');
+          if (ind) {
+            ind.removeAttribute('w:firstLine');
+          }
+        }
+      }
+
+      runs.forEach((r) => {
+        if (isProtectedRun(r)) return;
+        const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
+        ensureRPrFirst(r, rPr);
+        if (targetFont && shouldChangeFontFamily) {
+          const rf = getOrCreateChild(xmlDoc, rPr, 'w:rFonts');
+          applyExplicitFont(rf, targetFont);
+        }
+
+        if (targetFontSizeHalfPt !== null) {
+          applySizeHalfPt(xmlDoc, rPr, targetFontSizeHalfPt);
+        }
+      });
     }
   });
 
-  if (coverEndIdx > 0) {
-    appliedFixes.push(
-      'Kapak Sayfası: Kapak metinlerinin puntoları, hizalamaları ve yerleşimi orijinal haliyle %100 korundu.'
-    );
+  if (coverEndIdx > 0 || (rules.options?.protect_first_page && sectPrNodes.length > 1)) {
+    appliedFixes.push('İlk Sayfa (Kapak) korundu: Kapak sayfasının özel sayfa düzeni ve metin yerleşimi korundu.');
   }
-
   if (headingsFixedCount > 0) {
-    appliedFixes.push(
-      `Başlık Hiyerarşisi: ${headingsFixedCount} adet başlık enstitü kuralındaki açık standartlara uyarlandı (belirtilmeyen özelliklere dokunulmadı).`
-    );
+    appliedFixes.push(`Başlık Hiyerarşisi: ${headingsFixedCount} adet başlık kural standardına uyarlandı.`);
   }
   if (bodyParagraphsFixedCount > 0) {
-    appliedFixes.push(
-      `Gövde Metni ve Paragraflar: ${bodyParagraphsFixedCount} adet paragraf satır aralığı, girinti ve hizalama kurallarına uyarlandı.`
-    );
+    appliedFixes.push(`Gövde Metni ve Paragraflar: ${bodyParagraphsFixedCount} adet paragraf kural standardına uyarlandı.`);
   }
 
-  // 4. ================= TABLES (APA FORMAT & BORDERS) =================
+  // 4. ================= TABLES =================
   const tables = Array.from(xmlDoc.getElementsByTagName('w:tbl'));
-  if (tables.length > 0) {
-    const tableRule = rules.visual_elements?.tables;
-    const tableNoVertical = tableRule?.has_vertical_borders?.exact === false;
-    const tableFontSizePt = isValidValue(tableRule?.font_size_pt?.exact)
-      ? tableRule.font_size_pt.exact
-      : null;
-    const tableFontSizeHalfPt = tableFontSizePt !== null
-      ? Math.round(tableFontSizePt * 2)
-      : null;
+  if (tables.length > 0 && rules.visual_elements?.tables) {
+    const tableRule = rules.visual_elements.tables;
+    const tableNoVertical = tableRule.has_vertical_borders?.exact === false;
+    const tableFontSizePt = isValidValue(tableRule.font_size_pt?.exact) ? tableRule.font_size_pt.exact : null;
+    const tableFontSizeHalfPt = tableFontSizePt !== null ? Math.round(tableFontSizePt * 2) : null;
 
     tables.forEach((tbl) => {
       if (tableNoVertical) {
@@ -1113,7 +924,6 @@ export async function autoFixDocxWithRules(
             const rf = getOrCreateChild(xmlDoc, rPr, 'w:rFonts');
             applyExplicitFont(rf, targetFont);
           }
-
           if (tableFontSizeHalfPt !== null) {
             applySizeHalfPt(xmlDoc, rPr, tableFontSizeHalfPt);
           }
@@ -1124,36 +934,22 @@ export async function autoFixDocxWithRules(
     if (tableNoVertical || tableFontSizePt !== null) {
       appliedFixes.push(
         `Tablo Formatı: ${tables.length} adet tablo ${
-          tableNoVertical ? 'APA formatına (dikey çizgisiz)' : ''
+          tableNoVertical ? 'dikey çizgisiz' : ''
         } ${tableFontSizePt ? `${tableFontSizePt} pt puntoya` : ''} uyarlandı.`
       );
     }
   }
 
-  // Save modified word/document.xml and word/styles.xml
-  zip.file(docFile?.name || 'word/document.xml', serializer.serializeToString(xmlDoc));
-  if (stylesDoc) {
-    zip.file(stylesFile?.name || 'word/styles.xml', serializer.serializeToString(stylesDoc));
-  }
-
-  // 5. ================= FOOTNOTES (word/footnotes.xml) =================
+  // 5. ================= FOOTNOTES =================
   const fnFile = zip.file('word/footnotes.xml') || zip.file(/^word\/footnotes\.xml$/i)[0];
   const footnotesXmlStr = await fnFile?.async('text');
-  if (footnotesXmlStr) {
+  if (footnotesXmlStr && rules.typography?.footnotes) {
     const fnDoc = parser.parseFromString(footnotesXmlStr, 'text/xml');
-    const fnRule = rules.typography?.footnotes;
-    const footnoteTargetSizePt = isValidValue(fnRule?.size_pt?.exact)
-      ? fnRule.size_pt.exact
-      : null;
-    const footnoteTargetSizeHalfPt = footnoteTargetSizePt !== null
-      ? Math.round(footnoteTargetSizePt * 2)
-      : null;
-    const footnoteLineSpacing = isValidValue(fnRule?.line_spacing_value?.exact)
-      ? fnRule.line_spacing_value.exact
-      : null;
-    const footnoteLineTwips = footnoteLineSpacing !== null
-      ? Math.round(footnoteLineSpacing * 240)
-      : null;
+    const fnRule = rules.typography.footnotes;
+    const footnoteTargetSizePt = isValidValue(fnRule.size_pt?.exact) ? fnRule.size_pt.exact : null;
+    const footnoteTargetSizeHalfPt = footnoteTargetSizePt !== null ? Math.round(footnoteTargetSizePt * 2) : null;
+    const footnoteLineSpacing = isValidValue(fnRule.line_spacing_value?.exact) ? fnRule.line_spacing_value.exact : null;
+    const footnoteLineTwips = footnoteLineSpacing !== null ? Math.round(footnoteLineSpacing * 240) : null;
 
     const fnParagraphs = Array.from(fnDoc.getElementsByTagName('w:p'));
     fnParagraphs.forEach((p) => {
@@ -1187,24 +983,23 @@ export async function autoFixDocxWithRules(
       appliedFixes.push(
         `Dipnot Formatı: Dipnotlar ${
           footnoteTargetSizePt ? `${footnoteTargetSizePt} pt` : ''
-        } ${
-          footnoteLineSpacing ? `${footnoteLineSpacing} satır aralığı` : ''
-        } olarak düzenlendi.`
+        } ${footnoteLineSpacing ? `${footnoteLineSpacing} satır aralığı` : ''} olarak düzenlendi.`
       );
     }
   }
 
   // 6. Generate the fixed DOCX Blob
+  zip.file(docFile?.name || 'word/document.xml', serializer.serializeToString(xmlDoc));
+
   const fixedBlob = await zip.generateAsync({
     type: 'blob',
-    mimeType:
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     compression: 'DEFLATE',
     compressionOptions: { level: 6 }
   });
 
   const baseName = originalFileName.replace(/\.docx$/i, '');
-  const fixedFileName = `${baseName}_${meta.id}_duzeltilmis.docx`;
+  const fixedFileName = `${baseName}_duzeltilmis.docx`;
 
   return {
     fixedBlob,

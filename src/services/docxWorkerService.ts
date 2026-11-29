@@ -2,8 +2,7 @@ import * as Comlink from 'comlink';
 import type { DocxWorkerApi } from '../workers/docx.worker';
 import { parseDocxFile, ExtractedDocxData } from '../core/parser/openXmlParser';
 import { autoFixDocxWithRules, AutoFixResult } from '../core/autofixer/docxAutoFixer';
-import { generateDocxBlob } from '../core/exporter/docxSampleExporter';
-import { InstituteRules, SampleDocument } from '../types/thesis';
+import { DocumentRules } from '../types/document';
 
 let workerInstance: Worker | null = null;
 let workerApi: Comlink.Remote<DocxWorkerApi> | null = null;
@@ -57,18 +56,15 @@ export async function parseDocxWithWorker(
 }
 
 export async function autoFixDocxWithWorker(
-  targetInput: File | Blob | SampleDocument | ArrayBuffer,
-  rules: InstituteRules,
+  targetInput: File | Blob | ArrayBuffer,
+  rules: DocumentRules,
   customFileName?: string
 ): Promise<AutoFixResult> {
   const api = getWorker();
   if (api) {
     try {
       let buffer: ArrayBuffer;
-      if ('contentText' in targetInput && 'simulatedStats' in targetInput) {
-        const sampleBlob = await generateDocxBlob(targetInput as SampleDocument, rules);
-        buffer = await sampleBlob.arrayBuffer();
-      } else if (typeof (targetInput as any)?.arrayBuffer === 'function') {
+      if (typeof (targetInput as any)?.arrayBuffer === 'function') {
         buffer = await (targetInput as any).arrayBuffer();
       } else if (targetInput instanceof ArrayBuffer) {
         buffer = targetInput.slice(0);
@@ -96,5 +92,5 @@ export async function autoFixDocxWithWorker(
       console.warn('[DocxWorker] Worker autoFix failed, falling back to main thread:', err);
     }
   }
-  return autoFixDocxWithRules(targetInput as any, rules, customFileName);
+  return autoFixDocxWithRules(targetInput, rules, customFileName);
 }

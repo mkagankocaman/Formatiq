@@ -4,37 +4,29 @@ import {
   AlertTriangle,
   CheckCircle2,
   Info,
-  Sparkles,
   ChevronLeft,
   ChevronRight,
-  Building2
+  Sliders,
 } from 'lucide-react';
-import { InstituteRules, AuditReportResult, AuditIssue, AiAcademicFeedback } from '../../../types/thesis';
+import { DocumentRules, AuditReportResult, AuditIssue } from '../../../types/document';
 import { AuditIssueCard } from './AuditIssueCard';
-import { AiFeedbackSection } from './AiFeedbackSection';
 
-export type IssueFilterType = 'all' | 'critical' | 'warning' | 'info' | 'success' | 'ai';
+export type IssueFilterType = 'all' | 'critical' | 'warning' | 'info' | 'success';
 
 export interface AuditIssuesListProps {
-  institute: InstituteRules | null;
+  rules: DocumentRules | null;
   auditReport: AuditReportResult;
-  aiResult: AiAcademicFeedback | null;
   activeFilter: IssueFilterType;
   onFilterChange: (filter: IssueFilterType) => void;
-  onOpenInstituteModal: () => void;
-  onExportPdf: () => void;
-  onExportMarkdown: () => void;
+  onOpenRulePanel?: () => void;
 }
 
 export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
-  institute,
+  rules,
   auditReport,
-  aiResult,
   activeFilter,
   onFilterChange,
-  onOpenInstituteModal,
-  onExportPdf,
-  onExportMarkdown
+  onOpenRulePanel,
 }) => {
   const filterScrollRef = useRef<HTMLDivElement>(null);
   const [canScrollFiltersLeft, setCanScrollFiltersLeft] = useState(false);
@@ -66,18 +58,18 @@ export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
       clearTimeout(timer);
       window.removeEventListener('resize', checkFilterScroll);
     };
-  }, [checkFilterScroll, auditReport, aiResult]);
+  }, [checkFilterScroll, auditReport]);
+
+  const hasActiveRules = Boolean(rules && rules.activeRuleCount > 0);
 
   const filteredIssues: AuditIssue[] =
     activeFilter === 'all'
       ? auditReport.issues
-      : activeFilter === 'ai'
-      ? []
       : auditReport.issues.filter((i) => i.severity === activeFilter);
 
   return (
     <div className="bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-4 sm:p-6 shadow-xs space-y-5">
-      {/* Filter Sub-Tabs with Dynamic Flush-Edge Navigation Arrows */}
+      {/* Filter Sub-Tabs */}
       <div className="flex items-center justify-between gap-1.5 sm:gap-2.5 border-b border-slate-100 dark:border-slate-800 pb-3 -mx-4 sm:-mx-6 px-3 sm:px-4 w-[calc(100%+2rem)] sm:w-[calc(100%+3rem)]">
         {(canScrollFiltersLeft || canScrollFiltersRight) && (
           <button
@@ -111,7 +103,7 @@ export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
           >
-            Tüm Kontroller ({institute ? auditReport.issues.length : '—'})
+            Tüm Kontroller ({hasActiveRules ? auditReport.issues.length : '—'})
           </button>
 
           <button
@@ -124,7 +116,7 @@ export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
             }`}
           >
             <XCircle className="w-3.5 h-3.5" />
-            <span>Kritik ({institute ? auditReport.summaryStats.critical : '—'})</span>
+            <span>Kritik ({hasActiveRules ? auditReport.summaryStats.critical : '—'})</span>
           </button>
 
           <button
@@ -137,7 +129,7 @@ export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
             }`}
           >
             <AlertTriangle className="w-3.5 h-3.5" />
-            <span>Uyarılar ({institute ? auditReport.summaryStats.warning : '—'})</span>
+            <span>Uyarılar ({hasActiveRules ? auditReport.summaryStats.warning : '—'})</span>
           </button>
 
           <button
@@ -150,7 +142,7 @@ export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
             }`}
           >
             <Info className="w-3.5 h-3.5" />
-            <span>Manuel Kontrol ({institute ? auditReport.summaryStats.info : '—'})</span>
+            <span>Manuel Kontrol ({hasActiveRules ? auditReport.summaryStats.info : '—'})</span>
           </button>
 
           <button
@@ -163,23 +155,8 @@ export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
             }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Uyumlu ({institute ? auditReport.summaryStats.success : '—'})</span>
+            <span>Uyumlu ({hasActiveRules ? auditReport.summaryStats.success : '—'})</span>
           </button>
-
-          {aiResult && (
-            <button
-              type="button"
-              onClick={() => onFilterChange('ai')}
-              className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1 sm:gap-1.5 cursor-pointer shrink-0 whitespace-nowrap ${
-                activeFilter === 'ai'
-                  ? 'bg-violet-600 text-white shadow-xs'
-                  : 'bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-900/60 hover:bg-violet-100 dark:hover:bg-violet-900/40'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Yapay Zeka Raporu</span>
-            </button>
-          )}
         </div>
 
         {(canScrollFiltersLeft || canScrollFiltersRight) && (
@@ -200,60 +177,50 @@ export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
         )}
       </div>
 
-      {/* Reminder when no institute is selected */}
-      {!institute ? (
+      {/* Reminder when no rules are configured */}
+      {!hasActiveRules ? (
         <div className="bg-amber-50/90 dark:bg-amber-950/40 border border-amber-300/80 dark:border-amber-800/60 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-amber-950 dark:text-amber-200 shadow-xs">
           <div className="flex items-start sm:items-center space-x-3.5 min-w-0">
             <div className="p-3 bg-amber-500 text-white rounded-xl flex-shrink-0 shadow-xs">
-              <AlertTriangle className="w-6 h-6" />
+              <Sliders className="w-6 h-6" />
             </div>
             <div>
               <h4 className="font-bold text-sm text-amber-950 dark:text-amber-100 flex items-center gap-2">
-                <span>Belge Yüklendi — Lütfen Enstitünüzü Seçin</span>
+                <span>Sol Panelden Kuralları Belirleyin</span>
                 <span className="text-[10px] bg-amber-200/80 dark:bg-amber-900/80 text-amber-900 dark:text-amber-200 px-2 py-0.5 rounded-md font-semibold">
-                  Gerekli Adım
+                  Kural Bekleniyor
                 </span>
               </h4>
               <p className="text-xs text-amber-900 dark:text-amber-300 mt-1 leading-relaxed">
-                Tez belgeniz başarıyla yüklendi. Ancak kenar boşlukları, punto, satır aralığı ve
-                başlık hiyerarşisinin üniversitenizin resmi kılavuzuna göre kesin olarak
-                denetlenip raporlanabilmesi için lütfen bağlı olduğunuz enstitüyü seçiniz.
+                Belgeniz başarıyla yüklendi ve ayrıştırıldı. Kenar boşlukları, yazı tipi, punto, satır aralığı
+                veya başlıkları denetlemek için sol paneldeki form alanlarını doldurabilirsiniz.
+                Girdiğiniz kurallar anında canlı olarak denetlenecektir.
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onOpenInstituteModal}
-            className="px-5 py-3 bg-amber-700 dark:bg-amber-600 hover:bg-amber-800 dark:hover:bg-amber-500 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center space-x-2 flex-shrink-0 cursor-pointer w-full sm:w-auto justify-center hover:scale-105"
-          >
-            <Building2 className="w-4 h-4" />
-            <span>Enstitü Kılavuzu Seç</span>
-          </button>
+          {onOpenRulePanel && (
+            <button
+              type="button"
+              onClick={onOpenRulePanel}
+              className="px-5 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center space-x-2 flex-shrink-0 cursor-pointer w-full sm:w-auto justify-center hover:scale-105"
+            >
+              <Sliders className="w-4 h-4" />
+              <span>Kuralları Aç</span>
+            </button>
+          )}
         </div>
       ) : (
-        <>
-          {activeFilter === 'ai' && aiResult && (
-            <AiFeedbackSection
-              aiResult={aiResult}
-              onExportPdf={onExportPdf}
-              onExportMarkdown={onExportMarkdown}
-            />
-          )}
-
-          {activeFilter !== 'ai' && (
-            <div className="space-y-3">
-              {filteredIssues.length === 0 ? (
-                <div className="text-center py-8 text-xs text-slate-500 dark:text-slate-400">
-                  Bu filtrede görüntülenecek denetim maddesi bulunmuyor.
-                </div>
-              ) : (
-                filteredIssues.map((issue) => (
-                  <AuditIssueCard key={issue.id} issue={issue} />
-                ))
-              )}
+        <div className="space-y-3">
+          {filteredIssues.length === 0 ? (
+            <div className="text-center py-8 text-xs text-slate-500 dark:text-slate-400">
+              Bu filtrede görüntülenecek denetim maddesi bulunmuyor.
             </div>
+          ) : (
+            filteredIssues.map((issue) => (
+              <AuditIssueCard key={issue.id} issue={issue} />
+            ))
           )}
-        </>
+        </div>
       )}
     </div>
   );

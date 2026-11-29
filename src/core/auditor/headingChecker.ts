@@ -1,11 +1,24 @@
 import {
-  InstituteRules,
+  DocumentRules,
   AuditIssue,
-  ThesisAnalysisState,
+  DocumentAnalysisState,
   HeadingLevelDetail,
   DetectedHeadingInfo,
-} from '../../types/thesis';
+} from '../../types/document';
 import { normalizeCaseRule, normalizeAlignment, evaluateNumericRule } from './ruleNormalizer';
+
+function hasAnyRuleSet(rule: HeadingLevelDetail): boolean {
+  return Boolean(
+    rule.size_pt.exact !== null && rule.size_pt.exact !== undefined ||
+    rule.bold?.exact !== null && rule.bold?.exact !== undefined ||
+    rule.italic?.exact !== null && rule.italic?.exact !== undefined ||
+    (rule.case?.allowed && rule.case.allowed.length > 0) ||
+    (rule.alignment?.allowed && rule.alignment.allowed.length > 0) ||
+    rule.space_before_pt?.exact !== null && rule.space_before_pt?.exact !== undefined ||
+    rule.space_after_pt?.exact !== null && rule.space_after_pt?.exact !== undefined ||
+    rule.page_break_before?.exact !== null && rule.page_break_before?.exact !== undefined
+  );
+}
 
 function checkHeadingLevel(
   level: 1 | 2 | 3 | 4,
@@ -13,7 +26,7 @@ function checkHeadingLevel(
   detectedList: DetectedHeadingInfo[],
   issues: AuditIssue[]
 ): void {
-  if (!rule) return;
+  if (!rule || !hasAnyRuleSet(rule)) return;
 
   const isL1 = level === 1;
   const severityOnError = isL1 ? 'critical' : 'warning';
@@ -25,24 +38,25 @@ function checkHeadingLevel(
         id: 'heading_l1_missing_warn',
         category: 'headings',
         severity: 'warning',
-        title: '1. Düzey Ana Bölüm Başlığı Tespit Edilemedi',
+        title: '1. Düzey Ana Başlık Tespit Edilemedi',
         description:
-          'Belgede standart 1. Düzey ana bölüm başlığı (örn: BÖLÜM 1, 1. GİRİŞ, KAYNAKÇA vb.) tespit edilemedi.',
-        ruleExpected: '1. Düzey Ana Bölüm Başlıkları Mevcut',
+          'Belgede standart 1. Düzey ana başlık tespit edilemedi.',
+        ruleExpected: '1. Düzey Başlıklar Mevcut',
         actualValue: '1. Düzey Başlık Bulunamadı',
-        location: 'Ana Bölüm Başlıkları',
-        fixInstructions: "Word'de ana bölüm başlıklarınıza 'Başlık 1' stilini uygulayın.",
+        location: 'Ana Başlıklar',
+        fixInstructions: "Word'de ana başlıklarınıza 'Başlık 1' stilini uygulayın.",
       });
-    } else if (level === 2) {
-      const sizeEval = evaluateNumericRule(undefined, rule.size_pt, 'pt', 0.1);
-      if (sizeEval.isSpecified) {
+    } else {
+      const hasSizeRule = rule.size_pt && (rule.size_pt.exact !== null || rule.size_pt.min !== null || rule.size_pt.max !== null);
+      if (hasSizeRule) {
+        const sizeEval = evaluateNumericRule(undefined, rule.size_pt, 0.1);
         issues.push({
-          id: 'heading_l2_info',
+          id: `heading_l${level}_info`,
           category: 'headings',
           severity: 'info',
-          title: '2. Düzey Alt Başlık Tespit Edilmedi (Bilgi)',
+          title: `${levelLabel} Tespit Edilmedi (Bilgi)`,
           description:
-            'Belgede 2. düzey alt başlık tespit edilmedi. Kullanılması durumunda kılavuz standardı geçerlidir.',
+            `Belgede ${level}. düzey alt başlık tespit edilmedi. Kullanılması durumunda belirlenen kurallar geçerlidir.`,
           ruleExpected: `${sizeEval.expectedText}${rule.bold?.exact ? ', Kalın' : ''}`,
           actualValue: 'Tespit Edilmedi',
           fixInstructions: 'Alt başlık kullanmıyorsanız değişiklik gerekmiyor.',
@@ -52,9 +66,7 @@ function checkHeadingLevel(
     return;
   }
 
-  let levelHasError = false;
-
-  // 1. Check Case (only when rule explicitly specifies allowed case)
+  // 1. Check Case
   const allowedCases = (rule.case?.allowed || [])
     .map((c) => normalizeCaseRule(c))
     .filter((c): c is NonNullable<typeof c> => Boolean(c));
@@ -70,7 +82,6 @@ function checkHeadingLevel(
       : allowedCases.join(' / ');
 
     if (violatingHeading) {
-      levelHasError = true;
       issues.push({
         id: `heading_l${level}_case_error`,
         category: 'headings',
@@ -82,13 +93,13 @@ function checkHeadingLevel(
         location: `Başlık: ${violatingHeading.text}`,
         fixInstructions: `Word'de: Başlık metnini seçip Shift + F3 ile '${expectedCaseLabel}' düzenine getirin.`,
       });
-    } else if (isL1) {
+    } else {
       issues.push({
-        id: 'heading_l1_case_ok',
+        id: `heading_l${level}_case_ok`,
         category: 'headings',
         severity: 'success',
-        title: '1. Düzey Başlık Harf Düzeni Kuralına Uygun',
-        description: `Ana bölüm başlıkları (${detectedList.length} adet) ${expectedCaseLabel} kuralına tam olarak uymaktadır.`,
+        title: `${levelLabel} Harf Düzeni Uygun`,
+        description: `${levelLabel} metinleri (${detectedList.length} adet) ${expectedCaseLabel} kuralına uygundur.`,
         ruleExpected: expectedCaseLabel,
         actualValue: expectedCaseLabel,
         fixInstructions: 'Değişiklik gerekmiyor.',
@@ -96,11 +107,10 @@ function checkHeadingLevel(
     }
   }
 
-  // 2. Check Bold (only when rule explicitly specifies bold.exact)
+  // 2. Check Bold
   if (rule.bold?.exact === true) {
     const nonBold = detectedList.find((h) => h.bold === false);
     if (nonBold) {
-      levelHasError = true;
       issues.push({
         id: `heading_l${level}_bold_error`,
         category: 'headings',
@@ -111,149 +121,150 @@ function checkHeadingLevel(
         actualValue: 'Normal (Kalın Değil)',
         location: nonBold.text,
         fixInstructions:
-          "Word'de başlık metnini seçip Ctrl + K (veya Giriş sekmesinden Kalın) uygulayın.",
+          "Word'de başlık metnini seçip Kalın (Ctrl + K) uygulayın.",
+      });
+    } else {
+      issues.push({
+        id: `heading_l${level}_bold_ok`,
+        category: 'headings',
+        severity: 'success',
+        title: `${levelLabel} Kalınlık Uygun`,
+        description: `${levelLabel} metinleri belirlenen Kalın kuralına uygundur.`,
+        ruleExpected: 'Kalın (Bold)',
+        actualValue: 'Kalın (Bold)',
+        fixInstructions: 'Değişiklik gerekmiyor.',
       });
     }
   } else if (rule.bold?.exact === false) {
     const wronglyBold = detectedList.find((h) => h.bold === true);
     if (wronglyBold) {
-      levelHasError = true;
       issues.push({
         id: `heading_l${level}_bold_error`,
         category: 'headings',
-        severity: 'warning',
-        title: `${levelLabel} Kalın Olmamalıdır`,
-        description: `Kılavuza göre ${levelLabel} kalın (bold) yazılmamalıdır. Algılanan: "${wronglyBold.text}".`,
+        severity: severityOnError,
+        title: `${levelLabel} Kalın Olmamalı`,
+        description: `${levelLabel} normal (kalın değil) olmalıdır. Algılanan: "${wronglyBold.text}".`,
         ruleExpected: 'Normal (Kalın Değil)',
         actualValue: 'Kalın (Bold)',
         location: wronglyBold.text,
-        fixInstructions: "Word'de başlık metninin kalın (bold) özelliğini kaldırın.",
+        fixInstructions: "Word'de başlıktan Kalın stilini kaldırın.",
       });
     }
   }
 
-  // 3. Check Alignment (only when rule explicitly specifies alignment)
-  const allowedAlignments = (rule.alignment?.allowed || [])
-    .map((a) => normalizeAlignment(a))
-    .filter((a): a is NonNullable<typeof a> => Boolean(a));
-
-  if (allowedAlignments.length > 0) {
-    const wrongAlign = detectedList.find((h) => {
-      const actualNorm = normalizeAlignment(h.alignment);
-      return actualNorm && !allowedAlignments.includes(actualNorm);
-    });
-    if (wrongAlign) {
-      levelHasError = true;
-      const expectedAlignLabel = allowedAlignments.includes('center')
-        ? 'Ortalı (Center)'
-        : allowedAlignments.includes('left')
-        ? 'Sola Yaslı (Left)'
-        : allowedAlignments.join(' / ');
+  // 3. Check Italic
+  if (rule.italic?.exact === true) {
+    const nonItalic = detectedList.find((h) => h.italic === false);
+    if (nonItalic) {
       issues.push({
-        id: `heading_l${level}_align_error`,
+        id: `heading_l${level}_italic_error`,
         category: 'headings',
-        severity: 'warning',
-        title: `${levelLabel} Hizalama Uyuşmazlığı`,
-        description: `${levelLabel} ${expectedAlignLabel} hizalanmalıdır. Algılanan: "${wrongAlign.text}" (${wrongAlign.alignment}).`,
-        ruleExpected: expectedAlignLabel,
-        actualValue: wrongAlign.alignment || 'Belirsiz',
-        location: wrongAlign.text,
-        fixInstructions: `Word'de başlığı '${expectedAlignLabel}' olarak hizalayın.`,
+        severity: severityOnError,
+        title: `${levelLabel} İtalik (Eğik) Yazılmamış`,
+        description: `${levelLabel} italik olmalıdır. Algılanan: "${nonItalic.text}".`,
+        ruleExpected: 'İtalik (Italic)',
+        actualValue: 'Düz (İtalik Değil)',
+        location: nonItalic.text,
+        fixInstructions: "Word'de başlığa İtalik uygulayın.",
       });
     }
   }
 
-  // 4. Check Font Size (exact or min/max range)
-  const sampleEval = evaluateNumericRule(detectedList[0]?.fontSizePt, rule.size_pt, 'pt', 0.1);
-  if (sampleEval.isSpecified) {
+  // 4. Check Font Size (Punto)
+  if (rule.size_pt.exact !== null && rule.size_pt.exact !== undefined) {
+    const expectedSize = rule.size_pt.exact;
     const wrongSizeHeading = detectedList.find(
-      (h) =>
-        h.fontSizePt !== undefined &&
-        !evaluateNumericRule(h.fontSizePt, rule.size_pt, 'pt', 0.1).isMatch
+      (h) => h.fontSizePt && Math.abs(h.fontSizePt - expectedSize) > 0.1
     );
 
     if (wrongSizeHeading) {
-      levelHasError = true;
       issues.push({
-        id: isL1 ? 'heading_l1_size_error' : `heading_l${level}_size_error`,
+        id: `heading_l${level}_size_error`,
         category: 'headings',
         severity: severityOnError,
-        title: `${levelLabel} Punto Uyuşmazlığı`,
-        description: `${levelLabel} yazı boyutu ${sampleEval.expectedText} olmalıdır. Algılanan: ${wrongSizeHeading.fontSizePt} pt ("${wrongSizeHeading.text}").`,
-        ruleExpected: sampleEval.expectedText,
+        title: `${levelLabel} Yazı Boyutu (Punto) Uyuşmazlığı`,
+        description: `${levelLabel} tam olarak ${expectedSize} pt olmalıdır. Algılanan: "${wrongSizeHeading.text}" (${wrongSizeHeading.fontSizePt} pt).`,
+        ruleExpected: `${expectedSize} pt`,
         actualValue: `${wrongSizeHeading.fontSizePt} pt`,
         location: wrongSizeHeading.text,
-        fixInstructions: `Word'de Başlık ${level} stilinin yazı boyutunu ${sampleEval.expectedText} olarak ayarlayın.`,
+        fixInstructions: `Word'de başlık puntosunu '${expectedSize} pt' olarak ayarlayın.`,
       });
-    } else if (isL1) {
+    } else {
       issues.push({
-        id: 'heading_l1_size_ok',
+        id: `heading_l${level}_size_ok`,
         category: 'headings',
         severity: 'success',
-        title: '1. Düzey Başlık Yazı Boyutu Uygun',
-        description: `1. Düzey başlıklar (${detectedList.length} adet) enstitü standardı olan ${sampleEval.expectedText} ile uyumludur.`,
-        ruleExpected: sampleEval.expectedText,
-        actualValue: `${detectedList[0]?.fontSizePt} pt`,
+        title: `${levelLabel} Yazı Boyutu Uygun`,
+        description: `${levelLabel} metinleri (${detectedList.length} adet) ${expectedSize} pt kuralına uygundur.`,
+        ruleExpected: `${expectedSize} pt`,
+        actualValue: `${expectedSize} pt`,
         fixInstructions: 'Değişiklik gerekmiyor.',
       });
     }
   }
 
-  // For L2, L3, L4 emit a single consolidated success card if at least one rule was checked and all passed
-  const hasAnyRule =
-    sampleEval.isSpecified ||
-    allowedCases.length > 0 ||
-    allowedAlignments.length > 0 ||
-    rule.bold?.exact !== null;
+  // 5. Check Alignment
+  if (rule.alignment?.allowed && rule.alignment.allowed.length > 0) {
+    const targetAlign = normalizeAlignment(rule.alignment.allowed[0]);
+    const alignLabel =
+      targetAlign === 'center'
+        ? 'Ortalı'
+        : targetAlign === 'justified'
+        ? 'İki Yana Yaslı'
+        : targetAlign === 'right'
+        ? 'Sağa Yaslı'
+        : 'Sola Yaslı';
 
-  if (!isL1 && !levelHasError && hasAnyRule) {
-    issues.push({
-      id: `heading_l${level}_check_ok`,
-      category: 'headings',
-      severity: 'success',
-      title: `${levelLabel} Yapısı Uygun`,
-      description: `${levelLabel} (${detectedList.length} adet tespit edildi) kılavuz standartlarına uygundur.`,
-      ruleExpected: `${sampleEval.isSpecified ? sampleEval.expectedText : 'Standart'}${
-        rule.bold?.exact ? ', Kalın' : ''
-      }`,
-      actualValue: `${detectedList[0]?.fontSizePt ?? 12} pt`,
-      fixInstructions: 'Değişiklik gerekmiyor.',
-    });
+    const wrongAlignHeading = detectedList.find(
+      (h) => h.alignment && normalizeAlignment(h.alignment) !== targetAlign
+    );
+
+    if (wrongAlignHeading) {
+      issues.push({
+        id: `heading_l${level}_alignment_error`,
+        category: 'headings',
+        severity: 'warning',
+        title: `${levelLabel} Hizalama Uyuşmazlığı`,
+        description: `${levelLabel} '${alignLabel}' hizalanmalıdır. Algılanan: "${wrongAlignHeading.text}".`,
+        ruleExpected: alignLabel,
+        actualValue: wrongAlignHeading.alignment || 'Farklı Hizalama',
+        location: wrongAlignHeading.text,
+        fixInstructions: `Word'de başlık hizalamasını '${alignLabel}' yapın.`,
+      });
+    } else {
+      issues.push({
+        id: `heading_l${level}_alignment_ok`,
+        category: 'headings',
+        severity: 'success',
+        title: `${levelLabel} Hizalama Uygun`,
+        description: `${levelLabel} metinleri belirlenen '${alignLabel}' kuralına uygundur.`,
+        ruleExpected: alignLabel,
+        actualValue: alignLabel,
+        fixInstructions: 'Değişiklik gerekmiyor.',
+      });
+    }
   }
 }
 
 export function checkHeadings(
-  state: ThesisAnalysisState,
-  rules: InstituteRules
+  state: DocumentAnalysisState,
+  rules: DocumentRules
 ): AuditIssue[] {
   const issues: AuditIssue[] = [];
-  const headings = rules.heading_system;
-  const headingsList = state.fileInfo.headings || [];
+  const headingRules = rules.heading_system?.levels;
+  if (!headingRules) return issues;
 
-  checkHeadingLevel(
-    1,
-    headings?.levels?.level_1,
-    headingsList.filter((h) => h.level === 1),
-    issues
-  );
-  checkHeadingLevel(
-    2,
-    headings?.levels?.level_2,
-    headingsList.filter((h) => h.level === 2),
-    issues
-  );
-  checkHeadingLevel(
-    3,
-    headings?.levels?.level_3,
-    headingsList.filter((h) => h.level === 3),
-    issues
-  );
-  checkHeadingLevel(
-    4,
-    headings?.levels?.level_4,
-    headingsList.filter((h) => h.level === 4),
-    issues
-  );
+  const detectedHeadings = state.fileInfo.headings || [];
+
+  const l1List = detectedHeadings.filter((h) => h.level === 1);
+  const l2List = detectedHeadings.filter((h) => h.level === 2);
+  const l3List = detectedHeadings.filter((h) => h.level === 3);
+  const l4List = detectedHeadings.filter((h) => h.level === 4);
+
+  checkHeadingLevel(1, headingRules.level_1, l1List, issues);
+  checkHeadingLevel(2, headingRules.level_2, l2List, issues);
+  checkHeadingLevel(3, headingRules.level_3, l3List, issues);
+  checkHeadingLevel(4, headingRules.level_4, l4List, issues);
 
   return issues;
 }

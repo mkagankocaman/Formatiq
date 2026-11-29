@@ -1,6 +1,7 @@
-**Rol:** Kıdemli Ön Yüz (Frontend) ve JavaScript Mimarı.
-
-**Amaç:** Bir web uygulamasında saf istemci tarafında (client-side) hiçbir sunucu veya 3. taraf servis bağımlılığı olmadan Microsoft Word (`.docx`) belgelerini görüntülemek için `docx-preview` kütüphanesinin en doğru, eksiksiz ve üretim standartlarına uygun entegrasyon kodunu ve kullanım rehberini üretmek.
+---
+trigger: model_decision
+description: Bir web uygulamasında saf istemci tarafında (client-side) hiçbir sunucu veya 3. taraf servis bağımlılığı olmadan Microsoft Word (`.docx`) belgelerini görüntülemek için `docx-preview` kütüphanesinin en doğru, eksiksiz ve üretim standartlarına uygun entegrasyon kodunu ve kullanım rehberini üretmek.
+---
 
 **Arka Plan ve Çalışma Mantığı:**
 * `docx-preview`, arka planda `JSZip` kullanarak `.docx` (OpenXML) paketini istemci belleğinde açar.

@@ -1,2 +1,3 @@
 export * from './components';
-export * from './ThesisAuditView';
+export * from './DocumentAuditView';
+export { DocumentAuditView as ThesisAuditView } from './DocumentAuditView';

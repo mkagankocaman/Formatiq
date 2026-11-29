@@ -1,8 +1,8 @@
 import React from 'react';
-import { InstituteRules, AuditIssue } from '../../../types/thesis';
+import { DocumentRules, AuditIssue } from '../../../types/document';
 
 export interface SimulatedPaperProps {
-  rules?: InstituteRules | null;
+  rules?: DocumentRules | null;
   marginLeftMm: number;
   marginRightMm: number;
   marginTopMm: number;
@@ -26,7 +26,7 @@ export const SimulatedPaper: React.FC<SimulatedPaperProps> = ({
   lineSpacing,
   issues = [],
   hasFile = false,
-  scale
+  scale,
 }) => {
   // A4 proportions in mm: 210 x 297
   const baseWidth = 420;
@@ -57,157 +57,131 @@ export const SimulatedPaper: React.FC<SimulatedPaperProps> = ({
         width: `${baseWidth}px`,
         height: `${baseHeight}px`,
         transform: `scale(${scale})`,
-        transformOrigin: 'top center'
+        transformOrigin: 'top center',
       }}
     >
-      {/* Top Margin Indicator Zone */}
+      {/* Top Margin Boundary */}
       <div
-        className={`absolute top-0 left-0 right-0 border-b border-dashed flex items-center justify-center text-[10px] font-bold ${
-          isTopValid
-            ? 'bg-blue-500/10 border-blue-400 text-blue-800 dark:text-blue-300'
-            : 'bg-red-500/15 border-red-500 text-red-700 dark:text-red-300'
-        }`}
+        className="absolute left-0 right-0 top-0 border-b border-dashed border-indigo-400/60 dark:border-indigo-500/60 bg-indigo-50/20 dark:bg-indigo-950/20 pointer-events-none flex items-center justify-center"
         style={{ height: `${topPercent}%` }}
       >
-        <span>
-          Üst: {marginTopMm} mm {!isTopValid && `(Beklenen: ${reqTop} mm)`}
+        <span
+          className={`text-[9px] font-mono px-1.5 py-0.5 rounded ${
+            isTopValid
+              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300'
+              : 'bg-rose-100 text-rose-800 dark:bg-rose-900/60 dark:text-rose-300'
+          }`}
+        >
+          Üst: {marginTopMm} mm
         </span>
       </div>
 
-      {/* Bottom Margin Indicator Zone */}
+      {/* Bottom Margin Boundary */}
       <div
-        className={`absolute bottom-0 left-0 right-0 border-t border-dashed flex items-center justify-center text-[10px] font-bold ${
-          isBottomValid
-            ? 'bg-blue-500/10 border-blue-400 text-blue-800 dark:text-blue-300'
-            : 'bg-red-500/15 border-red-500 text-red-700 dark:text-red-300'
-        }`}
+        className="absolute left-0 right-0 bottom-0 border-t border-dashed border-indigo-400/60 dark:border-indigo-500/60 bg-indigo-50/20 dark:bg-indigo-950/20 pointer-events-none flex items-center justify-center"
         style={{ height: `${bottomPercent}%` }}
       >
-        <span>
-          Alt: {marginBottomMm} mm {!isBottomValid && `(Beklenen: ${reqBottom} mm)`}
+        <span
+          className={`text-[9px] font-mono px-1.5 py-0.5 rounded ${
+            isBottomValid
+              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300'
+              : 'bg-rose-100 text-rose-800 dark:bg-rose-900/60 dark:text-rose-300'
+          }`}
+        >
+          Alt: {marginBottomMm} mm
         </span>
       </div>
 
-      {/* Left Margin Indicator Zone */}
+      {/* Left Margin Boundary */}
       <div
-        className={`absolute top-0 bottom-0 left-0 border-r border-dashed flex items-center justify-center text-[10px] font-bold ${
-          isLeftValid
-            ? 'bg-blue-500/10 border-blue-400 text-blue-800 dark:text-blue-300'
-            : 'bg-red-500/15 border-red-500 text-red-700 dark:text-red-300'
-        }`}
-        style={{
-          width: `${leftPercent}%`,
-          top: `${topPercent}%`,
-          bottom: `${bottomPercent}%`
-        }}
+        className="absolute left-0 top-0 bottom-0 border-r border-dashed border-indigo-400/60 dark:border-indigo-500/60 bg-indigo-50/20 dark:bg-indigo-950/20 pointer-events-none flex items-center justify-center"
+        style={{ width: `${leftPercent}%` }}
       >
-        <span className="transform -rotate-90 whitespace-nowrap">
-          Sol (Cilt): {marginLeftMm} mm {!isLeftValid && `(${reqLeft}mm)`}
+        <span
+          className={`text-[9px] font-mono px-1.5 py-0.5 rounded -rotate-90 whitespace-nowrap ${
+            isLeftValid
+              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300'
+              : 'bg-rose-100 text-rose-800 dark:bg-rose-900/60 dark:text-rose-300'
+          }`}
+        >
+          Sol: {marginLeftMm} mm
         </span>
       </div>
 
-      {/* Right Margin Indicator Zone */}
+      {/* Right Margin Boundary */}
       <div
-        className={`absolute top-0 bottom-0 right-0 border-l border-dashed flex items-center justify-center text-[10px] font-bold ${
-          isRightValid
-            ? 'bg-blue-500/10 border-blue-400 text-blue-800 dark:text-blue-300'
-            : 'bg-red-500/15 border-red-500 text-red-700 dark:text-red-300'
-        }`}
-        style={{
-          width: `${rightPercent}%`,
-          top: `${topPercent}%`,
-          bottom: `${bottomPercent}%`
-        }}
+        className="absolute right-0 top-0 bottom-0 border-l border-dashed border-indigo-400/60 dark:border-indigo-500/60 bg-indigo-50/20 dark:bg-indigo-950/20 pointer-events-none flex items-center justify-center"
+        style={{ width: `${rightPercent}%` }}
       >
-        <span className="transform rotate-90 whitespace-nowrap">
-          Sağ: {marginRightMm} mm {!isRightValid && `(${reqRight}mm)`}
+        <span
+          className={`text-[9px] font-mono px-1.5 py-0.5 rounded rotate-90 whitespace-nowrap ${
+            isRightValid
+              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300'
+              : 'bg-rose-100 text-rose-800 dark:bg-rose-900/60 dark:text-rose-300'
+          }`}
+        >
+          Sağ: {marginRightMm} mm
         </span>
       </div>
 
-      {/* Printable Body Content Area */}
+      {/* Printable Body Content Simulation Area */}
       <div
-        className="absolute bg-white dark:bg-[#0f172a] shadow-inner p-3.5 flex flex-col justify-between overflow-hidden"
+        className="absolute overflow-hidden p-3 flex flex-col justify-between"
         style={{
           top: `${topPercent}%`,
           bottom: `${bottomPercent}%`,
           left: `${leftPercent}%`,
-          right: `${rightPercent}%`
+          right: `${rightPercent}%`,
+          fontFamily: fontFamily || 'Times New Roman, serif',
         }}
       >
-        {/* Simulated Document Typography Content */}
         <div className="space-y-2">
           {/* Simulated H1 Heading */}
-          <div className="text-center pb-1 border-b border-slate-200 dark:border-slate-700">
-            <span
-              className="font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100 block truncate"
+          <div className="border-b pb-1 border-slate-200 dark:border-slate-700">
+            <h1
+              className="font-bold text-slate-800 dark:text-slate-100 leading-tight"
               style={{
-                fontFamily: fontFamily || 'Times New Roman',
-                fontSize: `${Math.max(10, (Number(fontSizePt) || 12) + 2)}px`
+                fontSize: `${Math.max(10, ((Number(fontSizePt) || 12) + 2) * 0.8)}px`,
               }}
             >
-              1. BÖLÜM: GİRİŞ VE KURAMSAL ÇERÇEVE
-            </span>
+              1. BÖLÜM: GİRİŞ VE METODOLOJİ
+            </h1>
           </div>
 
-          {/* Simulated H2 Subheading */}
-          <div className="pt-1">
-            <span
-              className="font-bold text-slate-700 dark:text-slate-200 block truncate"
-              style={{
-                fontFamily: fontFamily || 'Times New Roman',
-                fontSize: `${Math.max(9, (Number(fontSizePt) || 12))}px`
-              }}
-            >
-              1.1. Araştırmanın Amacı ve Önemi
-            </span>
-          </div>
-
-          {/* Simulated Paragraph Text Blocks */}
+          {/* Simulated Paragraph Lines */}
           <div
-            className="text-justify text-slate-600 dark:text-slate-300 space-y-1.5"
+            className="space-y-1.5 text-slate-600 dark:text-slate-300"
             style={{
-              fontFamily: fontFamily || 'Times New Roman',
-              fontSize: `${Math.max(8, (Number(fontSizePt) || 12) - 3)}px`,
-              lineHeight: `${Number(lineSpacing) || 1.5}`
+              fontSize: `${Math.max(8, (Number(fontSizePt) || 12) * 0.75)}px`,
+              lineHeight: Number(lineSpacing) || 1.5,
             }}
           >
-            <p className="indent-4 leading-relaxed">
-              Bu çalışma, yükseköğretim kurumlarında hazırlanan lisansüstü tez belgelerinin enstitü format kılavuzlarına tam uyumluluğunu sağlamak amacıyla geliştirilen otomatik denetim mimarisini modellemektedir. Belge kenar boşlukları, yazı tipi ailesi ve satır aralıkları simüle edilmiştir.
+            <p className="indent-4 text-justify">
+              Bu simülasyon ekranında, belirlediğiniz kenar boşlukları ve tipografi kurallarının
+              sayfa üzerindeki oranları birebir A4 oranlarında görselleştirilir.
             </p>
-            <p className="indent-4 leading-relaxed">
-              Akademik yazım standartlarında belirlenen sol kenar (cilt payı), sağ, üst ve alt marjların milimetrik hassasiyette korunması, tez basım ve ciltleme aşamalarında metin kayıplarını engellemektedir.
+            <p className="indent-4 text-justify">
+              Sol marj (cilt payı), sağ marj, üst ve alt bilgi alanları belirlenen kurallara uygun
+              olduğunda yeşil rozetle doğrulanır.
             </p>
-          </div>
-
-          {/* Simulated APA Table */}
-          <div className="pt-2">
-            <div className="text-[8px] font-bold text-slate-700 dark:text-slate-300 pb-0.5">
-              Tablo 1.1. Enstitü Biçim Parametreleri Kıyaslama Özeti
-            </div>
-            <div className="border-t-2 border-b-2 border-slate-700 dark:border-slate-300 py-1 text-[7px] grid grid-cols-3 text-center font-mono">
-              <span className="font-bold">Parametre</span>
-              <span className="font-bold">Uygulanan</span>
-              <span className="font-bold">Kılavuz</span>
-            </div>
-            <div className="border-b-2 border-slate-700 dark:border-slate-300 py-1 text-[7px] grid grid-cols-3 text-center font-mono text-slate-600 dark:text-slate-400">
-              <span>Sol Marj</span>
-              <span>{marginLeftMm} mm</span>
-              <span>{reqLeft} mm</span>
-            </div>
           </div>
         </div>
 
-        {/* Page Number Position Badge */}
-        <div
-          className={`text-[9px] font-mono font-bold text-slate-500 dark:text-slate-400 pt-2 flex ${
-            pageNumPosition === 'top_right'
-              ? 'justify-end order-first pb-2 pt-0'
-              : pageNumPosition === 'bottom_right'
-              ? 'justify-end'
-              : 'justify-center'
-          }`}
-        >
-          <span>- 1 -</span>
+        {/* Page Numbering Simulation */}
+        <div className="pt-2 flex justify-between items-center text-[9px] text-slate-400">
+          <div
+            className={`w-full flex ${
+              pageNumPosition === 'bottom_right'
+                ? 'justify-end'
+                : pageNumPosition === 'bottom_left'
+                ? 'justify-start'
+                : 'justify-center'
+            }`}
+          >
+            <span className="font-mono bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+              1
+            </span>
+          </div>
         </div>
       </div>
     </div>

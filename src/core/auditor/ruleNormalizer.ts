@@ -1,4 +1,4 @@
-import { RuleExactMinMax } from '../../types/thesis';
+import { RuleExactMinMax } from '../../types/document';
 
 export type CanonicalCaseType = 'uppercase' | 'title_case' | 'lowercase';
 export type CanonicalAlignment = 'left' | 'center' | 'right' | 'justified';

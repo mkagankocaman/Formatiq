@@ -1,15 +1,14 @@
 import {
-  InstituteRules,
+  DocumentRules,
   AuditIssue,
   AuditReportResult,
-  ThesisAnalysisState,
-} from '../../types/thesis';
+  DocumentAnalysisState,
+} from '../../types/document';
 import { checkPageMargins } from './marginChecker';
 import { checkTypography } from './typographyChecker';
 import { checkHeadings } from './headingChecker';
 import { checkPageNumbering } from './numberingChecker';
 import { checkVisualElements } from './visualsChecker';
-import { checkBibliography } from './bibliographyChecker';
 import { checkContentConstraints } from './contentChecker';
 import { calculateAuditSummary } from './scoreCalculator';
 
@@ -19,21 +18,16 @@ export * from './typographyChecker';
 export * from './headingChecker';
 export * from './numberingChecker';
 export * from './visualsChecker';
-export * from './bibliographyChecker';
 export * from './contentChecker';
 export * from './scoreCalculator';
 
-export function runThesisAuditEngine(
-  state: ThesisAnalysisState,
-  rules: InstituteRules | null
+export function runDocumentAuditEngine(
+  state: DocumentAnalysisState,
+  rules: DocumentRules | null
 ): AuditReportResult {
   if (!rules) {
     return {
       timestamp: new Date().toISOString(),
-      instituteId: 'none',
-      universityName: 'Seçilmedi',
-      instituteName: 'Seçilmedi',
-      degreeType: state.degreeType,
       issues: [],
       summaryStats: {
         critical: 0,
@@ -51,7 +45,6 @@ export function runThesisAuditEngine(
     ...checkHeadings(state, rules),
     ...checkPageNumbering(state, rules),
     ...checkVisualElements(state, rules),
-    ...checkBibliography(state, rules),
     ...checkContentConstraints(state, rules),
   ];
 
@@ -59,11 +52,9 @@ export function runThesisAuditEngine(
 
   return {
     timestamp: new Date().toISOString(),
-    instituteId: rules.institute_metadata.id,
-    universityName: rules.institute_metadata.university,
-    instituteName: rules.institute_metadata.institute,
-    degreeType: state.degreeType,
     issues,
     summaryStats,
   };
 }
+
+export const runThesisAuditEngine = runDocumentAuditEngine;

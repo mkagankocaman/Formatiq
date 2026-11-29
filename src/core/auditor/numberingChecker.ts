@@ -1,4 +1,4 @@
-import { InstituteRules, AuditIssue, ThesisAnalysisState } from '../../types/thesis';
+import { DocumentRules, AuditIssue, DocumentAnalysisState } from '../../types/document';
 import { isPageNumStyleAllowed } from './ruleNormalizer';
 
 function formatPositionLabel(pos?: string): string {
@@ -21,8 +21,8 @@ function formatPositionLabel(pos?: string): string {
 }
 
 export function checkPageNumbering(
-  state: ThesisAnalysisState,
-  rules: InstituteRules
+  state: DocumentAnalysisState,
+  rules: DocumentRules
 ): AuditIssue[] {
   const issues: AuditIssue[] = [];
   const pageNumbering = rules.page_numbering;
@@ -43,11 +43,11 @@ export function checkPageNumbering(
         category: 'page_numbering',
         severity: 'info',
         title: 'Sayfa Numarası Konumu (Manuel Kontrol)',
-        description: `Belgede üstbilgi/altbilgi (footer/header) XML kaydı üzerinden sayfa numarası konumu otomatik doğrulanamadı. Kılavuza göre sayfa numaraları '${expectedPosLabel}' konumunda olmalıdır.`,
+        description: `Belgede üstbilgi/altbilgi üzerinden sayfa numarası konumu otomatik doğrulanamadı. Belirlenen kurala göre sayfa numaraları '${expectedPosLabel}' konumunda olmalıdır.`,
         ruleExpected: expectedPosLabel,
         actualValue: 'Otomatik Doğrulanamadı – Manuel Kontrol Edin',
         fixInstructions:
-          "Word'de: Ekle > Sayfa Numarası menüsünden sayfa numarası konumunun kılavuza uygun olduğunu kontrol edin.",
+          "Word'de: Ekle > Sayfa Numarası menüsünden sayfa numarası konumunun kurala uygun olduğunu kontrol edin."
       });
     } else {
       const isPosMatch = expectedPos.some(
@@ -68,7 +68,7 @@ export function checkPageNumbering(
           ruleExpected: expectedPosLabel,
           actualValue: formatPositionLabel(detectedPos),
           fixInstructions:
-            "Word'de: Ekle > Sayfa Numarası > Sayfanın Altı / Üstü seçeneğinden doğru konumu belirleyin.",
+            "Word'de: Ekle > Sayfa Numarası > Sayfanın Altı / Üstü seçeneğinden doğru konumu belirleyin."
         });
       } else {
         issues.push({
@@ -78,69 +78,85 @@ export function checkPageNumbering(
           title: 'Sayfa Numaralandırma Konumu Uygun',
           description: `Sayfa numaraları konumu (${formatPositionLabel(
             detectedPos
-          )}) kılavuz standardına uygundur.`,
+          )}) kural standardına uygundur.`,
           ruleExpected: expectedPosLabel,
           actualValue: formatPositionLabel(detectedPos),
-          fixInstructions: 'Değişiklik gerekmiyor.',
+          fixInstructions: 'Değişiklik gerekmiyor.'
         });
       }
     }
   }
 
-  // 2. Preliminary Pages & Main Body Style Check (<w:pgNumType>)
-  const prelimAllowed = pageNumbering.sections?.preliminary_pages?.style?.allowed;
-  const mainAllowed = pageNumbering.sections?.main_body?.style?.allowed;
-
-  if (prelimAllowed && prelimAllowed.length > 0) {
-    const detectedPrelim = detectedPn?.preliminaryStyle;
-    if (!detectedPrelim) {
+  // 2. Page Number Style Check
+  const expectedStyle = pageNumbering.style?.allowed;
+  if (expectedStyle && expectedStyle.length > 0) {
+    const detectedStyle = detectedPn?.style;
+    if (!detectedStyle) {
       issues.push({
-        id: 'page_number_prelim_unverified',
+        id: 'page_number_style_unverified',
         category: 'page_numbering',
         severity: 'info',
-        title: 'Ön Sayfa Numaralandırma Biçimi (Manuel Kontrol)',
-        description:
-          'Ön sayfalarda (Özet, Önsöz, İçindekiler) Romen rakamı (i, ii, iii) ve ana metinde Arap rakamı (1, 2, 3) ayrımı bölüm kesmeleri (w:pgNumType) üzerinden otomatik doğrulanamadı. Lütfen manuel kontrol edin.',
-        ruleExpected: 'Ön Sayfalar: Romen (i, ii, iii) / Ana Metin: 1, 2, 3',
-        actualValue: 'Otomatik Doğrulanamadı – Manuel Kontrol Edin',
-        fixInstructions:
-          "Word'de: Ön sayfalar ile Giriş bölümü arasına 'Düzen > Kesmeler > Sonraki Sayfa' bölüm kesmesi ekleyip sayfa numarası biçimini ayarlayın.",
+        title: 'Sayfa Numarası Biçimi (Manuel Kontrol)',
+        description: `Sayfa numarası biçimi (${expectedStyle.join(
+          ', '
+        )}) otomatik doğrulanamadı. Lütfen Word üzerinden kontrol edin.`,
+        ruleExpected: expectedStyle.join(', '),
+        actualValue: 'Otomatik Doğrulanamadı',
+        fixInstructions: "Word'de: Ekle > Sayfa Numarası > Sayfa Numaralarını Biçimlendir adımını kontrol edin."
       });
-    } else if (!isPageNumStyleAllowed(detectedPrelim, prelimAllowed)) {
+    } else if (!isPageNumStyleAllowed(detectedStyle, expectedStyle)) {
       issues.push({
-        id: 'page_number_prelim_style_error',
+        id: 'page_number_style_diff',
         category: 'page_numbering',
         severity: 'warning',
-        title: 'Ön Sayfa Numarası Biçimi Uyuşmazlığı',
-        description: `Kılavuza göre ön sayfalar [${prelimAllowed.join(
+        title: 'Sayfa Numarası Biçimi Uyuşmazlığı',
+        description: `Sayfa numarası biçimi [${expectedStyle.join(
           ', '
-        )}] biçiminde numaralandırılmalıdır. Algılanan: ${detectedPrelim}.`,
-        ruleExpected: prelimAllowed.join(', '),
-        actualValue: detectedPrelim,
-        fixInstructions:
-          "Word'de: Ön bölümde Ekle > Sayfa Numarası > Sayfa Numaralarını Biçimlendir penceresinden küçük Romen rakamını (i, ii, iii) seçin.",
+        )}] olmalıdır. Algılanan: ${detectedStyle}.`,
+        ruleExpected: expectedStyle.join(', '),
+        actualValue: detectedStyle,
+        fixInstructions: "Word'de: Sayfa Numaralarını Biçimlendir seçeneğinden doğru sayı biçimini seçin."
       });
     } else {
-      const isMainOk =
-        !mainAllowed ||
-        !detectedPn?.mainBodyStyle ||
-        isPageNumStyleAllowed(detectedPn.mainBodyStyle as any, mainAllowed);
+      issues.push({
+        id: 'page_number_style_ok',
+        category: 'page_numbering',
+        severity: 'success',
+        title: 'Sayfa Numarası Biçimi Uygun',
+        description: `Sayfa numarası stili (${detectedStyle}) belirlenen kurala uygundur.`,
+        ruleExpected: expectedStyle.join(', '),
+        actualValue: detectedStyle,
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    }
+  }
 
-      if (isMainOk) {
-        issues.push({
-          id: 'page_number_sections_ok',
-          category: 'page_numbering',
-          severity: 'success',
-          title: 'Ön Sayfa ve Ana Metin Numaralandırma Biçimi Uygun',
-          description:
-            'Bölüm özelliklerinde (w:pgNumType) ön sayfalar için Romen rakamı ve ana metin için Arap rakamı ayrımı doğrulanmıştır.',
-          ruleExpected: `${prelimAllowed.join(', ')} / ${mainAllowed?.join(', ') || 'arabic'}`,
-          actualValue: `${detectedPrelim}${
-            detectedPn?.mainBodyStyle ? ` / ${detectedPn.mainBodyStyle}` : ''
-          }`,
-          fixInstructions: 'Değişiklik gerekmiyor.',
-        });
-      }
+  // 3. Hide on First Page Check
+  if (pageNumbering.hide_on_first_page?.exact === true) {
+    if (detectedPn?.hasNumberOnFirstPage === true) {
+      issues.push({
+        id: 'page_number_first_page_warn',
+        category: 'page_numbering',
+        severity: 'warning',
+        title: 'İlk Sayfada Sayfa Numarası Gizlenmeli',
+        description:
+          'Kural gereğince belgenin ilk sayfasında sayfa numarası görünmemelidir.',
+        ruleExpected: 'İlk Sayfada Farklı (Gizli)',
+        actualValue: 'İlk Sayfada Numara Görünüyor',
+        fixInstructions:
+          "Word'de: Üstbilgi/Altbilgi Araçları > 'İlk Sayfada Farklı' seçeneğini işaretleyin."
+      });
+    } else if (detectedPn?.hasNumberOnFirstPage === false) {
+      issues.push({
+        id: 'page_number_first_page_ok',
+        category: 'page_numbering',
+        severity: 'success',
+        title: 'İlk Sayfada Sayfa Numarası Gizli',
+        description: 'İlk sayfada sayfa numarası gizlenmiştir.',
+        ruleExpected: 'İlk Sayfada Farklı (Gizli)',
+        actualValue: 'İlk Sayfada Gizli',
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
     }
   }
 

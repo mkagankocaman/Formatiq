@@ -1,3 +1,7 @@
+---
+trigger: always_on
+---
+
 # Personel Rolü ve Kod Üretim Protokolü
 
 ## 1. Uzmanlık ve Rol Tanımı (Persona)

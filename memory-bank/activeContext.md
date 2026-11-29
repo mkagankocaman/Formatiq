@@ -1,74 +1,59 @@
 # Active Context: Formatiq
 
 ## Mevcut Odak (Current Focus)
-* Algoritmik ve Mantıksal Yeniden Yapılandırma (Faz 0 - Faz 5) eksiksiz tamamlandı ve tüm birim testleri doğrulanarak devreye alındı.
-* Projenin kurumsal hafızası (`memory-bank/`), güncellenen tüm parser, auditor, autofixer, store, UI ve test mimarisiyle tam senkronize hale getirildi.
-* `.agents/rules/` altında kıdemli web geliştirici personası ve Memory Bank protokolü devrededir; `AGENTS.md` kuralı uyarınca `.agent/` ve `.agents/` dizini dokunulmaz koruma altındadır.
+* Formatiq projesinin tez odaklı bir denetleyiciden, kullanıcının elle girdiği biçimlendirme kurallarına göre herhangi bir Microsoft Word (`.docx`) belgesini denetleyen ve düzelten evrensel bir **Live Studio** platformuna dönüşümü eksiksiz tamamlanmıştır.
+* Uygulama %100 istemci tarafında (pure client-side) çalışır; sıfır sunucu, sıfır harici API ve sıfır yapay zekâ bağımlılığıyla tam veri gizliliği ve yüksek hız sağlar.
+* Projenin kurumsal hafızası (`memory-bank/`), evrensel Word kuralları mimarisiyle tam senkronize duruma getirilmiştir.
+* `.agents/rules/` altındaki kurallar (kıdemli web geliştirici personası, Memory Bank devamlılığı ve docx-viewer yönergeleri) titizlikle uygulanmaktadır.
 
-## Son Geliştirmeler (Recent Changes)
+---
 
-### 1. Test Altyapısı (Faz 0)
-- `package.json` dosyasındaki proje adı `react-example` yerine `formatiq` olarak güncellendi.
-- Sıfır ağ bağımlılığıyla çalışan sıfır-I/O in-memory DOCX test üreteci (`src/test/docxTestUtils.ts`) geliştirildi.
-- Node.js 20 yerleşik test koşucusu (`node --import tsx --test src/test/*.spec.ts`) entegre edilerek `npm test` komutu tanımlandı.
+## Son Değişiklikler ve Geliştirmeler (Recent Changes)
 
-### 2. Kural Normalizasyon Katmanı (Faz 1)
-- `src/core/auditor/ruleNormalizer.ts` oluşturuldu; farklı kılavuz JSON'larındaki harf durumları (`all_caps`, `title_case`), metin hizalamaları (`both`, `two_sided`, `justified`), başlık konumları (`above`, `below`) ve sayfa numaralandırma formatları tek tip kanonik tiplere bağlandı.
-- `evaluateNumericRule` fonksiyonu ile denetim motoru ve kıyaslama tablosundaki tolerans hesaplamaları (sayısal aralık, min, max, exact) tam uyumlu hale getirildi.
+### 1. Evrensel DOCX Dönüşümü ve Temizlik
+- **Arka Uç ve Bağımlılık Temizliği:** Express sunucusu (`server.ts`, `server/`), Vercel Serverless (`api/`), Google Gemini API (`@google/genai`), `nodemailer`, `dotenv`, `mammoth` ve `esbuild` projeden tamamen kaldırıldı.
+- **Tez Kalıntılarının Temizlenmesi:** Enstitü kılavuz kütüphaneleri (`src/data/rules/`, `src/data/instituteRules.ts`), tez örnekleri (`public/samples/`, `src/data/sampleTheses.ts`), tez derecesi seçiciler (`master` | `doctorate`), kaynakça denetleyicisi (`bibliographyChecker.ts`) ve tez galerisi kaldırıldı.
+- **`package.json` Standardizasyonu:** Geliştirme (`vite`), derleme (`vite build`), önizleme (`vite preview`), tip kontrolü (`tsc --noEmit`) ve test (`node --import tsx --test src/test/*.spec.ts`) betikleri yapılandırıldı.
 
-### 3. OpenXML Parser ve Stil Doğruluğu (Faz 2)
-- `styleResolver.ts` yeniden yazılarak `w:basedOn` stil mirası zinciri, `w:docDefaults` (`rPrDefault` ve `pPrDefault`) ve `word/theme/theme1.xml` (major/minor font) desteği sağlandı. Türkçe stil adları (`w:name w:val="..."`) desteklendi.
-- `openXmlParser.ts` doğrudan çocuk taraması (`childNodes`) ile iç içe metin kutusu ve tablo sızıntılarından arındırıldı.
-- `classifyHeadingCase` ile `4.8.1.` gibi numara önekleri temizlenerek gerçek harf durumu tespiti yapıldı.
-- Tablo/şekil başlıklarında gerçek DOM komşuluğu (`above` / `below`) kontrolü sağlandı.
-- `<w:pgNumType>` varsayılanı (`decimal` / `arabic`) tespiti ve şablon yer tutucu metinlerinin (`(en az 5 adet anahtar kelime)`) filtrelenmesi sağlandı.
+### 2. Evrensel Kural ve Çekirdek Motor Mimarisi (`src/core/`)
+- **`src/types/document.ts`:** Evrensel `DocumentRules`, `ManualRuleFormState`, `EMPTY_MANUAL_RULE_FORM`, `DocumentAnalysisState`, `AuditIssue` ve `AuditReportResult` tipleri tanımlandı.
+- **Kural Derleyici (`src/core/rules/ruleCompiler.ts`):** `compileManualRules` ile form girdileri derlenir; aktif kural sayısı 0 ise motor denetim yapmaz (`null`). Boş bırakılan alanlar `null` kabul edilerek "Dokunma / Denetleme" kuralı işletilir.
+- **Ayrıştırıcı (`src/core/parser/`):** OpenXML AST, stil mirası (`w:basedOn`), varsayılanlar (`rPrDefault`, `pPrDefault`) ve tema fontları genel belgeler için optimize edildi.
+- **Denetim Motoru (`src/core/auditor/`):** Kenar boşlukları (`marginChecker.ts`), tipografi (`typographyChecker.ts`), H1-H4 başlıklar (`headingChecker.ts`), sayfa numaralandırma (`numberingChecker.ts`), tablo/şekil (`visualsChecker.ts`) ve kelime sınırları (`contentChecker.ts`) genel `DocumentRules` ile çalışacak şekilde yeniden yazıldı.
+- **Otomatik Düzeltme Motoru (`src/core/autofixer/docxAutoFixer.ts`):**
+  - **Kapak Sayfası Dokunulmazlığı (`protectFirstPage`):** İlk bölümün kenar boşlukları ve kapak metinleri bozulmadan korunur.
+  - **Akıllı Satır Koruması:** 80 karakterden kısa, cümle noktası içermeyen, ortalanmış veya sağa yaslanmış satırlar (tarih, imza vb.) gövde iki yana yaslamasından muaf tutulur.
+  - **Tablo Onarımı:** Dikey kenarlıklar kaldırılır (`w:val="none"`), yatay kenarlıklar korunur.
+- **Web Worker:** `src/workers/docx.worker.ts` ve `src/services/docxWorkerService.ts` genel kurallarla entegre edildi; sıfır kopya `ArrayBuffer` transferi sağlandı.
 
-### 4. Denetim Motoru & Seviye Politikası (Faz 3)
-- Yanıltıcı 0–100 sayısal sağlık skoru tüm türlerden (`AuditReportResult`), hesaplayıcıdan ve arayüzden tamamen kaldırıldı.
-- `summaryStats` (`critical`, `warning`, `info`, `success`, `total`) ile nesnel durum raporlaması getirildi.
-- Ölçülemeyen kurallar (örneğin cilt payı dikiş kontrolü, kaynakça veri tabanı doğrulaması vb.) için sahte `success` yerine `severity: 'info'` ("Otomatik doğrulanamadı – manuel kontrol edin") üretimi sağlandı.
-- Zorunlu tez derecesi (`master` | `doctorate`) seçimi entegre edilerek `contentChecker.ts`'te yüksek lisans ve doktora kelime sınırları ayrıştırıldı.
+### 3. Kullanıcı Arayüzü ve Canlı Studio Mimarisi
+- **İki Sütunlu Canlı Düzen (`src/App.tsx`):**
+  - **Sol Sütun (`RuleBuilderPanel`):** Sayfa Yapısı, Gövde Tipografisi, H1-H4 Başlık Formatları, Sayfa Numaralandırma, Görseller & Tablolar ve Kelime Sınırları modüler akordeon bileşenleri. W3C WAI-ARIA uyumlu erişilebilir switch butonları (`SwitchToggle`).
+  - **Sağ Sütun (`DocumentAuditView`):** Sürükle-bırak yükleme alanı (`DocumentUploadArea`), otomatik düzeltme ve indirme çubuğu (`AutoFixBanner`), sekme navigasyonu (`AuditTabsNav`), hata listesi (`AuditIssuesList`), metrik karşılaştırma tablosu (`MetricsComparison`), canlı Word önizleme (`DocxDocumentViewer`) ve sayfa simülatörü (`PageLayoutSimulator`).
+  - **Mobil Deneyim:** Mobil cihazlarda kuralları açıp kapatabilen kayar çekmece (slide-over drawer) desteği.
+- **Durum Yönetimi (`src/store/useDocumentStore.ts`):**
+  - `ruleForm`: Zustand `persist` middleware'i ile `localStorage` üzerinde `formatiq_manual_rules_v1` anahtarıyla saklanır (tek oturumlu hafıza devamlılığı / auto-recall).
+  - Büyük ikili veriler (`docxSource`, `fileDetails`, `fixedDocxBlob`, `analysisState`) tarayıcı depolama kotasını tüketmemek adına yalnızca RAM'de tutulur.
+- **Canlı Önizleme Uyumu (`docx-viewer.md`):** `renderHeaders: true`, `renderFooters: true`, `renderFootnotes: true` opsiyonlarıyla %100 uyumlu `docx-preview` render desteği.
+- **Dışa Aktarma:** PDF denetim raporu (`pdfReportExporter.ts`) ve Markdown raporu (`markdownReportExporter.ts`) genel kurallara göre güncellendi.
 
-### 5. AutoFixer Güvenliği ve "Dokunma" Politikası (Faz 4)
-- `xmlHelpers.ts` içinde doğrudan çocuk arama (`getDirectChild`), `<w:rPr>` düğümünün `<w:r>` içinde her zaman ilk çocuk olması (`ensureRPrFirst`) ve tema özniteliklerini temizleyen açık font ataması (`applyExplicitFont`) uygulandı.
-- Kılavuzda belirtilmeyen özellikler için varsayılan değer uydurulması engellendi; belgenin mevcut biçimi korundu ("Dokunma" politikası).
-- Yatay (landscape) sayfaların `w:sectPr` boyutu korunarak A4 portreye zorlanması engellendi.
+### 4. Test ve Doğrulama
+- `src/test/core.spec.ts`: In-memory DOCX test üreteci ile 12 birim testi (kağıt boyutu, marjlar, tipografi, başlıklar, sayfa numarası, tablo dikey çizgisi, kapak dokunulmazlığı, otomatik düzeltme).
+- `npm test`: 12/12 test başarıyla geçti.
+- `npm run lint`: TypeScript sıkı tip denetiminde 0 hata.
+- `npm run build`: Vite üretim derlemesi 0 hata ile tamamlandı.
 
-### 6. Kullanıcı Arayüzü, Store ve Entegrasyon (Faz 5)
-- Hantal `AuditHeroBanner` arayüzden kaldırılarak doğrudan denetim bulgularına ve kompakt aksiyon çubuğuna (`Otomatik Düzelt`, `Yapay Zekâ Analizi`, `PDF İndir`, `Markdown`, `Dosyayı Kaldır`) odaklanıldı.
-- `InstituteSelectorModal.tsx` içerisine zorunlu Tez Derecesi (`Yüksek Lisans` / `Doktora`) seçici eklendi.
-- `AuditIssuesList.tsx` ve `AuditIssueCard.tsx` `info` seviyesiyle zenginleştirildi; Rapor/Değerler sekmeleri arasındaki tolerans çelişkileri giderildi.
-- PDF ve Markdown dışa aktarıcılarından skor kaldırıldı, uyum durum rozetleri ve `info` seviyesi eklendi.
-- `server/services/geminiService.ts` üzerinde güncel modeller (`gemini-2.5-flash`, `gemini-2.0-flash`) devrede tutuldu ve yerel deterministik analiz durumunda `isFallback` şeffaflığı sağlandı.
+---
 
-### 7. Canlı Belge Önizleme Onarımı ve docx-viewer.md Uyumu
-- Kullanıcının yüklediği tezin "Canlı Word (.docx)" sekmesinde prop uyumsuzluğundan (`docxSource` yerine `fileOrUrlOrBuffer`) ötürü önizlenememe hatası giderildi.
-- `autoStart={true}` ile sekme açıldığında belgenin anında otomatik render edilmesi sağlandı.
-- `.agents/rules/docx-viewer.md` kuralı uyarınca `docx.renderAsync` çağrısına `renderHeaders: true`, `renderFooters: true`, `renderFootnotes: true` opsiyonları eklendi.
-- Kullanıcı tercihi doğrultusunda, henüz otomatik onarım çalıştırılmamışken (`store.fixedDocxBlob === null`) kafa karışıklığını önlemek için "Yan Yana" ve "Düzeltilmiş Belge" butonları gizlendi; yalnızca düzeltme tamamlandıktan sonra bu karşılaştırma kontrolleri devreye alındı.
+## Aktif Kararlar ve Mimari İlkeler
+1. **%100 Yerel İstemci Çalışması:** Kullanıcının belgeleri hiçbir uzak sunucuya aktarılmaz; gizlilik ve güvenlik tamdır.
+2. **"Dokunma / Denetleme" Politikası:** Kullanıcının kural formunda boş bıraktığı alanlar `null` kabul edilir; belgedeki mevcut biçimlendirme korunur ve herhangi bir ihlal üretilmez.
+3. **Milisaniye Seviyesinde Tepkisellik (<1ms):** Belge bir defa yüklendiğinde, kural formundaki herhangi bir değişiklik bellek içi AST üzerinde anında yeniden değerlendirilir; dosya tekrar parse edilmez.
+4. **Akıllı Koruma:** Kapak sayfası, blok alıntılar ve kısa satırlar otomatik onarım sırasında ezilmeye karşı korunur.
 
-### 8. AutoFixer, Denetim Motoru ve Kılavuz Kuralları Kapsamlı Yeniden Yapılandırması
-- **Akıllı Font Seçimi (Intelligent Font Selection):** Belgenin mevcut yazı tipi kılavuzun izin verdiği fontlar arasındaysa (örn. İstanbul SBE için Arial) dokunulmaz ve korunur; yalnızca kılavuz dışı bir fontsa kılavuzun ilk fontuna dönüştürülür.
-- **Dinamik Font-Punto Çözümlemesi:** İstanbul SBE gibi şartlı kılavuzlarda font Arial ise 11 pt, Times New Roman ise 12 pt olarak denetlenir ve AutoFix tarafından doğru ikili olarak üretilir.
-- **Stil Öncelikli (Style-First) Onarım & Run Koruması:** `word/styles.xml` ve `w:docDefaults` güncellenir; gövdede üst simgeler (dipnot referansları, üslü sayılar), alt simgeler (kimyasal formüller), matematiksel semboller ve kod blokları (`isProtectedRun`) doğrudan punto ve font ezmesinden muaf tutulur.
-- **Ön Sayfa, Kısaltmalar ve Anahtar Kelime Koruması:** Ön sayfalar (kapak, onay, ithaf vb.), anahtar kelimeler ve kısaltmalar listesi iki yana yaslama (`jc="both"`) ve ilk satır girintisinden muaf tutulur.
-- **Blok Alıntı Koruması:** Uzun alıntılar gövde satır aralığına ve girintisine zorlanmaz; kılavuzun blok alıntı kuralına (tek satır aralığı, sol girinti) göre biçimlendirilir.
-- **Boş Sayfa Oluşumunun Önlenmesi (Page Break Deduplication):** Başlık 1 öncesinde zaten manuel sayfa sonu veya bölüm sonu varsa fazladan `<w:pageBreakBefore/>` eklenmesi engellenerek Word içinde boş sayfa oluşması sıfırlandı.
-- **Kılavuz Düzeltmeleri:** `istanbul_sbe.json` içinde Level 1-4 başlıkların tamamı kılavuza uygun olarak 14 pt standardına eşitlendi.
-
-### 9. Kapak Sayfası Dokunulmazlığı ve Başlık Boşlukları Hassas Onarımı (Cover Immunity & Heading Spacing Isolation)
-- **Kapak Sayfası Dokunulmazlığı (Cover Page Complete Exemption):** Belgenin ilk bölüm/ön sayfa başlığına (`ÖZ`, `ABSTRACT`, `ÖNSÖZ`, `İÇİNDEKİLER`, `GİRİŞ`) veya ilk bölüm sonuna (`<w:sectPr>`) kadar olan tüm kapak paragrafları `coverEndIdx` ile tam koruma altına alındı. Kapaktaki 18 pt tez başlıkları, 14 pt üniversite/yazar/danışman bilgileri ve özel hizalamalar %100 orijinal haliyle korunması sağlandı; gövde veya başlık kurallarının kapak metinlerini ezmesi engellendi.
-- **Bölüm Başlıklarının Eksiksiz Ayrıştırılması:** `(?:BİRİNCİ|İKİNCİ|ÜÇÜNCÜ...)\s*BÖLÜM.*`, `BÖLÜM\s+[\dIVXLCDM]+.*` ve `[\dIVXLCDM]+\.?\s*BÖLÜM.*` kalıpları `isSpecialSectionHeading` içine dahil edildi. Böylece bölüm başlıklarının gövde metni sanılarak 11 pt'ye küçültülmesi, 1.5 satır aralığı ve ilk satır girintisi alması engellendi.
-- **Başlık Boşluklarının İzolasyonu (Strict Heading Spacing Isolation):** Kılavuzda açıkça belirtilmeyen başlık boşluklarına dokunulmaması (`null` koruması) güvenceye alındı. `styles.xml` içinde kılavuzda tanımlı olan `space_before_pt` ve `space_after_pt` değerleri doğrudan heading stillerine yansıtıldı.
-- **Kapak Koruma Bildirimi:** AutoFix raporuna `Kapak Sayfası: Kapak metinlerinin puntoları, hizalamaları ve yerleşimi orijinal haliyle %100 korundu.` maddesi eklendi.
-- **Kapsamlı Test Koruması:** `src/test/core.spec.ts` içerisine kapak dokunulmazlığını ve bölüm başlığı ayrıştırmasını doğrulayan 2 yeni birim testi eklendi; toplam test sayısı 12'ye çıkarıldı ve tümü başarıyla geçti.
-
-## Aktif Kararlar ve Değerlendirmeler
-* **Skorsuz Nesnel Denetim:** Akademik tez formatı için yapay bir 100 üzerinden puan yerine açık, denetlenebilir durum kategorileri (`Kritik`, `Uyarı`, `Manuel Kontrol`, `Uyumlu`) esastır.
-* **Non-Destructive Auto-Fix:** Kılavuzda yer almayan kurallar için keyfi değer ataması yapılmaz; belgenin orijinal tasarımı bozulmaz.
-* **AGENTS Kural Sadakati:** `AGENTS.md` gereğince `.agents/` klasöründeki dosyalar kesinlikle değiştirilmez; tüm proje hafızası `memory-bank/` üzerinden sürdürülür.
+---
 
 ## Sıradaki Adımlar (Next Steps)
-1. **Kural Kütüphanesinin Genişletilmesi:** İTÜ, ODTÜ, Boğaziçi ve Hacettepe kılavuzlarının JSON kurallarının sisteme dahil edilmesi.
-2. **Durum Yönetimi Optimizasyonu:** `useThesisStore.ts` Zustand deposunun alt dilimlere (slices: documentSlice, overrideSlice, autofixSlice, aiSlice) bölünmesi.
-3. **URL Tabanlı Navigasyon:** Sekme tabanlı durum yönetiminin yanı sıra derin bağlantı (deep-linking) için URL routing entegrasyonu.
+1. **Kural Profili İçe/Dışa Aktarma (Preset Import/Export):** Kullanıcıların tanımladıkları kuralları JSON formatında dışa aktarıp daha sonra tek tıkla yükleyebilmeleri.
+2. **Ek Tipografi Seçenekleri:** Dipnot ve üstbilgi/altbilgi için özel yazı tipi ve punto kuralları ekleme imkânı.
+3. **Toplu Belge Desteği:** İlerleyen sürümlerde birden fazla Word belgesini aynı kural setiyle toplu denetleme ve düzeltme opsiyonu.
