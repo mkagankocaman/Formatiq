@@ -1,10 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   FileText,
   Download,
   Columns,
   Trash2,
-  SlidersHorizontal,
   Check,
   Loader2,
   RefreshCw,
@@ -20,7 +19,6 @@ import {
 } from '../../types/document';
 import { AuditService } from '../../services/auditService';
 import { normalizeAlignment } from '../../core/auditor/ruleNormalizer';
-import { DocxDocumentViewer } from '../viewer/DocxDocumentViewer';
 import {
   DocumentUploadArea,
   AuditTabsNav,
@@ -28,6 +26,17 @@ import {
   MetricsComparison,
   ComparisonMetricRow,
 } from './components';
+
+const DocxDocumentViewer = lazy(() => import('../viewer/DocxDocumentViewer'));
+
+const PreviewLoadingFallback: React.FC = () => (
+  <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 h-[60dvh] min-h-[380px] flex flex-col items-center justify-center gap-2.5 p-6">
+    <Loader2 className="w-5 h-5 animate-spin text-zinc-700 dark:text-zinc-300" />
+    <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+      Önizleme motoru yükleniyor...
+    </span>
+  </div>
+);
 
 export interface DocumentAuditViewProps {
   onOpenLegal?: (tab?: 'kvkk' | 'privacy' | 'terms' | 'disclaimer') => void;
@@ -338,7 +347,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
   };
 
   return (
-    <div className="flex-1 px-4 py-5 sm:px-6 lg:px-8 space-y-5 max-w-5xl mx-auto w-full">
+    <div className="flex-1 px-3.5 py-3.5 sm:px-6 lg:px-8 space-y-4 max-w-5xl mx-auto w-full">
       {!hasFile ? (
         <DocumentUploadArea
           isUploading={store.isUploading}
@@ -346,96 +355,104 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           onOpenLegal={onOpenLegal}
         />
       ) : (
-        <div className="space-y-4">
-          {/* Tekil Kompakt Belge & Düzeltme Araç Çubuğu */}
-          <div className="bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 sm:px-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-8 h-8 rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 flex items-center justify-center shrink-0">
-                <FileText className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="font-semibold text-[13px] text-zinc-900 dark:text-zinc-100 truncate max-w-xs sm:max-w-sm">
-                    {store.fileName || 'Belge.docx'}
-                  </h3>
-                  {store.isFixStale && (
-                    <span className="text-[11px] font-medium px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-900/60">
-                      Kurallar değişti
-                    </span>
-                  )}
+        <div className="space-y-3.5">
+          {/* Mobil Odaklı Kompakt Belge & Düzeltme Kartı */}
+          <div className="bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 sm:px-4 space-y-3 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-3">
+            <div className="flex items-start sm:items-center justify-between gap-2.5 min-w-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
                 </div>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate">
-                  {store.fileDetails
-                    ? `${store.fileDetails.totalWordCount ?? 0} kelime · ${store.fileDetails.detectedFontFamily} ${store.fileDetails.detectedFontSizePt} pt · ${activeRuleCount} kural`
-                    : `${activeRuleCount} kural devrede`}
-                </p>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="font-semibold text-sm text-zinc-900 dark:text-zinc-100 truncate max-w-[200px] xs:max-w-xs sm:max-w-sm">
+                      {store.fileName || 'Belge.docx'}
+                    </h3>
+                    {store.isFixStale && (
+                      <span className="text-[11px] font-medium px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-900/60">
+                        Kurallar değişti
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate">
+                    {store.fileDetails
+                      ? `${store.fileDetails.totalWordCount ?? 0} kelime · ${store.fileDetails.detectedFontFamily} ${store.fileDetails.detectedFontSizePt} pt · ${activeRuleCount} kural`
+                      : `${activeRuleCount} kural devrede`}
+                  </p>
+                </div>
               </div>
-            </div>
 
-            <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto justify-end">
+              {/* Mobilde sağ üstte tek dokunuş Belge Değiştir / Sil butonu */}
               <button
                 type="button"
-                onClick={() => store.setIsRulePanelOpen(true)}
-                className="md:hidden h-8 px-2.5 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                onClick={store.resetDocument}
+                className="sm:hidden w-10 h-10 -mr-1 -mt-1 rounded-md text-zinc-500 hover:text-rose-600 hover:bg-rose-50 dark:text-zinc-400 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                title="Farklı bir belge yükle"
+                aria-label="Farklı bir belge yükle"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>Kurallar</span>
+                <Trash2 className="w-4 h-4" />
               </button>
+            </div>
 
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
               {!store.fixedDocxBlob ? (
                 <button
                   type="button"
                   onClick={triggerAutoFix}
                   disabled={store.isFixing || !compiledRules || activeRuleCount === 0}
-                  className="h-8 px-3 rounded-md bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-900 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+                  className="w-full sm:w-auto h-11 sm:h-9 px-4 rounded-md bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-900 text-sm sm:text-xs font-semibold sm:font-medium inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
                 >
                   {store.isFixing ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <Loader2 className="w-4 h-4 animate-spin" />
                       <span>Düzeltiliyor...</span>
                     </>
                   ) : (
                     <>
-                      <Wrench className="w-3.5 h-3.5" />
+                      <Wrench className="w-4 h-4" />
                       <span>Kurallara Göre Düzelt</span>
                     </>
                   )}
                 </button>
               ) : (
                 <>
-                  {store.isFixStale && (
-                    <button
-                      type="button"
-                      onClick={triggerAutoFix}
-                      disabled={store.isFixing}
-                      className="h-8 px-2.5 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${store.isFixing ? 'animate-spin' : ''}`} />
-                      <span>Yeniden Düzelt</span>
-                    </button>
-                  )}
+                  {(store.isFixStale || store.appliedFixes.length > 0) && (
+                    <div className="flex items-center gap-2">
+                      {store.isFixStale && (
+                        <button
+                          type="button"
+                          onClick={triggerAutoFix}
+                          disabled={store.isFixing}
+                          className="flex-1 sm:flex-none h-10 sm:h-9 px-3 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-[13px] sm:text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${store.isFixing ? 'animate-spin' : ''}`} />
+                          <span>Yeniden Düzelt</span>
+                        </button>
+                      )}
 
-                  {store.appliedFixes.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => store.setShowAppliedFixesList((prev) => !prev)}
-                      className="h-8 px-2.5 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors"
-                    >
-                      <span>{store.appliedFixes.length} işlem</span>
-                      <ChevronDown
-                        className={`w-3.5 h-3.5 transition-transform ${
-                          store.showAppliedFixesList ? 'rotate-180' : ''
-                        }`}
-                      />
-                    </button>
+                      {store.appliedFixes.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => store.setShowAppliedFixesList((prev) => !prev)}
+                          className="flex-1 sm:flex-none h-10 sm:h-9 px-3 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-[13px] sm:text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <span>{store.appliedFixes.length} işlem</span>
+                          <ChevronDown
+                            className={`w-3.5 h-3.5 transition-transform ${
+                              store.showAppliedFixesList ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
+                      )}
+                    </div>
                   )}
 
                   <button
                     type="button"
                     onClick={handleDownloadFixedDocx}
-                    className="h-8 px-3 rounded-md bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-900 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className="w-full sm:w-auto h-11 sm:h-9 px-4 rounded-md bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-900 text-sm sm:text-xs font-semibold sm:font-medium inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
                   >
-                    <Download className="w-3.5 h-3.5" />
+                    <Download className="w-4 h-4" />
                     <span>İndir (.docx)</span>
                   </button>
                 </>
@@ -444,11 +461,11 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
               <button
                 type="button"
                 onClick={store.resetDocument}
-                className="h-8 px-2.5 rounded-md text-zinc-500 hover:text-rose-600 hover:bg-rose-50 dark:text-zinc-400 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors"
+                className="hidden sm:inline-flex h-9 px-2.5 rounded-md text-zinc-500 hover:text-rose-600 hover:bg-rose-50 dark:text-zinc-400 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 text-xs font-medium items-center gap-1 cursor-pointer transition-colors"
                 title="Farklı bir belge yükle"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span className="hidden xs:inline">Değiştir</span>
+                <span>Değiştir</span>
               </button>
             </div>
           </div>
@@ -463,15 +480,15 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                 <button
                   type="button"
                   onClick={() => store.setShowAppliedFixesList(false)}
-                  className="text-[11px] text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200 cursor-pointer"
+                  className="py-1 px-2 text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200 cursor-pointer"
                 >
                   Gizle
                 </button>
               </div>
-              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-zinc-600 dark:text-zinc-400">
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[13px] text-zinc-600 dark:text-zinc-400">
                 {store.appliedFixes.map((fix, idx) => (
-                  <li key={idx} className="flex items-start gap-1.5">
-                    <Check className="w-3.5 h-3.5 mt-0.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <li key={idx} className="flex items-start gap-2">
+                    <Check className="w-4 h-4 mt-0.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     <span>{fix}</span>
                   </li>
                 ))}
@@ -494,7 +511,6 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
               auditReport={auditReport}
               activeFilter={store.activeFilter}
               onFilterChange={store.setActiveFilter}
-              onOpenRulePanel={() => store.setIsRulePanelOpen(true)}
             />
           )}
 
@@ -503,22 +519,22 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
             <MetricsComparison metrics={comparisonMetrics} />
           )}
 
-          {/* Sekme 3: Belge Önizleme (Keep-Alive: Bir kez açıldıktan sonra sekme değişimlerinde sökülmez) */}
+          {/* Sekme 3: Belge Önizleme (React.lazy + Keep-Alive) */}
           {hasOpenedPreview && store.docxSource && (
             <div
               className={store.activeMainTab === 'preview' ? 'block space-y-3' : 'hidden'}
               aria-hidden={store.activeMainTab !== 'preview'}
             >
               {store.fixedDocxBlob && (
-                <div className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-zinc-950 px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800">
-                  <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-900 p-0.5 rounded-md">
+                <div className="flex items-center justify-between gap-2 bg-white dark:bg-zinc-950 p-2 rounded-lg border border-zinc-200 dark:border-zinc-800">
+                  <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-900 p-0.5 rounded-md flex-1 sm:flex-none">
                     <button
                       type="button"
                       onClick={() => {
                         setPreviewMode('single');
                         store.setActiveDocVersion('original');
                       }}
-                      className={`h-7 px-2.5 rounded text-xs font-medium transition-colors cursor-pointer ${
+                      className={`flex-1 sm:flex-none h-9 px-3 rounded text-[13px] font-medium transition-colors cursor-pointer ${
                         previewMode === 'single' && store.activeDocVersion === 'original'
                           ? 'bg-white text-zinc-900 shadow-2xs dark:bg-zinc-800 dark:text-zinc-100'
                           : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
@@ -532,7 +548,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                         setPreviewMode('single');
                         store.setActiveDocVersion('fixed');
                       }}
-                      className={`h-7 px-2.5 rounded text-xs font-medium transition-colors cursor-pointer ${
+                      className={`flex-1 sm:flex-none h-9 px-3 rounded text-[13px] font-medium transition-colors cursor-pointer ${
                         previewMode === 'single' && store.activeDocVersion === 'fixed'
                           ? 'bg-white text-zinc-900 shadow-2xs dark:bg-zinc-800 dark:text-zinc-100'
                           : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
@@ -545,82 +561,84 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setPreviewMode((prev) => (prev === 'single' ? 'split' : 'single'))}
-                    className={`h-7 px-2.5 rounded-md border text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    className={`h-9 px-3 rounded-md border text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
                       previewMode === 'split'
                         ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
                         : 'border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-900'
                     }`}
                   >
-                    <Columns className="w-3.5 h-3.5" />
-                    <span>{previewMode === 'split' ? 'Tek Ekran' : 'Yan Yana'}</span>
+                    <Columns className="w-4 h-4" />
+                    <span>{previewMode === 'split' ? 'Tek Ekran' : 'Karşılaştır'}</span>
                   </button>
                 </div>
               )}
 
-              {/* Split View Mode */}
-              {previewMode === 'split' && store.fixedDocxBlob ? (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 px-1">
-                      Orijinal Belge
+              <Suspense fallback={<PreviewLoadingFallback />}>
+                {/* Mobilde alt alta, masaüstünde yan yana karşılaştırma */}
+                {previewMode === 'split' && store.fixedDocxBlob ? (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400 px-1">
+                        Orijinal Belge
+                      </div>
+                      <DocxDocumentViewer
+                        fileOrUrlOrBuffer={store.docxSource}
+                        fileName={store.fileName || 'Orijinal.docx'}
+                        isActive={store.activeMainTab === 'preview' && previewMode === 'split'}
+                      />
                     </div>
-                    <DocxDocumentViewer
-                      fileOrUrlOrBuffer={store.docxSource}
-                      fileName={store.fileName || 'Orijinal.docx'}
-                      isActive={store.activeMainTab === 'preview' && previewMode === 'split'}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 px-1">
-                      Düzeltilmiş Belge
-                    </div>
-                    <DocxDocumentViewer
-                      fileOrUrlOrBuffer={store.fixedDocxBlob}
-                      fileName={store.fixedFileName || 'Duzeltilmis.docx'}
-                      onDownloadDocx={handleDownloadFixedDocx}
-                      isActive={store.activeMainTab === 'preview' && previewMode === 'split'}
-                    />
-                  </div>
-                </div>
-              ) : (
-                <>
-                  {/* Orijinal ve Düzeltilmiş örnekleri ayrı DOM yuvalarında kalıcı tut */}
-                  <div
-                    className={
-                      !store.fixedDocxBlob || store.activeDocVersion === 'original'
-                        ? 'block'
-                        : 'hidden'
-                    }
-                  >
-                    <DocxDocumentViewer
-                      fileOrUrlOrBuffer={store.docxSource}
-                      fileName={store.fileName || 'Belge.docx'}
-                      isActive={
-                        store.activeMainTab === 'preview' &&
-                        previewMode === 'single' &&
-                        (!store.fixedDocxBlob || store.activeDocVersion === 'original')
-                      }
-                    />
-                  </div>
-
-                  {store.fixedDocxBlob && (
-                    <div
-                      className={store.activeDocVersion === 'fixed' ? 'block' : 'hidden'}
-                    >
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400 px-1">
+                        Düzeltilmiş Belge
+                      </div>
                       <DocxDocumentViewer
                         fileOrUrlOrBuffer={store.fixedDocxBlob}
                         fileName={store.fixedFileName || 'Duzeltilmis.docx'}
                         onDownloadDocx={handleDownloadFixedDocx}
+                        isActive={store.activeMainTab === 'preview' && previewMode === 'split'}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {/* Orijinal ve Düzeltilmiş örnekleri ayrı DOM yuvalarında kalıcı tut */}
+                    <div
+                      className={
+                        !store.fixedDocxBlob || store.activeDocVersion === 'original'
+                          ? 'block'
+                          : 'hidden'
+                      }
+                    >
+                      <DocxDocumentViewer
+                        fileOrUrlOrBuffer={store.docxSource}
+                        fileName={store.fileName || 'Belge.docx'}
                         isActive={
                           store.activeMainTab === 'preview' &&
                           previewMode === 'single' &&
-                          store.activeDocVersion === 'fixed'
+                          (!store.fixedDocxBlob || store.activeDocVersion === 'original')
                         }
                       />
                     </div>
-                  )}
-                </>
-              )}
+
+                    {store.fixedDocxBlob && (
+                      <div
+                        className={store.activeDocVersion === 'fixed' ? 'block' : 'hidden'}
+                      >
+                        <DocxDocumentViewer
+                          fileOrUrlOrBuffer={store.fixedDocxBlob}
+                          fileName={store.fixedFileName || 'Duzeltilmis.docx'}
+                          onDownloadDocx={handleDownloadFixedDocx}
+                          isActive={
+                            store.activeMainTab === 'preview' &&
+                            previewMode === 'single' &&
+                            store.activeDocVersion === 'fixed'
+                          }
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
+              </Suspense>
             </div>
           )}
         </div>

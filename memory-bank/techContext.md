@@ -4,7 +4,7 @@
 
 ### Frontend & Durum Yönetimi
 - **Framework:** React 19 (`react@^19.0.1`, `react-dom@^19.0.1`)
-- **Derleyici ve Paketleyici:** Vite 6 (`vite@^6.2.3`, `@vitejs/plugin-react@^5.0.4`) — ES Worker formatı (`worker: { format: 'es' }`) ve `optimizeDeps.exclude: ['@extend-ai/react-docx']` yapılandırması.
+- **Derleyici ve Paketleyici:** Vite 6 (`vite@^6.2.3`, `@vitejs/plugin-react@^5.0.4`) — ES Worker formatı (`worker: { format: 'es' }`), `optimizeDeps.exclude: ['docxodus', 'react-docxodus-viewer']`, `manualChunks` (`motion`, `ooxml`) ve `predev`/`prebuild` aşamasında `rdv-copy-runtime public/docxodus` statik WASM kopyalaması.
 - **Dil:** TypeScript (`typescript@~5.8.2`)
 - **Stil ve Tasarım:** Tailwind CSS v4 (`@tailwindcss/vite@^4.1.14`, `tailwindcss@^4.1.14`)
 - **Animasyon:** Motion (`motion@^12.23.24`)
@@ -13,7 +13,7 @@
 - **Web Worker & Eşzamanlılık:** Comlink (`comlink@^4.4.2`) — Web Worker (`docx.worker.ts`) ile sıfır kopya `ArrayBuffer` transferi ve tip güvenli RPC.
 
 ### Doküman İşleme ve Önizleme (Document Processing & Viewer)
-- **@extend-ai/react-docx (`@extend-ai/react-docx@^0.15.4`):** MIT lisanslı, Rust/WASM tabanlı, kendi Web Worker'ında çalışan yüksek doğruluklu React DOCX görüntüleme motoru (`DocxEditorViewer`, `useDocxEditor`, `setWasmSource` + Vite `?url` WASM bundling).
+- **react-docxodus-viewer (`^0.8.0`) & docxodus (`^17.0.0`):** MIT lisanslı, .NET WASM + Web Worker tabanlı hazır React DOCX görüntüleyici (`react-docxodus-viewer/viewer` içinden `<DocumentViewer />` ve `<DocxodusProvider />`). İlk açılış JS paketini hafif tutmak için `React.lazy()` ile yalnızca "Önizleme" sekmesi açıldığında yüklenir; `public/docxodus/` çalışma zamanı dosyaları `copy:docxodus` ile hazırlanır.
 - **JSZip (`jszip@^3.10.1`):** `.docx` OpenXML arşivlerinin açılması, XML manipülasyonu ve yeniden sıkıştırılması.
 - **fflate (`fflate@^0.8.3`):** Yüksek performanslı hafif sıkıştırma ve arşiv çözümleme (in-memory test fixtures & parser).
 - **@xmldom/xmldom (`@xmldom/xmldom@^0.9.12`):** Web Worker ortamında DOM uyumluluk sağlayıcısı.

@@ -1,21 +1,22 @@
 # System Patterns: Formatiq
 
 ## Mimari Genel Bakış
-Formatiq; %100 istemci tarafında (pure client-side) çalışan, Web Worker destekli OpenXML ayrıştırma ve onarım motoruna sahip, Zustand durum yönetimiyle ve Rust/WASM tabanlı `@extend-ai/react-docx` önizleyiciyle desteklenen bir Live Studio mimarisidir. Sunucu, backend API, yapay zekâ ve PDF/Markdown dışa aktarma bağımlılıkları bulunmamaktadır.
+Formatiq; %100 istemci tarafında (pure client-side) çalışan, Web Worker destekli OpenXML ayrıştırma ve onarım motoruna sahip, Zustand durum yönetimiyle ve MIT lisanslı WASM tabanlı hazır `react-docxodus-viewer/viewer` önizleyicisiyle desteklenen, mobil odaklı (mobile-first) bir Web Studio mimarisidir. Sunucu, backend API, yapay zekâ ve PDF/Markdown dışa aktarma bağımlılıkları bulunmamaktadır.
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
 │                              React 19 + Vite Live Studio                               │
 │  ┌───────────────────────────────┐  ┌────────────────────────────────────────────────┐  │
 │  │   RuleBuilderPanel            │  │        DocumentAuditView (Sağ Çalışma Alanı)    │  │
-│  │  - Masaüstü: Akıcı Genişlik   │  │  - DocumentUploadArea (Minimal Dropzone)       │  │
-│  │    Animasyonu (Zero-Reflow)   │  │  - Kompakt Üst Doküman Araç Çubuğu (Fix+İndir)│  │
-│  │  - Mobil: %100 Tam Ekran      │  │  - AuditTabsNav (Alt Çizgi Sekme Çubuğu)       │  │
-│  │  - Sayfa Yapısı & Marjlar     │  │  - AuditIssuesList (İnce Çizgili Satırlar)     │  │
-│  │  - Gövde Tipografisi & Dipnot │  │  - MetricsComparison (Tabular Karşılaştırma)   │  │
-│  │  - H1-H4 Başlık Formatları    │  │  - DocxViewer (@extend/docx-viewer UI Kabuğu)  │  │
-│  │  - Sayfa Numaralandırma       │  │    * Keep-Alive Montaj & Kaydırma Koruma     │  │
-│  │  - Tablo, Şekil & Alıntılar   │  │    * Her Zaman Beyaz A4 Kağıt (`light` tema)   │  │
+│  │  - Mobil: %100 Tam Ekran      │  │  - DocumentUploadArea (Minimal Dropzone)       │  │
+│  │    (44px / 16px Formlar)      │  │  - Mobil Odaklı Belge & Aksiyon Kartı          │  │
+│  │  - Masaüstü: Akıcı Genişlik   │  │  - AuditTabsNav (Eşit 3'lü Mobil Sekme Barı)  │  │
+│  │    Animasyonu (Zero-Reflow)   │  │  - AuditIssuesList (Sarmalanan Hata Satırları) │  │
+│  │  - Sayfa Yapısı & Marjlar     │  │  - MetricsComparison (Kaydırılabilir Tablo)     │  │
+│  │  - Gövde Tipografisi & Dipnot │  │  - DocxDocumentViewer (`react-docxodus-viewer`) │  │
+│  │  - H1-H4 Başlık Formatları    │  │    * `React.lazy()` Tembel Yükleme + Keep-Alive│  │
+│  │  - Sayfa Numaralandırma       │  │    * Hazır Yerleşik Toolbar & Sayfalama        │  │
+│  │  - Tablo, Şekil & Alıntılar   │  │    * Her Zaman Beyaz A4 Kağıt Semantiği        │  │
 │  │  - Kelime Sınırları           │  │  - Footer (Sağ panel aşağı kaydırınca görünür) │  │
 │  └───────────────┬───────────────┘  └───────────────────────┬────────────────────────┘  │
 │                  │                                          │                           │
@@ -85,8 +86,9 @@ Core katmanı sıfır React bağımlılığına sahip, tamamen saf TypeScript i�
 ---
 
 ## 2. UI ve Önizleme Mimarisi
-* **Extend UI `@extend/docx-viewer` Kabuğu (`src/components/extend/docx-viewer.tsx` & `DocxDocumentViewer.tsx`):** `@extend-ai/react-docx` çekirdeği üzerinde `useDocxEditor`, `useDocxPageThumbnails`, `useDocxPagination` ve `DocxEditorViewer` ile açık kaynaklı tam önizleme kabuğu sunar (sayfa küçük önizleme çekmecesi, sayfalama, zoom, tam ekran, indirme).
-* **Her Zaman Beyaz A4 Kağıt Semantiği:** Ana arayüz koyu modda (`dark`) olsa dahi önizleme `initialDocumentTheme: 'light'` ve `pageBackgroundColor="#ffffff"` ile kilitlenir; böylece Word paragraf gölgelendirmeleri (`w:shd`) koyu gri kutulara dönüşmez.
-* **Keep-Alive Sekme Kalıcılığı (`DocumentAuditView.tsx`):** `Belge Önizleme` sekmesi bir kez açıldığında (`hasOpenedPreview`) belge RAM/WASM belleğinden düşürülmez (`block`/`hidden` katmanı + `isActive` ile kaydırma konumu koruma); sekmeler arası geçişte yeniden yükleme yapılmaz.
-* **Akıcı Panel Animasyonu & Sade Masaüstü Tasarımı:** Masaüstü kural paneli (`App.tsx`) `w-80 lg:w-[21.5rem] ↔ w-0` genişlik geçişi (`cubic-bezier(0.22, 1, 0.36, 1)`) ve sabit genişlikli iç konteyner (`translateX` + `opacity`) ile sağ çalışma alanını iç metni kırmadan senkronize büyütüp küçültür. Tüm arayüz nötr `zinc` paleti, kompakt `h-7`/`h-8` kontroller ve ince ayırıcı çizgili satırlarla tasarlanmıştır.
+* **Hazır `react-docxodus-viewer/viewer` Entegrasyonu (`src/features/viewer/DocxDocumentViewer.tsx`):** Özel önizleme kabuğu kodları tamamen kaldırılmıştır; doğrudan paketin yerleşik araç çubuğunu (`toolbar="top"`), `[data-page-number]` sayfalama geçişlerini, `fitMode="page-width"` otomatik sığdırmasını, yakınlaştırmayı ve `ToolbarAction` ile gömülü indirme düğmesini kullanır (`public/docxodus/wasm/` çalışma zamanı).
+* **Tembel Yükleme & Hafif Başlangıç (`React.lazy`):** `DocumentAuditView.tsx` içinde `DocxDocumentViewer` tembel yüklenir; önizleme açılana kadar `react-docxodus-viewer` CSS/JS ve WASM yüklenmez.
+* **Her Zaman Beyaz A4 Kağıt Semantiği:** Ana arayüz koyu modda (`dark`) olsa dahi `.formatiq-docxodus-host .rdv-paginated-document` alanı `color-scheme: light` ile beyaz kâğıt kalır; yalnızca dış araç çubuğu `--rdv-*` CSS değişkenleriyle nötr `zinc` paletine uyarlanır.
+* **Keep-Alive Sekme Kalıcılığı (`DocumentAuditView.tsx`):** `Belge Önizleme` sekmesi bir kez açıldığında (`hasOpenedPreview`) bileşen DOM'da tutulur (`block`/`hidden` + `isActive` ile `.rdv-pages` kaydırma konumu koruma); sekmeler arası geçişte yeniden yükleme yapılmaz.
+* **Mobil Odaklı (Mobile-First) Ergonomi:** Üst barda tekil `h-10` `"Kurallar"` butonu (mükerrer butonlar temizlendi), tüm form alanlarında `h-11` (`44px`) yükseklik ve `text-base` (`16px`, iOS zoom önleme) yazı boyutu, eşit 3 sütunlu `grid-cols-3` sekme çubuğu, tam genişlikli ana aksiyon butonu ve `Karşılaştır` modunda mobilde alt alta (`grid-cols-1 lg:grid-cols-2`) iki önizleyici düzeni uygulanmıştır.
 * **Tekil Scroll ve Footer:** Sağ çalışma alanı `min-h` yüksekliğini doldurduğundan Footer barı yalnızca aşağı kaydırıldığında görünür.

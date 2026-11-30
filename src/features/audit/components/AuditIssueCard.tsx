@@ -23,7 +23,7 @@ export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue }) => {
     <div className="bg-white dark:bg-zinc-950 transition-colors hover:bg-zinc-50/70 dark:hover:bg-zinc-900/40">
       <div
         onClick={() => canExpand && setExpanded((prev) => !prev)}
-        className={`px-4 py-3 flex items-start gap-3 ${canExpand ? 'cursor-pointer' : ''}`}
+        className={`px-3.5 py-3.5 sm:px-4 flex items-start gap-3 ${canExpand ? 'cursor-pointer' : ''}`}
       >
         {/* Status Icon */}
         <div className="mt-0.5 shrink-0">
@@ -42,9 +42,9 @@ export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue }) => {
         </div>
 
         {/* Main Content */}
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-2">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
               <h4 className="text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
                 {issue.title}
               </h4>
@@ -55,13 +55,13 @@ export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue }) => {
 
             {/* Inline Expected vs Actual pill */}
             {issue.severity !== 'success' && (
-              <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums shrink-0">
-                <span className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border border-zinc-200/80 dark:border-zinc-800">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono tabular-nums shrink-0">
+                <span className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border border-zinc-200/80 dark:border-zinc-800 break-all">
                   {issue.ruleExpected}
                 </span>
                 <span className="text-zinc-400">→</span>
                 <span
-                  className={`px-1.5 py-0.5 rounded border ${
+                  className={`px-1.5 py-0.5 rounded border break-all ${
                     issue.severity === 'critical'
                       ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-900/50'
                       : issue.severity === 'warning'
@@ -75,12 +75,12 @@ export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue }) => {
             )}
           </div>
 
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+          <p className="text-[13px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
             {issue.description}
           </p>
 
           {issue.location && issue.severity !== 'success' && (
-            <p className="text-[11px] text-zinc-400 dark:text-zinc-500 truncate">
+            <p className="text-xs text-zinc-400 dark:text-zinc-500 break-words">
               Konum: {issue.location}
             </p>
           )}
@@ -90,7 +90,7 @@ export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue }) => {
           <button
             type="button"
             aria-label={expanded ? 'Detayı gizle' : 'Word çözümünü göster'}
-            className="mt-0.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 shrink-0 cursor-pointer"
+            className="mt-0.5 w-7 h-7 inline-flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 shrink-0 cursor-pointer"
           >
             <ChevronRight
               className={`w-4 h-4 transition-transform duration-150 ${expanded ? 'rotate-90' : ''}`}
@@ -101,8 +101,8 @@ export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue }) => {
 
       {/* Collapsible Manual Fix Note */}
       {canExpand && expanded && (
-        <div className="px-4 pb-3 pl-11">
-          <div className="px-3 py-2 rounded-md bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800 text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
+        <div className="px-3.5 pb-3.5 sm:px-4 sm:pl-11">
+          <div className="px-3 py-2.5 rounded-md bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800 text-[13px] text-zinc-600 dark:text-zinc-300 leading-relaxed">
             <span className="font-medium text-zinc-800 dark:text-zinc-200 mr-1.5">
               Word’de düzeltme:
             </span>

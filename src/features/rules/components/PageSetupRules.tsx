@@ -8,7 +8,7 @@ interface PageSetupRulesProps {
 }
 
 const INPUT_CLS =
-  'w-full h-8 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2.5 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none transition-colors';
+  'w-full h-11 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3 text-base text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none transition-colors';
 
 export const PageSetupRules: React.FC<PageSetupRulesProps> = ({ form, onChange }) => {
   const handleNumChange = (field: keyof ManualRuleFormState, val: string) => {
@@ -23,11 +23,11 @@ export const PageSetupRules: React.FC<PageSetupRulesProps> = ({ form, onChange }
   };
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-4">
       {/* Kağıt Boyutu ve Yönlendirme */}
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400 mb-1">
+          <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
             Kağıt Boyutu
           </label>
           <select
@@ -43,7 +43,7 @@ export const PageSetupRules: React.FC<PageSetupRulesProps> = ({ form, onChange }
         </div>
 
         <div>
-          <label className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400 mb-1">
+          <label className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
             Yönlendirme
           </label>
           <select
@@ -60,129 +60,136 @@ export const PageSetupRules: React.FC<PageSetupRulesProps> = ({ form, onChange }
 
       {/* Kenar Boşlukları */}
       <div>
-        <span className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
+        <span className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-2">
           Kenar Boşlukları (mm)
         </span>
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-3">
           <div>
-            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Sol</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Sol</span>
             <div className="relative">
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.5"
                 min="0"
                 placeholder="30"
                 value={form.marginLeftMm}
                 onChange={(e) => handleNumChange('marginLeftMm', e.target.value)}
-                className={`${INPUT_CLS} pr-8 tabular-nums`}
+                className={`${INPUT_CLS} pr-9 tabular-nums`}
               />
-              <span className="absolute right-2.5 top-2 text-[11px] text-zinc-400">mm</span>
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-400 pointer-events-none">mm</span>
             </div>
           </div>
 
           <div>
-            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Sağ</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Sağ</span>
             <div className="relative">
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.5"
                 min="0"
                 placeholder="25"
                 value={form.marginRightMm}
                 onChange={(e) => handleNumChange('marginRightMm', e.target.value)}
-                className={`${INPUT_CLS} pr-8 tabular-nums`}
+                className={`${INPUT_CLS} pr-9 tabular-nums`}
               />
-              <span className="absolute right-2.5 top-2 text-[11px] text-zinc-400">mm</span>
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-400 pointer-events-none">mm</span>
             </div>
           </div>
 
           <div>
-            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Üst</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Üst</span>
             <div className="relative">
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.5"
                 min="0"
                 placeholder="30"
                 value={form.marginTopMm}
                 onChange={(e) => handleNumChange('marginTopMm', e.target.value)}
-                className={`${INPUT_CLS} pr-8 tabular-nums`}
+                className={`${INPUT_CLS} pr-9 tabular-nums`}
               />
-              <span className="absolute right-2.5 top-2 text-[11px] text-zinc-400">mm</span>
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-400 pointer-events-none">mm</span>
             </div>
           </div>
 
           <div>
-            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Alt</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Alt</span>
             <div className="relative">
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.5"
                 min="0"
                 placeholder="25"
                 value={form.marginBottomMm}
                 onChange={(e) => handleNumChange('marginBottomMm', e.target.value)}
-                className={`${INPUT_CLS} pr-8 tabular-nums`}
+                className={`${INPUT_CLS} pr-9 tabular-nums`}
               />
-              <span className="absolute right-2.5 top-2 text-[11px] text-zinc-400">mm</span>
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-400 pointer-events-none">mm</span>
             </div>
           </div>
         </div>
       </div>
 
       {/* Cilt Payı ve Üst/Alt Bilgi Mesafeleri */}
-      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-900">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2.5 border-t border-zinc-100 dark:border-zinc-900">
         <div>
-          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block truncate">
+          <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block truncate">
             Cilt Payı
           </span>
           <div className="relative">
             <input
               type="number"
+              inputMode="decimal"
               step="0.5"
               min="0"
               placeholder="0"
               value={form.marginGutterMm}
               onChange={(e) => handleNumChange('marginGutterMm', e.target.value)}
-              className={`${INPUT_CLS} px-2 pr-7 tabular-nums`}
+              className={`${INPUT_CLS} pr-9 tabular-nums`}
             />
-            <span className="absolute right-2 top-2 text-[10px] text-zinc-400">mm</span>
+            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-400 pointer-events-none">mm</span>
           </div>
         </div>
 
         <div>
-          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block truncate">
+          <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block truncate">
             Üstbilgi
           </span>
           <div className="relative">
             <input
               type="number"
+              inputMode="decimal"
               step="0.5"
               min="0"
               placeholder="15"
               value={form.marginHeaderMm}
               onChange={(e) => handleNumChange('marginHeaderMm', e.target.value)}
-              className={`${INPUT_CLS} px-2 pr-7 tabular-nums`}
+              className={`${INPUT_CLS} pr-9 tabular-nums`}
             />
-            <span className="absolute right-2 top-2 text-[10px] text-zinc-400">mm</span>
+            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-400 pointer-events-none">mm</span>
           </div>
         </div>
 
-        <div>
-          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block truncate">
+        <div className="col-span-2 sm:col-span-1">
+          <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block truncate">
             Altbilgi
           </span>
           <div className="relative">
             <input
               type="number"
+              inputMode="decimal"
               step="0.5"
               min="0"
               placeholder="15"
               value={form.marginFooterMm}
               onChange={(e) => handleNumChange('marginFooterMm', e.target.value)}
-              className={`${INPUT_CLS} px-2 pr-7 tabular-nums`}
+              className={`${INPUT_CLS} pr-9 tabular-nums`}
             />
-            <span className="absolute right-2 top-2 text-[10px] text-zinc-400">mm</span>
+            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-400 pointer-events-none">mm</span>
           </div>
         </div>
       </div>

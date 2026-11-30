@@ -50,12 +50,12 @@ export const LegalModal: React.FC<LegalModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-zinc-950/55 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-zinc-950/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg w-full max-w-2xl shadow-xl overflow-hidden flex flex-col max-h-[86vh] text-zinc-900 dark:text-zinc-100">
+      <div className="bg-white dark:bg-zinc-950 border-t sm:border border-zinc-200 dark:border-zinc-800 rounded-t-xl sm:rounded-lg w-full max-w-2xl shadow-xl overflow-hidden flex flex-col max-h-[90dvh] sm:max-h-[86vh] text-zinc-900 dark:text-zinc-100">
         {/* Header */}
         <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -69,7 +69,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({
 
           <Button
             variant="ghost"
-            size="icon-xs"
+            size="icon-md"
             onClick={onClose}
             title="Kapat (ESC)"
             aria-label="Kapat"
@@ -82,16 +82,16 @@ export const LegalModal: React.FC<LegalModalProps> = ({
         <LegalTabsNav activeTab={activeTab} onTabChange={setActiveTab} />
 
         {/* Content */}
-        <div className="p-4 sm:p-5 overflow-y-auto flex-1">
+        <div className="p-4 sm:p-5 overflow-y-auto overscroll-y-contain flex-1">
           <LegalDocViewer document={activeDoc} />
         </div>
 
         {/* Footer */}
-        <div className="px-4 py-2.5 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/40 flex items-center justify-between shrink-0">
-          <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
+        <div className="px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/40 flex items-center justify-between shrink-0">
+          <span className="text-xs text-zinc-400 dark:text-zinc-500">
             Formatiq · Yerel Word Denetim Aracı
           </span>
-          <Button type="button" variant="outline" size="xs" onClick={onClose}>
+          <Button type="button" variant="outline" size="md" onClick={onClose}>
             Kapat
           </Button>
         </div>

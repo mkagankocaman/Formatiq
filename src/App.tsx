@@ -35,7 +35,7 @@ export default function App() {
         {/* Masaüstü Sol Panel: Sabit iç genişlik + eşzamanlı akıcı genişlik animasyonu (0 layout reflow) */}
         <div
           aria-hidden={isDesktopRulePanelCollapsed}
-          className={`hidden md:block flex-shrink-0 overflow-hidden h-[calc(100dvh-3rem)] transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[width] ${
+          className={`hidden md:block flex-shrink-0 overflow-hidden h-[calc(100dvh-3.5rem)] transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[width] ${
             isDesktopRulePanelCollapsed ? 'w-0' : 'w-80 lg:w-[21.5rem]'
           }`}
         >
@@ -57,7 +57,7 @@ export default function App() {
           title="Kural Panelini Aç"
           aria-label="Kural Panelini Aç"
           tabIndex={isDesktopRulePanelCollapsed ? 0 : -1}
-          className={`hidden md:inline-flex items-center gap-1.5 fixed left-3 top-[3.75rem] z-30 h-8 px-2.5 rounded-md bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-zinc-300 dark:hover:border-zinc-700 hover:text-zinc-900 dark:hover:text-white shadow-sm text-xs font-medium cursor-pointer transition-[opacity,transform,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          className={`hidden md:inline-flex items-center gap-1.5 fixed left-3 top-[4.25rem] z-30 h-9 px-3 rounded-md bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-zinc-300 dark:hover:border-zinc-700 hover:text-zinc-900 dark:hover:text-white shadow-sm text-xs font-medium cursor-pointer transition-[opacity,transform,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             isDesktopRulePanelCollapsed
               ? 'opacity-100 translate-x-0 delay-100'
               : 'opacity-0 -translate-x-3 pointer-events-none'
@@ -76,20 +76,20 @@ export default function App() {
         <AnimatePresence>
           {isRulePanelOpen && (
             <motion.div
-              initial={{ opacity: 0, y: 10 }}
+              initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 10 }}
+              exit={{ opacity: 0, y: 12 }}
               transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              className="md:hidden fixed inset-x-0 bottom-0 top-12 z-30 bg-white dark:bg-zinc-950 flex flex-col"
+              className="md:hidden fixed inset-x-0 bottom-0 top-14 z-30 bg-white dark:bg-zinc-950 flex flex-col"
             >
               <RuleBuilderPanel />
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* Sağ Çalışma Alanı: Sol panel küçülüp büyüdükçe akıcı şekilde eşzamanlı genişler/daralır */}
-        <main className="flex-1 flex flex-col min-w-0 h-[calc(100dvh-3rem)] overflow-y-auto">
-          <div className="min-h-[calc(100dvh-3rem)] flex-none flex flex-col">
+        {/* Sağ Çalışma Alanı */}
+        <main className="flex-1 flex flex-col min-w-0 h-[calc(100dvh-3.5rem)] overflow-y-auto overscroll-y-contain">
+          <div className="min-h-[calc(100dvh-3.5rem)] flex-none flex flex-col">
             <DocumentAuditView onOpenLegal={openLegalModal} />
           </div>
           <Footer onOpenLegal={openLegalModal} />

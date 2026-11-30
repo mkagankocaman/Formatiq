@@ -25,6 +25,15 @@ body {
   color: #18181B;
 }
 
+button,
+input,
+select,
+textarea,
+a,
+[role="button"] {
+  touch-action: manipulation;
+}
+
 .dark body,
 html.dark body,
 [data-theme="dark"] body,
@@ -58,7 +67,71 @@ html.theme-transitioning [class*="text-"] {
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Subtle desktop scrollbars */
+/* Docxodus built-in viewer palette & always-white A4 paper override */
+.formatiq-docxodus-host .rdv-viewer {
+  --rdv-border-radius: 8px;
+  --rdv-background: #f4f4f5;
+  --rdv-shadow: none;
+  --rdv-page-gap: 14px;
+  --rdv-toolbar-bg: #fafafa;
+  --rdv-toolbar-border: #e4e4e7;
+  --rdv-toolbar-padding: 0.5rem 0.625rem;
+  --rdv-btn-bg: #ffffff;
+  --rdv-btn-bg-hover: #f4f4f5;
+  --rdv-btn-color: #3f3f46;
+  --rdv-btn-primary-bg: #18181b;
+  --rdv-btn-primary-bg-hover: #27272a;
+  --rdv-btn-primary-color: #ffffff;
+  --rdv-btn-radius: 6px;
+  --rdv-input-bg: #ffffff;
+  --rdv-input-color: #18181b;
+  --rdv-input-muted: #71717a;
+  --rdv-separator-color: #e4e4e7;
+  --rdv-message-color: #71717a;
+  border: 1px solid #e4e4e7;
+}
+
+.dark .formatiq-docxodus-host .rdv-viewer {
+  --rdv-background: #18181b;
+  --rdv-toolbar-bg: #09090b;
+  --rdv-toolbar-border: #27272a;
+  --rdv-btn-bg: #18181b;
+  --rdv-btn-bg-hover: #27272a;
+  --rdv-btn-color: #e4e4e7;
+  --rdv-btn-primary-bg: #f4f4f5;
+  --rdv-btn-primary-bg-hover: #ffffff;
+  --rdv-btn-primary-color: #18181b;
+  --rdv-input-bg: #18181b;
+  --rdv-input-color: #f4f4f5;
+  --rdv-input-muted: #a1a1aa;
+  --rdv-separator-color: #27272a;
+  --rdv-message-color: #a1a1aa;
+  border-color: #27272a;
+}
+
+/* Keep Word document pages strictly white even when host UI is dark */
+.formatiq-docxodus-host .rdv-paginated-document,
+.formatiq-docxodus-host .rdv-paginated-document [data-page-number] {
+  color-scheme: light;
+}
+
+@media (max-width: 640px) {
+  .formatiq-docxodus-host .rdv-toolbar-btn,
+  .formatiq-docxodus-host .rdv-toolbar-icon-btn,
+  .formatiq-docxodus-host .rdv-zoom-group .rdv-zoom-btn {
+    min-width: 38px;
+    min-height: 38px;
+    height: 38px;
+  }
+
+  .formatiq-docxodus-host .rdv-page-input,
+  .formatiq-docxodus-host .rdv-zoom-select {
+    font-size: 16px;
+    min-height: 38px;
+  }
+}
+
+/* Subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

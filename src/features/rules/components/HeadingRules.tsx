@@ -8,7 +8,7 @@ interface HeadingRulesProps {
 }
 
 const INPUT_CLS =
-  'w-full h-8 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none transition-colors';
+  'w-full h-11 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3 text-base text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none transition-colors';
 
 function toTriStateSelectVal(val: boolean | ''): '' | 'true' | 'false' {
   if (val === true) return 'true';
@@ -62,15 +62,15 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
       />
 
       {form.headingsEnabled && currentHeading && (
-        <div className="rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/40 p-3 space-y-2.5">
+        <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/40 p-3.5 space-y-3.5">
           {/* Düzey Sekmeleri */}
-          <div className="grid grid-cols-4 gap-1 bg-zinc-200/70 dark:bg-zinc-800/80 p-0.5 rounded-md">
+          <div className="grid grid-cols-4 gap-1 bg-zinc-200/70 dark:bg-zinc-800/80 p-1 rounded-md">
             {([1, 2, 3, 4] as const).map((lvl) => (
               <button
                 key={lvl}
                 type="button"
                 onClick={() => setSelectedLevel(lvl)}
-                className={`h-6 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                className={`h-9 rounded text-sm font-medium transition-colors cursor-pointer ${
                   selectedLevel === lvl
                     ? 'bg-white text-zinc-900 shadow-2xs dark:bg-zinc-950 dark:text-zinc-100'
                     : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -81,25 +81,26 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
             ))}
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-3">
             <div>
-              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Boyut</span>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Boyut</span>
               <div className="relative">
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.5"
                   min="6"
                   placeholder="14"
                   value={currentHeading.sizePt}
                   onChange={(e) => handleNumChange('sizePt', e.target.value)}
-                  className={`${INPUT_CLS} pr-7 tabular-nums`}
+                  className={`${INPUT_CLS} pr-8 tabular-nums`}
                 />
-                <span className="absolute right-2 top-2 text-[11px] text-zinc-400">pt</span>
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-400 pointer-events-none">pt</span>
               </div>
             </div>
 
             <div>
-              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Sayfa Başı</span>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Sayfa Başı</span>
               <select
                 value={toTriStateSelectVal(currentHeading.pageBreakBefore)}
                 onChange={(e) =>
@@ -114,9 +115,9 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-3">
             <div>
-              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Kalın</span>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Kalın</span>
               <select
                 value={toTriStateSelectVal(currentHeading.bold)}
                 onChange={(e) =>
@@ -131,7 +132,7 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
             </div>
 
             <div>
-              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">İtalik</span>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">İtalik</span>
               <select
                 value={toTriStateSelectVal(currentHeading.italic)}
                 onChange={(e) =>
@@ -146,9 +147,9 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-3">
             <div>
-              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Hizalama</span>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Hizalama</span>
               <select
                 value={currentHeading.alignment}
                 onChange={(e) => updateCurrentHeading({ alignment: e.target.value as any })}
@@ -163,7 +164,7 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
             </div>
 
             <div>
-              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Harf Düzeni</span>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Harf Düzeni</span>
               <select
                 value={currentHeading.caseType}
                 onChange={(e) => updateCurrentHeading({ caseType: e.target.value as any })}
@@ -176,11 +177,12 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5 pt-1.5 border-t border-zinc-200/60 dark:border-zinc-800">
+          <div className="grid grid-cols-2 gap-3 pt-2 border-t border-zinc-200/60 dark:border-zinc-800">
             <div>
-              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Önce (pt)</span>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Önce (pt)</span>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.5"
                 min="0"
                 placeholder="12"
@@ -191,9 +193,10 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
             </div>
 
             <div>
-              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Sonra (pt)</span>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">Sonra (pt)</span>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.5"
                 min="0"
                 placeholder="6"

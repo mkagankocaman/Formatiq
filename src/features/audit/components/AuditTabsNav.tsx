@@ -46,7 +46,7 @@ export const AuditTabsNav: React.FC<AuditTabsNavProps> = ({
   return (
     <nav
       aria-label="Çalışma Alanı Sekmeleri"
-      className="flex items-center gap-1 border-b border-zinc-200 dark:border-zinc-800"
+      className="grid grid-cols-3 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 rounded-t-lg sm:bg-transparent sm:dark:bg-transparent"
     >
       {tabs.map((tab) => {
         const Icon = tab.icon;
@@ -56,18 +56,18 @@ export const AuditTabsNav: React.FC<AuditTabsNavProps> = ({
             key={tab.id}
             type="button"
             onClick={() => onTabChange(tab.id)}
-            className={`relative -mb-px px-3 py-2 text-xs font-medium inline-flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+            className={`relative -mb-px h-11 px-2 sm:px-4 text-[13px] font-medium inline-flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
               isActive
                 ? 'border-zinc-900 dark:border-zinc-100 text-zinc-900 dark:text-zinc-100'
                 : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 hover:border-zinc-300 dark:hover:border-zinc-700'
             }`}
           >
-            <Icon className="w-3.5 h-3.5 shrink-0" />
+            <Icon className="w-4 h-4 shrink-0" />
             <span className="hidden sm:inline">{tab.label}</span>
             <span className="inline sm:hidden">{tab.shortLabel}</span>
             {tab.id === 'report' && issueBadgeCount > 0 && (
               <span
-                className={`px-1.5 py-0.2 rounded text-[10px] font-semibold tabular-nums ${
+                className={`px-1.5 py-0.2 rounded text-[11px] font-semibold tabular-nums ${
                   auditReport.summaryStats.critical > 0
                     ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300'
                     : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'

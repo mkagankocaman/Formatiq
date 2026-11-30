@@ -1,7 +1,7 @@
 # Progress: Formatiq
 
 ## Mevcut Durum (Current Status)
-Formatiq Studio; `@extend/docx-viewer` açık kaynaklı önizleyici kabuğu, koyu modda beyaz kağıt kilidi, keep-alive sekme kalıcılığı, akıcı kenar çubuğu animasyonu, sadeleştirilmiş nötr `zinc` masaüstü aracı tasarımı ve OpenXML algılama + tam kapsamlı AutoFixer motoruyla %100 çalışır ve üretime hazır durumdadır.
+Formatiq Studio; mobil odaklı (mobile-first) arayüzü, hazır `react-docxodus-viewer` önizleyicisi, `React.lazy` ile hafifletilmiş ana paketi (~454 kB / gzip ~129 kB), keep-alive sekme kalıcılığı ve OpenXML algılama + tam kapsamlı AutoFixer motoruyla derlenmiş ve doğrulanmıştır.
 
 ---
 
@@ -11,20 +11,20 @@ Formatiq Studio; `@extend/docx-viewer` açık kaynaklı önizleyici kabuğu, koy
 - [x] In-memory DOCX fixture üretimi (`src/test/docxTestUtils.ts`).
 - [x] `npm test`: **16/16 birim testi %100 başarılı** (`0` hata, tam döngü round-trip doğrulaması dahil).
 - [x] `npm run lint`: `tsc --noEmit` ile **0 hata**.
-- [x] `npm run build`: Vite üretim derlemesi (`@extend-ai/react-docx` WASM & ES Worker chunk'ları dahil) **0 hata**.
+- [x] `npm run build`: `copy:docxodus` (Docxodus 17.0.0, 45 doğrulanmış varlık) + Vite üretim derlemesi **0 hata**; başlangıç JS paketi `index` `454.62 kB` (`gzip: 129.53 kB`), `DocxDocumentViewer` lazy chunk `431.34 kB` (`gzip: 125.96 kB`).
 
-### 2. Kullanıcı Arayüzü & Studio Düzeni
-- [x] Nötr `zinc` (`#FAFAFA`/`#09090B`) masaüstü aracı tasarımı; mor gradyanlar, `AutoFixBanner` pazarlama kartı, emojiler ve yapay büyük kart yığınları temizlendi.
-- [x] Belge üst araç çubuğu (`DocumentAuditView`) ile dosya bilgisi, otomatik düzeltme ve indirme tek kompakt satırda birleştirildi; denetim maddeleri ince ayırıcı çizgili satırlara dönüştürüldü.
-- [x] Masaüstünde sol kenara akıcı genişlik geçişiyle (`Zero-Reflow` `width` + `translateX`) küçültülüp açılabilen `RuleBuilderPanel`; sağ çalışma alanı eşzamanlı genişleyip daralır.
-- [x] Mobilde sağ/sol ayrımı olmadan %100 tam ekran açılan akıcı kural tanımlama sayfası.
-- [x] Sağ çalışma alanında kaydırınca açılan kompakt `Footer`, ikon-only Gizlilik (`Shield`), yazısız tema seçici ve tekil kural göstergesi.
+### 2. Mobil Odaklı Kullanıcı Arayüzü & Studio Düzeni
+- [x] Nötr `zinc` (`#FAFAFA`/`#09090B`) tasarım dili; `touch-action: manipulation` ve `env(safe-area-inset-bottom)` güvenli alan desteği.
+- [x] Mükerrer `"Kurallar"` butonları temizlendi: mobilde yalnızca üst bardaki `h-10` `"Kurallar"` butonu bulunur.
+- [x] Tüm kural formları (`PageSetupRules`, `TypographyRules`, `HeadingRules`, `NumberingRules`, `VisualsRules`, `WordLimitRules`, `SwitchToggle`) `h-11` (`44px`) yükseklik ve `16px` (`text-base`) girdi fontuyla mobilde yakınlaştırma olmadan kullanıma hazır.
+- [x] Belge kartında mobilde tam genişlikli `h-11` ana aksiyon butonu, eşit 3 sütunlu `grid-cols-3` sekme çubuğu (`AuditTabsNav`), taşmasız hata satırları (`AuditIssueCard`) ve kaydırılabilir ölçüm tablosu (`MetricsComparison`).
+- [x] Masaüstünde sol kenara akıcı genişlik geçişiyle küçültülüp açılabilen panel + kaydırınca açılan kompakt `Footer`.
 
-### 3. Açık Kaynak Belge Önizleme (`@extend/docx-viewer` & Keep-Alive)
-- [x] `@extend/docx-viewer` (`src/components/extend/docx-viewer.tsx`) UI kabuğu: açılır/kapanır sayfa küçük önizleme çekmecesi (`useDocxPageThumbnails`), sayfalama (`useDocxPagination`), yakınlaştırma, tam ekran ve indirme.
-- [x] Koyu modda beyaz A4 kağıt kilidi (`initialDocumentTheme: 'light'`, `pageBackgroundColor="#ffffff"`): paragraf gölgelendirmelerinin koyu gri kutucuklara dönüşmesi engellendi.
-- [x] Keep-Alive sekme kalıcılığı (`hasOpenedPreview` + `isActive` kaydırma konumu koruma): sekmeler arası geçişte önizleme sıfırdan yüklenmez.
-- [x] Orijinal, Düzeltilmiş ve Yan Yana (Split-Screen) karşılaştırma modları.
+### 3. Açık Kaynak Hazır Önizleme (`react-docxodus-viewer/viewer` & Lazy Keep-Alive)
+- [x] Özel yazılmış önizleyici kabuğu (`src/components/extend/docx-viewer.tsx`) ve `@extend-ai/react-docx` tamamen kaldırıldı.
+- [x] Hazır `react-docxodus-viewer/viewer` (`<DocumentViewer />`, `<DocxodusProvider />`) yerleşik araç çubuğu, `[data-page-number]` sayfalama ve `fitMode="page-width"` entegre edildi.
+- [x] `React.lazy()` tembel yükleme + keep-alive montaj (`hasOpenedPreview` + `.rdv-pages` kaydırma konumu koruma) ve koyu modda beyaz A4 kâğıt uyumu (`color-scheme: light`).
+- [x] Orijinal, Düzeltilmiş ve mobilde alt alta / masaüstünde yan yana (`Karşılaştır`) önizleme modları.
 
 ### 4. Çekirdek Algılama ve Otomatik Düzeltme Motoru
 - [x] Ortak başlık/run/kısaltma sınıflandırıcı (`headingClassifier.ts`), silinmiş değişikliklerin (`<w:del>`) elenmesi.

@@ -8,7 +8,7 @@ interface WordLimitRulesProps {
 }
 
 const INPUT_CLS =
-  'w-full h-8 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2.5 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none transition-colors tabular-nums';
+  'w-full h-11 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3 text-base text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none transition-colors tabular-nums';
 
 export const WordLimitRules: React.FC<WordLimitRulesProps> = ({ form, onChange }) => {
   const handleNumChange = (field: keyof ManualRuleFormState, val: string) => {
@@ -33,11 +33,12 @@ export const WordLimitRules: React.FC<WordLimitRulesProps> = ({ form, onChange }
       />
 
       {form.wordLimitEnabled && (
-        <div className="rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/40 p-3 grid grid-cols-2 gap-2.5">
+        <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/40 p-3.5 grid grid-cols-2 gap-3">
           <div>
-            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">En Az</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">En Az</span>
             <input
               type="number"
+              inputMode="numeric"
               min="0"
               step="50"
               placeholder="2000"
@@ -48,9 +49,10 @@ export const WordLimitRules: React.FC<WordLimitRulesProps> = ({ form, onChange }
           </div>
 
           <div>
-            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">En Fazla</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">En Fazla</span>
             <input
               type="number"
+              inputMode="numeric"
               min="0"
               step="50"
               placeholder="10000"

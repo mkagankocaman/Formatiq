@@ -16,25 +16,25 @@ export interface MetricsComparisonProps {
 export const MetricsComparison: React.FC<MetricsComparisonProps> = ({ metrics }) => {
   return (
     <div className="bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg overflow-hidden">
-      <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/40 flex items-center justify-between gap-2">
+      <div className="px-3.5 py-3 sm:px-4 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/40 flex items-center justify-between gap-2">
         <div>
-          <h3 className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-100">
+          <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
             Belgeden Okunan Değerler ve Hedef Kurallar
           </h3>
-          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-            Yüklenen belgenin OpenXML özellikleri ile aktif kurallar yan yana gösterilir.
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+            Yüklenen belgenin OpenXML özellikleri ile aktif kurallar karşılaştırılır.
           </p>
         </div>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[540px] text-left text-xs border-collapse">
+      <div className="overflow-x-auto overscroll-x-contain">
+        <table className="w-full min-w-[560px] text-left text-[13px] border-collapse">
           <thead>
-            <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/40 dark:bg-zinc-900/20 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-              <th className="py-2.5 px-4">Özellik</th>
-              <th className="py-2.5 px-4">Belgede Tespit Edilen</th>
-              <th className="py-2.5 px-4">Hedef Kural</th>
-              <th className="py-2.5 px-4 text-right">Durum</th>
+            <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/40 dark:bg-zinc-900/20 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+              <th className="py-2.5 px-3.5 sm:px-4">Özellik</th>
+              <th className="py-2.5 px-3.5 sm:px-4">Belgede Tespit Edilen</th>
+              <th className="py-2.5 px-3.5 sm:px-4">Hedef Kural</th>
+              <th className="py-2.5 px-3.5 sm:px-4 text-right">Durum</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
@@ -43,27 +43,27 @@ export const MetricsComparison: React.FC<MetricsComparisonProps> = ({ metrics })
                 key={idx}
                 className="hover:bg-zinc-50/60 dark:hover:bg-zinc-900/40 transition-colors"
               >
-                <td className="py-2.5 px-4">
+                <td className="py-3 px-3.5 sm:px-4">
                   <div className="font-medium text-zinc-900 dark:text-zinc-100">{item.label}</div>
                   <div className="text-[11px] text-zinc-400 dark:text-zinc-500">{item.category}</div>
                 </td>
-                <td className="py-2.5 px-4 font-mono text-xs text-zinc-700 dark:text-zinc-300 tabular-nums">
+                <td className="py-3 px-3.5 sm:px-4 font-mono text-xs text-zinc-700 dark:text-zinc-300 tabular-nums">
                   {item.detected}
                 </td>
-                <td className="py-2.5 px-4 font-mono text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                <td className="py-3 px-3.5 sm:px-4 font-mono text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
                   {item.required}
                 </td>
-                <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                <td className="py-3 px-3.5 sm:px-4 text-right whitespace-nowrap">
                   {item.status === 'pass' ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
                       <CheckCircle2 className="w-3.5 h-3.5" /> Uyumlu
                     </span>
                   ) : item.status === 'warning' ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400">
                       <AlertTriangle className="w-3.5 h-3.5" /> Uyarı
                     </span>
                   ) : item.status === 'fail' ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-700 dark:text-rose-400">
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-rose-700 dark:text-rose-400">
                       <XCircle className="w-3.5 h-3.5" /> Uyumsuz
                     </span>
                   ) : (

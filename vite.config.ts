@@ -15,7 +15,17 @@ export default defineConfig(() => {
       format: 'es' as const,
     },
     optimizeDeps: {
-      exclude: ['@extend-ai/react-docx'],
+      exclude: ['docxodus', 'react-docxodus-viewer'],
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            motion: ['motion'],
+            ooxml: ['jszip', '@xmldom/xmldom', 'fflate'],
+          },
+        },
+      },
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
