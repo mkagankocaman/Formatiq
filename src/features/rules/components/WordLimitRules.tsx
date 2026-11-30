@@ -7,6 +7,9 @@ interface WordLimitRulesProps {
   onChange: (patch: Partial<ManualRuleFormState>) => void;
 }
 
+const INPUT_CLS =
+  'w-full h-8 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2.5 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none transition-colors tabular-nums';
+
 export const WordLimitRules: React.FC<WordLimitRulesProps> = ({ form, onChange }) => {
   const handleNumChange = (field: keyof ManualRuleFormState, val: string) => {
     if (val === '') {
@@ -20,43 +23,41 @@ export const WordLimitRules: React.FC<WordLimitRulesProps> = ({ form, onChange }
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <SwitchToggle
         id="wordLimitEnabled"
-        label="Toplam Kelime Sınırını Denetle"
-        description="Belgenin toplam kelime sayısının belirlenen alt/üst sınırlara uygunluğunu kontrol eder."
+        label="Kelime sınırını denetle"
+        description="Toplam kelime sayısı alt ve üst limitlerini kontrol eder."
         checked={form.wordLimitEnabled}
         onChange={(checked) => onChange({ wordLimitEnabled: checked })}
       />
 
       {form.wordLimitEnabled && (
-        <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-3 dark:border-slate-700/80 dark:bg-slate-800/40">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block">Minimum Kelime</span>
-              <input
-                type="number"
-                min="0"
-                step="50"
-                placeholder="Örn: 2000"
-                value={form.minWords}
-                onChange={(e) => handleNumChange('minWords', e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
-              />
-            </div>
+        <div className="rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/40 p-3 grid grid-cols-2 gap-2.5">
+          <div>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">En Az</span>
+            <input
+              type="number"
+              min="0"
+              step="50"
+              placeholder="2000"
+              value={form.minWords}
+              onChange={(e) => handleNumChange('minWords', e.target.value)}
+              className={INPUT_CLS}
+            />
+          </div>
 
-            <div>
-              <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block">Maksimum Kelime</span>
-              <input
-                type="number"
-                min="0"
-                step="50"
-                placeholder="Örn: 10000"
-                value={form.maxWords}
-                onChange={(e) => handleNumChange('maxWords', e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
-              />
-            </div>
+          <div>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">En Fazla</span>
+            <input
+              type="number"
+              min="0"
+              step="50"
+              placeholder="10000"
+              value={form.maxWords}
+              onChange={(e) => handleNumChange('maxWords', e.target.value)}
+              className={INPUT_CLS}
+            />
           </div>
         </div>
       )}

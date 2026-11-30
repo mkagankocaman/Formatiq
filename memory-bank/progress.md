@@ -1,7 +1,7 @@
 # Progress: Formatiq
 
 ## Mevcut Durum (Current Status)
-Formatiq Studio; sadeleştirilmiş kullanıcı arayüzü, daraltılabilir masaüstü / tam ekran mobil kural paneli, `@extend-ai/react-docx` açık kaynaklı Rust/WASM önizleyici entegrasyonu ve paragraf düzeyinde hassas OpenXML algılama + tam kapsamlı AutoFixer motoruyla %100 çalışır ve üretime hazır durumdadır.
+Formatiq Studio; `@extend/docx-viewer` açık kaynaklı önizleyici kabuğu, koyu modda beyaz kağıt kilidi, keep-alive sekme kalıcılığı, akıcı kenar çubuğu animasyonu, sadeleştirilmiş nötr `zinc` masaüstü aracı tasarımı ve OpenXML algılama + tam kapsamlı AutoFixer motoruyla %100 çalışır ve üretime hazır durumdadır.
 
 ---
 
@@ -14,15 +14,17 @@ Formatiq Studio; sadeleştirilmiş kullanıcı arayüzü, daraltılabilir masaü
 - [x] `npm run build`: Vite üretim derlemesi (`@extend-ai/react-docx` WASM & ES Worker chunk'ları dahil) **0 hata**.
 
 ### 2. Kullanıcı Arayüzü & Studio Düzeni
-- [x] Sağ çalışma alanında kaydırınca açılan kompakt `Footer` (ilk ekranda yer kaplamaz).
-- [x] Üst `Navbar` sadeleştirmesi: tekrarlayan `"Kural Girilmedi"` kaldırıldı, Gizlilik yalnızca ikon (`Shield`), Tema seçici yazısız büyük ikon + sağ açılır menü oku (`ChevronDown`).
-- [x] Masaüstünde sol kenara tamamen küçültülüp geri açılabilen `RuleBuilderPanel`.
-- [x] Mobilde sağ/sol ayrımı olmadan %100 tam ekran açılan kural tanımlama sayfası.
-- [x] PDF ve Markdown dışa aktarma kodları ile yapay Sayfa Simülatörü tamamen temizlendi.
+- [x] Nötr `zinc` (`#FAFAFA`/`#09090B`) masaüstü aracı tasarımı; mor gradyanlar, `AutoFixBanner` pazarlama kartı, emojiler ve yapay büyük kart yığınları temizlendi.
+- [x] Belge üst araç çubuğu (`DocumentAuditView`) ile dosya bilgisi, otomatik düzeltme ve indirme tek kompakt satırda birleştirildi; denetim maddeleri ince ayırıcı çizgili satırlara dönüştürüldü.
+- [x] Masaüstünde sol kenara akıcı genişlik geçişiyle (`Zero-Reflow` `width` + `translateX`) küçültülüp açılabilen `RuleBuilderPanel`; sağ çalışma alanı eşzamanlı genişleyip daralır.
+- [x] Mobilde sağ/sol ayrımı olmadan %100 tam ekran açılan akıcı kural tanımlama sayfası.
+- [x] Sağ çalışma alanında kaydırınca açılan kompakt `Footer`, ikon-only Gizlilik (`Shield`), yazısız tema seçici ve tekil kural göstergesi.
 
-### 3. Açık Kaynak Belge Önizleme (`@extend-ai/react-docx`)
-- [x] Rust/WASM + Web Worker tabanlı `@extend-ai/react-docx` (`DocxEditorViewer`, `useDocxEditor`, `setWasmSource`) entegrasyonu.
-- [x] Orijinal, Düzeltilmiş ve Yan Yana (Split-Screen) karşılaştırma modları, tema senkronizasyonu, yakınlaştırma ve tam ekran modu.
+### 3. Açık Kaynak Belge Önizleme (`@extend/docx-viewer` & Keep-Alive)
+- [x] `@extend/docx-viewer` (`src/components/extend/docx-viewer.tsx`) UI kabuğu: açılır/kapanır sayfa küçük önizleme çekmecesi (`useDocxPageThumbnails`), sayfalama (`useDocxPagination`), yakınlaştırma, tam ekran ve indirme.
+- [x] Koyu modda beyaz A4 kağıt kilidi (`initialDocumentTheme: 'light'`, `pageBackgroundColor="#ffffff"`): paragraf gölgelendirmelerinin koyu gri kutucuklara dönüşmesi engellendi.
+- [x] Keep-Alive sekme kalıcılığı (`hasOpenedPreview` + `isActive` kaydırma konumu koruma): sekmeler arası geçişte önizleme sıfırdan yüklenmez.
+- [x] Orijinal, Düzeltilmiş ve Yan Yana (Split-Screen) karşılaştırma modları.
 
 ### 4. Çekirdek Algılama ve Otomatik Düzeltme Motoru
 - [x] Ortak başlık/run/kısaltma sınıflandırıcı (`headingClassifier.ts`), silinmiş değişikliklerin (`<w:del>`) elenmesi.

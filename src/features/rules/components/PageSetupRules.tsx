@@ -7,6 +7,9 @@ interface PageSetupRulesProps {
   onChange: (patch: Partial<ManualRuleFormState>) => void;
 }
 
+const INPUT_CLS =
+  'w-full h-8 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2.5 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none transition-colors';
+
 export const PageSetupRules: React.FC<PageSetupRulesProps> = ({ form, onChange }) => {
   const handleNumChange = (field: keyof ManualRuleFormState, val: string) => {
     if (val === '') {
@@ -20,117 +23,117 @@ export const PageSetupRules: React.FC<PageSetupRulesProps> = ({ form, onChange }
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       {/* Kağıt Boyutu ve Yönlendirme */}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-2.5">
         <div>
-          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+          <label className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400 mb-1">
             Kağıt Boyutu
           </label>
           <select
             value={form.paperSize}
             onChange={(e) => onChange({ paperSize: e.target.value as any })}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 shadow-sm transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+            className={INPUT_CLS}
           >
-            <option value="">(Belirtilmedi)</option>
+            <option value="">Belirtilmedi</option>
             <option value="A4">A4 (210 × 297 mm)</option>
-            <option value="Letter">Letter (8.5 × 11 in)</option>
+            <option value="Letter">Letter</option>
             <option value="A5">A5 (148 × 210 mm)</option>
           </select>
         </div>
 
         <div>
-          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+          <label className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400 mb-1">
             Yönlendirme
           </label>
           <select
             value={form.orientation}
             onChange={(e) => onChange({ orientation: e.target.value as any })}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 shadow-sm transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+            className={INPUT_CLS}
           >
-            <option value="">(Belirtilmedi)</option>
-            <option value="portrait">Dikey (Portrait)</option>
-            <option value="landscape">Yatay (Landscape)</option>
+            <option value="">Belirtilmedi</option>
+            <option value="portrait">Dikey</option>
+            <option value="landscape">Yatay</option>
           </select>
         </div>
       </div>
 
-      {/* Kenar Boşlukları (Margins mm) */}
+      {/* Kenar Boşlukları */}
       <div>
-        <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+        <span className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400 mb-1.5">
           Kenar Boşlukları (mm)
-        </label>
-        <div className="grid grid-cols-2 gap-3">
+        </span>
+        <div className="grid grid-cols-2 gap-2.5">
           <div>
-            <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block">Sol (İç / Cilt)</span>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Sol</span>
             <div className="relative">
               <input
                 type="number"
                 step="0.5"
                 min="0"
-                placeholder="Örn: 30"
+                placeholder="30"
                 value={form.marginLeftMm}
                 onChange={(e) => handleNumChange('marginLeftMm', e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 pr-8 text-sm text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                className={`${INPUT_CLS} pr-8 tabular-nums`}
               />
-              <span className="absolute right-2.5 top-2 text-xs text-slate-400">mm</span>
+              <span className="absolute right-2.5 top-2 text-[11px] text-zinc-400">mm</span>
             </div>
           </div>
 
           <div>
-            <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block">Sağ (Dış)</span>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Sağ</span>
             <div className="relative">
               <input
                 type="number"
                 step="0.5"
                 min="0"
-                placeholder="Örn: 25"
+                placeholder="25"
                 value={form.marginRightMm}
                 onChange={(e) => handleNumChange('marginRightMm', e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 pr-8 text-sm text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                className={`${INPUT_CLS} pr-8 tabular-nums`}
               />
-              <span className="absolute right-2.5 top-2 text-xs text-slate-400">mm</span>
+              <span className="absolute right-2.5 top-2 text-[11px] text-zinc-400">mm</span>
             </div>
           </div>
 
           <div>
-            <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block">Üst</span>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Üst</span>
             <div className="relative">
               <input
                 type="number"
                 step="0.5"
                 min="0"
-                placeholder="Örn: 30"
+                placeholder="30"
                 value={form.marginTopMm}
                 onChange={(e) => handleNumChange('marginTopMm', e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 pr-8 text-sm text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                className={`${INPUT_CLS} pr-8 tabular-nums`}
               />
-              <span className="absolute right-2.5 top-2 text-xs text-slate-400">mm</span>
+              <span className="absolute right-2.5 top-2 text-[11px] text-zinc-400">mm</span>
             </div>
           </div>
 
           <div>
-            <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block">Alt</span>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Alt</span>
             <div className="relative">
               <input
                 type="number"
                 step="0.5"
                 min="0"
-                placeholder="Örn: 25"
+                placeholder="25"
                 value={form.marginBottomMm}
                 onChange={(e) => handleNumChange('marginBottomMm', e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 pr-8 text-sm text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                className={`${INPUT_CLS} pr-8 tabular-nums`}
               />
-              <span className="absolute right-2.5 top-2 text-xs text-slate-400">mm</span>
+              <span className="absolute right-2.5 top-2 text-[11px] text-zinc-400">mm</span>
             </div>
           </div>
         </div>
       </div>
 
       {/* Cilt Payı ve Üst/Alt Bilgi Mesafeleri */}
-      <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-100 dark:border-slate-700/60">
+      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-900">
         <div>
-          <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block truncate" title="Cilt Payı">
+          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block truncate">
             Cilt Payı
           </span>
           <div className="relative">
@@ -141,15 +144,15 @@ export const PageSetupRules: React.FC<PageSetupRulesProps> = ({ form, onChange }
               placeholder="0"
               value={form.marginGutterMm}
               onChange={(e) => handleNumChange('marginGutterMm', e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 pr-7 text-xs text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+              className={`${INPUT_CLS} px-2 pr-7 tabular-nums`}
             />
-            <span className="absolute right-1.5 top-2 text-[10px] text-slate-400">mm</span>
+            <span className="absolute right-2 top-2 text-[10px] text-zinc-400">mm</span>
           </div>
         </div>
 
         <div>
-          <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block truncate" title="Üst Bilgi Mesafesi">
-            Üst Bilgi
+          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block truncate">
+            Üstbilgi
           </span>
           <div className="relative">
             <input
@@ -159,15 +162,15 @@ export const PageSetupRules: React.FC<PageSetupRulesProps> = ({ form, onChange }
               placeholder="15"
               value={form.marginHeaderMm}
               onChange={(e) => handleNumChange('marginHeaderMm', e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 pr-7 text-xs text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+              className={`${INPUT_CLS} px-2 pr-7 tabular-nums`}
             />
-            <span className="absolute right-1.5 top-2 text-[10px] text-slate-400">mm</span>
+            <span className="absolute right-2 top-2 text-[10px] text-zinc-400">mm</span>
           </div>
         </div>
 
         <div>
-          <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block truncate" title="Alt Bilgi Mesafesi">
-            Alt Bilgi
+          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block truncate">
+            Altbilgi
           </span>
           <div className="relative">
             <input
@@ -177,19 +180,19 @@ export const PageSetupRules: React.FC<PageSetupRulesProps> = ({ form, onChange }
               placeholder="15"
               value={form.marginFooterMm}
               onChange={(e) => handleNumChange('marginFooterMm', e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 pr-7 text-xs text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+              className={`${INPUT_CLS} px-2 pr-7 tabular-nums`}
             />
-            <span className="absolute right-1.5 top-2 text-[10px] text-slate-400">mm</span>
+            <span className="absolute right-2 top-2 text-[10px] text-zinc-400">mm</span>
           </div>
         </div>
       </div>
 
-      {/* İlk Sayfa (Kapak) Koruması */}
-      <div className="pt-2 border-t border-slate-100 dark:border-slate-700/60">
+      {/* İlk Sayfa Koruması */}
+      <div className="pt-2 border-t border-zinc-100 dark:border-zinc-900">
         <SwitchToggle
           id="protectFirstPage"
-          label="İlk Sayfayı (Kapağı) Koru"
-          description="Kapak sayfasındaki özel kenar boşlukları ve düzeni denetim/düzeltmede korur."
+          label="İlk sayfayı (kapağı) koru"
+          description="Kapak sayfasının kenar boşluklarını ve düzenini korur."
           checked={form.protectFirstPage}
           onChange={(checked) => onChange({ protectFirstPage: checked })}
         />

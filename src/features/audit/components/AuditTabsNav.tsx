@@ -1,6 +1,5 @@
-import React, { useRef, useState, useLayoutEffect } from 'react';
-import { motion } from 'motion/react';
-import { FileCheck2, BarChart3, FileText } from 'lucide-react';
+import React from 'react';
+import { FileCheck2, BarChart3, Eye } from 'lucide-react';
 import { DocumentRules, AuditReportResult } from '../../../types/document';
 
 export type MainWorkspaceTab = 'report' | 'metrics' | 'preview';
@@ -18,26 +17,6 @@ export const AuditTabsNav: React.FC<AuditTabsNavProps> = ({
   rules,
   auditReport,
 }) => {
-  const tabButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const [tabPill, setTabPill] = useState<{
-    left: number;
-    top: number;
-    width: number;
-    height: number;
-  } | null>(null);
-
-  useLayoutEffect(() => {
-    const el = tabButtonRefs.current[activeTab];
-    if (el) {
-      setTabPill({
-        left: el.offsetLeft,
-        top: el.offsetTop,
-        width: el.offsetWidth,
-        height: el.offsetHeight,
-      });
-    }
-  }, [activeTab]);
-
   const tabs = [
     {
       id: 'report' as const,
@@ -48,79 +27,58 @@ export const AuditTabsNav: React.FC<AuditTabsNavProps> = ({
     {
       id: 'metrics' as const,
       label: 'Değerler & Ölçümler',
-      shortLabel: 'Değerler',
+      shortLabel: 'Ölçümler',
       icon: BarChart3,
     },
     {
       id: 'preview' as const,
-      label: 'Belge Önizleme (.docx)',
+      label: 'Belge Önizleme',
       shortLabel: 'Önizleme',
-      icon: FileText,
+      icon: Eye,
     },
   ];
 
+  const issueBadgeCount =
+    rules && rules.activeRuleCount && rules.activeRuleCount > 0
+      ? auditReport.summaryStats.critical + auditReport.summaryStats.warning
+      : 0;
+
   return (
-    <div className="relative bg-slate-100/90 dark:bg-[#0F172A]/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-1 sm:p-1.5 shadow-xs grid grid-cols-3 gap-1 sm:gap-1.5 w-full">
-      {tabPill && (
-        <motion.div
-          className="absolute bg-indigo-600 dark:bg-indigo-500 rounded-xl shadow-xs shadow-indigo-500/20 pointer-events-none"
-          initial={false}
-          animate={{
-            left: tabPill.left,
-            top: tabPill.top,
-            width: tabPill.width,
-            height: tabPill.height,
-          }}
-          transition={{ type: 'spring', stiffness: 500, damping: 35, mass: 0.7 }}
-          style={{ willChange: 'left, top, width, height', transform: 'translateZ(0)' }}
-        />
-      )}
+    <nav
+      aria-label="Çalışma Alanı Sekmeleri"
+      className="flex items-center gap-1 border-b border-zinc-200 dark:border-zinc-800"
+    >
       {tabs.map((tab) => {
         const Icon = tab.icon;
         const isActive = activeTab === tab.id;
         return (
           <button
             key={tab.id}
-            ref={(el) => {
-              tabButtonRefs.current[tab.id] = el;
-            }}
             type="button"
             onClick={() => onTabChange(tab.id)}
-            className="relative z-10 py-2 px-1.5 sm:py-2.5 sm:px-3 rounded-xl text-xs font-semibold flex items-center justify-center space-x-1 sm:space-x-1.5 cursor-pointer select-none min-w-0 transition-colors"
+            className={`relative -mb-px px-3 py-2 text-xs font-medium inline-flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+              isActive
+                ? 'border-zinc-900 dark:border-zinc-100 text-zinc-900 dark:text-zinc-100'
+                : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 hover:border-zinc-300 dark:hover:border-zinc-700'
+            }`}
           >
-            <Icon
-              className={`w-3.5 h-3.5 sm:w-4 sm:h-4 transition-colors duration-150 shrink-0 ${
-                isActive ? 'text-white' : 'text-slate-500 dark:text-slate-400'
-              }`}
-            />
-            <span
-              className={`transition-colors duration-150 whitespace-nowrap truncate text-center leading-tight ${
-                isActive
-                  ? 'text-white font-bold'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <span className="hidden sm:inline">{tab.label}</span>
-              <span className="inline sm:hidden">{tab.shortLabel}</span>
-            </span>
-            {tab.id === 'report' &&
-              rules &&
-              rules.activeRuleCount &&
-              rules.activeRuleCount > 0 &&
-              auditReport.summaryStats.critical > 0 && (
-                <span
-                  className={`text-[9px] sm:text-[10px] px-1 sm:px-1.5 py-0.2 rounded-full font-extrabold transition-colors duration-150 shrink-0 ${
-                    isActive
-                      ? 'bg-rose-500 text-white shadow-xs'
-                      : 'bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60'
-                  }`}
-                >
-                  {auditReport.summaryStats.critical}
-                </span>
-              )}
+            <Icon className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">{tab.label}</span>
+            <span className="inline sm:hidden">{tab.shortLabel}</span>
+            {tab.id === 'report' && issueBadgeCount > 0 && (
+              <span
+                className={`px-1.5 py-0.2 rounded text-[10px] font-semibold tabular-nums ${
+                  auditReport.summaryStats.critical > 0
+                    ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300'
+                    : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                }`}
+              >
+                {issueBadgeCount}
+              </span>
+            )}
           </button>
         );
       })}
-    </div>
+    </nav>
   );
 };

@@ -7,6 +7,9 @@ interface HeadingRulesProps {
   onChange: (patch: Partial<ManualRuleFormState>) => void;
 }
 
+const INPUT_CLS =
+  'w-full h-8 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none transition-colors';
+
 function toTriStateSelectVal(val: boolean | ''): '' | 'true' | 'false' {
   if (val === true) return 'true';
   if (val === false) return 'false';
@@ -49,28 +52,28 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <SwitchToggle
         id="headingsEnabled"
-        label="Başlık Biçimlendirmesini Denetle"
-        description="H1, H2, H3 ve H4 başlık düzeyleri için özel boyut, kalınlık, italik ve boşluk kurallarını etkinleştirir."
+        label="Başlık kurallarını etkinleştir"
+        description="H1–H4 başlıkları için punto, stil ve boşluk kontrolü."
         checked={form.headingsEnabled}
         onChange={(checked) => onChange({ headingsEnabled: checked })}
       />
 
       {form.headingsEnabled && currentHeading && (
-        <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-3 dark:border-slate-700/80 dark:bg-slate-800/40">
-          {/* Düzey Seçim Sekmeleri */}
-          <div className="flex gap-1 border-b border-slate-200 pb-2 dark:border-slate-700">
+        <div className="rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/40 p-3 space-y-2.5">
+          {/* Düzey Sekmeleri */}
+          <div className="grid grid-cols-4 gap-1 bg-zinc-200/70 dark:bg-zinc-800/80 p-0.5 rounded-md">
             {([1, 2, 3, 4] as const).map((lvl) => (
               <button
                 key={lvl}
                 type="button"
                 onClick={() => setSelectedLevel(lvl)}
-                className={`flex-1 rounded-lg py-1.5 text-xs font-semibold transition cursor-pointer ${
+                className={`h-6 rounded text-[11px] font-medium transition-colors cursor-pointer ${
                   selectedLevel === lvl
-                    ? 'bg-white text-indigo-600 shadow-sm dark:bg-slate-700 dark:text-indigo-400'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800'
+                    ? 'bg-white text-zinc-900 shadow-2xs dark:bg-zinc-950 dark:text-zinc-100'
+                    : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
                 }`}
               >
                 H{lvl}
@@ -78,112 +81,104 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
             ))}
           </div>
 
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {selectedLevel}. Derece Başlık (H{selectedLevel}) Ayarları
-          </div>
-
-          {/* Boyut & Yeni Sayfadan Başla */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block">Boyut (pt)</span>
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Boyut</span>
               <div className="relative">
                 <input
                   type="number"
                   step="0.5"
                   min="6"
-                  placeholder="Örn: 14"
+                  placeholder="14"
                   value={currentHeading.sizePt}
                   onChange={(e) => handleNumChange('sizePt', e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 pr-8 text-xs text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                  className={`${INPUT_CLS} pr-7 tabular-nums`}
                 />
-                <span className="absolute right-2.5 top-1.5 text-xs text-slate-400">pt</span>
+                <span className="absolute right-2 top-2 text-[11px] text-zinc-400">pt</span>
               </div>
             </div>
 
             <div>
-              <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block">Sayfa Başı</span>
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Sayfa Başı</span>
               <select
                 value={toTriStateSelectVal(currentHeading.pageBreakBefore)}
                 onChange={(e) =>
                   updateCurrentHeading({ pageBreakBefore: parseTriStateSelectVal(e.target.value) })
                 }
-                className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                className={INPUT_CLS}
               >
-                <option value="">(Belirtilmedi)</option>
-                <option value="true">Yeni Sayfadan Başlasın</option>
+                <option value="">Belirtilmedi</option>
+                <option value="true">Yeni Sayfadan Başla</option>
                 <option value="false">Aynı Sayfada Devam</option>
               </select>
             </div>
           </div>
 
-          {/* Kalınlık ve İtalik (3 durumlu: Belirtilmedi / Evet / Hayır) */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block">Kalın (Bold)</span>
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Kalın</span>
               <select
                 value={toTriStateSelectVal(currentHeading.bold)}
                 onChange={(e) =>
                   updateCurrentHeading({ bold: parseTriStateSelectVal(e.target.value) })
                 }
-                className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                className={INPUT_CLS}
               >
-                <option value="">(Belirtilmedi)</option>
-                <option value="true">Kalın (Bold)</option>
-                <option value="false">Normal (Kalın Değil)</option>
+                <option value="">Belirtilmedi</option>
+                <option value="true">Kalın</option>
+                <option value="false">Normal</option>
               </select>
             </div>
 
             <div>
-              <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block">İtalik (Eğik)</span>
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">İtalik</span>
               <select
                 value={toTriStateSelectVal(currentHeading.italic)}
                 onChange={(e) =>
                   updateCurrentHeading({ italic: parseTriStateSelectVal(e.target.value) })
                 }
-                className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                className={INPUT_CLS}
               >
-                <option value="">(Belirtilmedi)</option>
+                <option value="">Belirtilmedi</option>
                 <option value="true">İtalik</option>
-                <option value="false">Düz (İtalik Değil)</option>
+                <option value="false">Düz</option>
               </select>
             </div>
           </div>
 
-          {/* Hizalama ve Harf Düzeni */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block">Hizalama</span>
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Hizalama</span>
               <select
                 value={currentHeading.alignment}
                 onChange={(e) => updateCurrentHeading({ alignment: e.target.value as any })}
-                className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                className={INPUT_CLS}
               >
-                <option value="">(Belirtilmedi)</option>
+                <option value="">Belirtilmedi</option>
                 <option value="left">Sola</option>
                 <option value="center">Ortala</option>
                 <option value="right">Sağa</option>
-                <option value="justified">İki Yana Yasla</option>
+                <option value="justified">İki Yana</option>
               </select>
             </div>
 
             <div>
-              <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block">Büyük / Küçük Harf</span>
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Harf Düzeni</span>
               <select
                 value={currentHeading.caseType}
                 onChange={(e) => updateCurrentHeading({ caseType: e.target.value as any })}
-                className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                className={INPUT_CLS}
               >
-                <option value="">(Belirtilmedi)</option>
-                <option value="uppercase">TÜMÜ BÜYÜK (UPPERCASE)</option>
-                <option value="title_case">Baş Harfler Büyük (Title Case)</option>
+                <option value="">Belirtilmedi</option>
+                <option value="uppercase">TÜMÜ BÜYÜK</option>
+                <option value="title_case">Baş Harfler Büyük</option>
               </select>
             </div>
           </div>
 
-          {/* Boşluklar */}
-          <div className="grid grid-cols-2 gap-3 pt-1 border-t border-slate-200/60 dark:border-slate-700/60">
+          <div className="grid grid-cols-2 gap-2.5 pt-1.5 border-t border-zinc-200/60 dark:border-zinc-800">
             <div>
-              <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block">Önceki Boşluk (pt)</span>
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Önce (pt)</span>
               <input
                 type="number"
                 step="0.5"
@@ -191,12 +186,12 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
                 placeholder="12"
                 value={currentHeading.spaceBeforePt}
                 onChange={(e) => handleNumChange('spaceBeforePt', e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                className={`${INPUT_CLS} tabular-nums`}
               />
             </div>
 
             <div>
-              <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block">Sonraki Boşluk (pt)</span>
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Sonra (pt)</span>
               <input
                 type="number"
                 step="0.5"
@@ -204,7 +199,7 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
                 placeholder="6"
                 value={currentHeading.spaceAfterPt}
                 onChange={(e) => handleNumChange('spaceAfterPt', e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                className={`${INPUT_CLS} tabular-nums`}
               />
             </div>
           </div>

@@ -1,5 +1,4 @@
 import React from 'react';
-import { ShieldCheck, Lock, Scale, FileText } from 'lucide-react';
 
 export interface FooterProps {
   onOpenLegal: (docId: 'kvkk' | 'privacy' | 'terms' | 'disclaimer') => void;
@@ -7,62 +6,53 @@ export interface FooterProps {
 
 export const Footer: React.FC<FooterProps> = ({ onOpenLegal }) => {
   return (
-    <footer className="border-t border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#1E293B] py-4 text-xs text-slate-500 dark:text-slate-400 shadow-xs transition-colors duration-200 flex-shrink-0">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-2.5">
-        <div className="flex flex-col md:flex-row items-center justify-between gap-3">
-          {/* Brand */}
-          <div className="flex items-center space-x-2 text-slate-600 dark:text-slate-300 text-center md:text-left">
-            <span className="font-bold text-[#0F172A] dark:text-[#F1F5F9] text-sm">Formatiq</span>
-            <span>—</span>
-            <span>Word (.docx) Biçim Denetleme & Otomatik Düzeltme Platformu</span>
+    <footer className="border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 py-4 text-xs text-zinc-500 dark:text-zinc-400 flex-shrink-0">
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 space-y-2">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
+            <span className="font-semibold text-zinc-900 dark:text-zinc-100">Formatiq</span>
+            <span>·</span>
+            <span>Word (.docx) Biçim Denetimi</span>
           </div>
 
-          {/* Legal Document Links */}
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs">
             <button
               type="button"
               onClick={() => onOpenLegal('kvkk')}
-              className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer inline-flex items-center gap-1.5 py-1 px-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors cursor-pointer"
             >
-              <ShieldCheck className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-              <span>KVKK Aydınlatma Metni</span>
+              KVKK Aydınlatma Metni
             </button>
-
             <button
               type="button"
               onClick={() => onOpenLegal('privacy')}
-              className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer inline-flex items-center gap-1.5 py-1 px-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors cursor-pointer"
             >
-              <Lock className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-              <span>Gizlilik & Fikri Mülkiyet</span>
+              Gizlilik Politikası
             </button>
-
             <button
               type="button"
               onClick={() => onOpenLegal('terms')}
-              className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer inline-flex items-center gap-1.5 py-1 px-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors cursor-pointer"
             >
-              <Scale className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-              <span>Kullanım Koşulları</span>
+              Kullanım Koşulları
             </button>
-
             <button
               type="button"
               onClick={() => onOpenLegal('disclaimer')}
-              className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer inline-flex items-center gap-1.5 py-1 px-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors cursor-pointer"
             >
-              <FileText className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-              <span>Yasal Uyarı & Feragatname</span>
+              Yasal Uyarı
             </button>
           </div>
         </div>
 
-        <div className="border-t border-slate-100 dark:border-slate-800/80 pt-2 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-400 dark:text-slate-500 gap-2">
+        <div className="border-t border-zinc-100 dark:border-zinc-900 pt-2 flex flex-col sm:flex-row items-center justify-between text-[11px] text-zinc-400 dark:text-zinc-500 gap-1">
           <p>
-            Yüklenen belgeler hiçbir sunucuya aktarılmaz; tüm ayrıştırma ve düzeltmeler %100 yerel tarayıcı Web Worker'ında gerçekleştirilir.
+            Belgeler yalnızca tarayıcınızın yerel belleğinde işlenir, sunucuya yüklenmez.
           </p>
-          <p className="font-mono">
-            © {new Date().getFullYear()} Formatiq. Tüm hakları saklıdır.
+          <p className="tabular-nums">
+            © {new Date().getFullYear()} Formatiq
           </p>
         </div>
       </div>

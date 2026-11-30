@@ -6,10 +6,10 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Smooth theme and fluid viewport scrolling */
 html {
   scroll-behavior: smooth;
   -webkit-text-size-adjust: 100%;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
 html.dark,
@@ -21,107 +21,65 @@ body {
   min-height: 100vh;
   min-height: 100dvh;
   -webkit-tap-highlight-color: transparent;
-  background-color: #F8FAFC;
-  color: #0F172A;
+  background-color: #FAFAFA;
+  color: #18181B;
 }
 
 .dark body,
 html.dark body,
 [data-theme="dark"] body,
 html.dark {
-  background-color: #0F172A;
-  color: #F1F5F9;
+  background-color: #09090B;
+  color: #F4F4F5;
 }
 
-/* ═════════════════════════════════════════════════════════════════════════ */
-/* ULTRA-SMOOTH THEME TRANSITION SYSTEM                                     */
-/* ═════════════════════════════════════════════════════════════════════════ */
-
+/* Smooth theme transition */
 html.theme-transitioning,
 html.theme-transitioning body,
 html.theme-transitioning header,
 html.theme-transitioning main,
 html.theme-transitioning footer,
-html.theme-transitioning nav,
+html.theme-transitioning aside,
 html.theme-transitioning button,
 html.theme-transitioning input,
 html.theme-transitioning select,
-html.theme-transitioning textarea,
-html.theme-transitioning svg,
 html.theme-transitioning [class*="bg-"],
 html.theme-transitioning [class*="border-"],
-html.theme-transitioning [class*="text-"],
-html.theme-transitioning [class*="shadow-"] {
-  transition: background-color 380ms cubic-bezier(0.16, 1, 0.3, 1),
-              border-color 380ms cubic-bezier(0.16, 1, 0.3, 1),
-              color 380ms cubic-bezier(0.16, 1, 0.3, 1),
-              box-shadow 380ms cubic-bezier(0.16, 1, 0.3, 1),
-              fill 380ms cubic-bezier(0.16, 1, 0.3, 1),
-              stroke 380ms cubic-bezier(0.16, 1, 0.3, 1) !important;
+html.theme-transitioning [class*="text-"] {
+  transition: background-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+              color 240ms cubic-bezier(0.22, 1, 0.36, 1) !important;
   transition-delay: 0s !important;
 }
 
 ::view-transition-old(root),
 ::view-transition-new(root) {
-  animation-duration: 380ms;
-  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-::view-transition-old(root) {
-  animation-name: theme-view-fade-out;
-  mix-blend-mode: normal;
-}
-
-::view-transition-new(root) {
-  animation-name: theme-view-fade-in;
-  mix-blend-mode: normal;
-}
-
-@keyframes theme-view-fade-out {
-  from {
-    opacity: 1;
-    transform: scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: scale(0.995);
-  }
-}
-
-@keyframes theme-view-fade-in {
-  from {
-    opacity: 0;
-    transform: scale(1.005);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-/* Subtle scrollbars */
+/* Subtle desktop scrollbars */
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.4);
+  background: rgba(161, 161, 170, 0.35);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.6);
+  background: rgba(113, 113, 122, 0.55);
 }
 .dark ::-webkit-scrollbar-thumb {
-  background: rgba(71, 85, 105, 0.5);
+  background: rgba(82, 82, 91, 0.55);
 }
 .dark ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.7);
+  background: rgba(113, 113, 122, 0.75);
 }
 
-/* Utility to hide scrollbar while retaining scroll capability */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

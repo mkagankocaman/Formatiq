@@ -7,6 +7,9 @@ interface NumberingRulesProps {
   onChange: (patch: Partial<ManualRuleFormState>) => void;
 }
 
+const SELECT_CLS =
+  'w-full h-8 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2 text-xs text-zinc-900 dark:text-zinc-100 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none transition-colors';
+
 export const NumberingRules: React.FC<NumberingRulesProps> = ({ form, onChange }) => {
   const hideFirstVal =
     form.hideFirstPageNumber === true
@@ -16,26 +19,26 @@ export const NumberingRules: React.FC<NumberingRulesProps> = ({ form, onChange }
       : '';
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <SwitchToggle
         id="pageNumberingEnabled"
-        label="Sayfa Numaralandırmasını Denetle"
-        description="Sayfa numaralarının konumu, biçimi ve ilk sayfada gizleme ayarlarını etkinleştirir."
+        label="Sayfa numaralandırmasını denetle"
+        description="Numara konumu, sayı biçimi ve ilk sayfa görünürlüğü."
         checked={form.pageNumberingEnabled}
         onChange={(checked) => onChange({ pageNumberingEnabled: checked })}
       />
 
       {form.pageNumberingEnabled && (
-        <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-3 dark:border-slate-700/80 dark:bg-slate-800/40">
-          <div className="grid grid-cols-2 gap-3">
+        <div className="rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/40 p-3 space-y-2.5">
+          <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block">Konum</span>
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Konum</span>
               <select
                 value={form.pageNumberPosition}
                 onChange={(e) => onChange({ pageNumberPosition: e.target.value as any })}
-                className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                className={SELECT_CLS}
               >
-                <option value="">(Belirtilmedi)</option>
+                <option value="">Belirtilmedi</option>
                 <option value="bottom_center">Alt Orta</option>
                 <option value="bottom_right">Alt Sağ</option>
                 <option value="bottom_left">Alt Sol</option>
@@ -46,22 +49,22 @@ export const NumberingRules: React.FC<NumberingRulesProps> = ({ form, onChange }
             </div>
 
             <div>
-              <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block">Numara Stili</span>
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">Biçim</span>
               <select
                 value={form.pageNumberStyle}
                 onChange={(e) => onChange({ pageNumberStyle: e.target.value as any })}
-                className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                className={SELECT_CLS}
               >
-                <option value="">(Belirtilmedi)</option>
-                <option value="arabic">Arapça (1, 2, 3...)</option>
-                <option value="roman_lowercase">Küçük Roma (i, ii, iii...)</option>
-                <option value="roman_uppercase">Büyük Roma (I, II, III...)</option>
+                <option value="">Belirtilmedi</option>
+                <option value="arabic">Arapça (1, 2, 3)</option>
+                <option value="roman_lowercase">Küçük Roma (i, ii, iii)</option>
+                <option value="roman_uppercase">Büyük Roma (I, II, III)</option>
               </select>
             </div>
           </div>
 
-          <div className="pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
-            <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block">İlk Sayfada Sayfa Numarası</span>
+          <div className="pt-1.5 border-t border-zinc-200/60 dark:border-zinc-800">
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-0.5 block">İlk Sayfada Görünürlük</span>
             <select
               value={hideFirstVal}
               onChange={(e) => {
@@ -70,9 +73,9 @@ export const NumberingRules: React.FC<NumberingRulesProps> = ({ form, onChange }
                   hideFirstPageNumber: v === 'true' ? true : v === 'false' ? false : '',
                 });
               }}
-              className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+              className={SELECT_CLS}
             >
-              <option value="">(Belirtilmedi)</option>
+              <option value="">Belirtilmedi</option>
               <option value="true">İlk Sayfada Gizle</option>
               <option value="false">İlk Sayfada Göster</option>
             </select>

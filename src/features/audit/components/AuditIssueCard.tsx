@@ -1,13 +1,13 @@
-import React from 'react';
-import { XCircle, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
+import React, { useState } from 'react';
+import { XCircle, AlertTriangle, CheckCircle2, Info, ChevronRight } from 'lucide-react';
 import { AuditIssue } from '../../../types/document';
 
 export const CATEGORY_LABELS: Record<string, string> = {
   margins: 'Sayfa Düzeni',
   typography: 'Tipografi',
-  headings: 'Başlık Hiyerarşisi',
-  page_numbering: 'Sayfa Numaralandırma',
-  visuals: 'Görsel Öğeler (Tablo/Şekil)',
+  headings: 'Başlıklar',
+  page_numbering: 'Sayfa No',
+  visuals: 'Görsel & Tablo',
   content: 'Kelime Sayısı',
 };
 
@@ -16,87 +16,100 @@ export interface AuditIssueCardProps {
 }
 
 export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue }) => {
-  const cardColors =
-    issue.severity === 'critical'
-      ? 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200/90 dark:border-rose-900/60'
-      : issue.severity === 'warning'
-      ? 'bg-orange-50/70 dark:bg-orange-950/30 border-orange-200/90 dark:border-orange-900/60'
-      : issue.severity === 'info'
-      ? 'bg-sky-50/70 dark:bg-sky-950/30 border-sky-200/90 dark:border-sky-900/60'
-      : 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200/90 dark:border-emerald-900/60';
-
-  const actualValueColor =
-    issue.severity === 'critical'
-      ? 'text-rose-700 dark:text-rose-400'
-      : issue.severity === 'warning'
-      ? 'text-orange-700 dark:text-orange-400'
-      : 'text-sky-700 dark:text-sky-400';
+  const [expanded, setExpanded] = useState(false);
+  const canExpand = issue.severity !== 'success' && Boolean(issue.fixInstructions);
 
   return (
-    <div className={`p-4 sm:p-5 rounded-2xl border transition-all ${cardColors}`}>
-      <div className="flex items-start space-x-3.5">
-        {issue.severity === 'critical' && (
-          <XCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 mt-0.5 flex-shrink-0" />
-        )}
-        {issue.severity === 'warning' && (
-          <AlertTriangle className="w-5 h-5 text-orange-600 dark:text-orange-400 mt-0.5 flex-shrink-0" />
-        )}
-        {issue.severity === 'info' && (
-          <Info className="w-5 h-5 text-sky-600 dark:text-sky-400 mt-0.5 flex-shrink-0" />
-        )}
-        {issue.severity === 'success' && (
-          <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 mt-0.5 flex-shrink-0" />
-        )}
+    <div className="bg-white dark:bg-zinc-950 transition-colors hover:bg-zinc-50/70 dark:hover:bg-zinc-900/40">
+      <div
+        onClick={() => canExpand && setExpanded((prev) => !prev)}
+        className={`px-4 py-3 flex items-start gap-3 ${canExpand ? 'cursor-pointer' : ''}`}
+      >
+        {/* Status Icon */}
+        <div className="mt-0.5 shrink-0">
+          {issue.severity === 'critical' && (
+            <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+          )}
+          {issue.severity === 'warning' && (
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+          )}
+          {issue.severity === 'info' && (
+            <Info className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+          )}
+          {issue.severity === 'success' && (
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+          )}
+        </div>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h4 className="font-bold text-slate-900 dark:text-white text-sm">{issue.title}</h4>
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300/40 dark:border-slate-700">
-              {CATEGORY_LABELS[issue.category] || issue.category}
-            </span>
-            {issue.severity === 'info' && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-800">
-                Manuel Kontrol / Bilgi
+        {/* Main Content */}
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <h4 className="text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
+                {issue.title}
+              </h4>
+              <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
+                {CATEGORY_LABELS[issue.category] || issue.category}
               </span>
-            )}
-          </div>
-          <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-            {issue.description}
-          </p>
+            </div>
 
-          {/* Rule Expected vs Actual */}
-          {issue.severity !== 'success' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 my-2.5 text-xs bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs font-mono">
-              <div>
-                <span className="text-slate-500 dark:text-slate-400 block text-[10px] font-sans">
-                  Belirlenen Kural:
-                </span>
-                <span className="text-emerald-700 dark:text-emerald-400 font-bold">
+            {/* Inline Expected vs Actual pill */}
+            {issue.severity !== 'success' && (
+              <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums shrink-0">
+                <span className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border border-zinc-200/80 dark:border-zinc-800">
                   {issue.ruleExpected}
                 </span>
-              </div>
-              <div>
-                <span className="text-slate-500 dark:text-slate-400 block text-[10px] font-sans">
-                  Belgenizde Tespit Edilen:
-                </span>
-                <span className={`${actualValueColor} font-bold`}>
+                <span className="text-zinc-400">→</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded border ${
+                    issue.severity === 'critical'
+                      ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-900/50'
+                      : issue.severity === 'warning'
+                      ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200/80 dark:border-amber-900/50'
+                      : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border-zinc-200/80 dark:border-zinc-800'
+                  }`}
+                >
                   {issue.actualValue}
                 </span>
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
-          {/* Step-by-Step Fix Guide for Microsoft Word */}
-          {issue.severity !== 'success' && issue.fixInstructions && (
-            <div className="mt-2.5 bg-blue-50/80 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-900/60 p-3 rounded-xl text-xs text-blue-950 dark:text-blue-200">
-              <span className="font-bold block mb-1">📝 Microsoft Word'de Nasıl Düzeltilir?</span>
-              <p className="text-slate-700 dark:text-slate-300 text-[11px] leading-relaxed">
-                {issue.fixInstructions}
-              </p>
-            </div>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+            {issue.description}
+          </p>
+
+          {issue.location && issue.severity !== 'success' && (
+            <p className="text-[11px] text-zinc-400 dark:text-zinc-500 truncate">
+              Konum: {issue.location}
+            </p>
           )}
         </div>
+
+        {canExpand && (
+          <button
+            type="button"
+            aria-label={expanded ? 'Detayı gizle' : 'Word çözümünü göster'}
+            className="mt-0.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 shrink-0 cursor-pointer"
+          >
+            <ChevronRight
+              className={`w-4 h-4 transition-transform duration-150 ${expanded ? 'rotate-90' : ''}`}
+            />
+          </button>
+        )}
       </div>
+
+      {/* Collapsible Manual Fix Note */}
+      {canExpand && expanded && (
+        <div className="px-4 pb-3 pl-11">
+          <div className="px-3 py-2 rounded-md bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800 text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
+            <span className="font-medium text-zinc-800 dark:text-zinc-200 mr-1.5">
+              Word’de düzeltme:
+            </span>
+            {issue.fixInstructions}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -8,14 +8,15 @@ Formatiq; %100 istemci tarafında (pure client-side) çalışan, Web Worker dest
 │                              React 19 + Vite Live Studio                               │
 │  ┌───────────────────────────────┐  ┌────────────────────────────────────────────────┐  │
 │  │   RuleBuilderPanel            │  │        DocumentAuditView (Sağ Çalışma Alanı)    │  │
-│  │  - Masaüstü: Daraltılabilir   │  │  - DocumentUploadArea (Sürükle-Bırak)          │  │
-│  │  - Mobil: %100 Tam Ekran      │  │  - AutoFixBanner (Canlı Düzeltme & İndirme)    │  │
-│  │  - Sayfa Yapısı & Marjlar     │  │  - AuditTabsNav ('report'|'metrics'|'preview') │  │
-│  │  - Gövde Tipografisi & Dipnot │  │  - AuditIssuesList (Paragraf Bazlı Hatalar)    │  │
-│  │  - H1-H4 Başlık Formatları    │  │  - MetricsComparison (Tam Ölçüm Karşılaştırma) │  │
-│  │  - Sayfa Numaralandırma       │  │  - DocxDocumentViewer (@extend-ai/react-docx)  │  │
-│  │  - Tablo, Şekil & Alıntılar   │  │  - Footer (Sağ panel aşağı kaydırınca görünür) │  │
-│  │  - Kelime Sınırları           │  │                                                │  │
+│  │  - Masaüstü: Akıcı Genişlik   │  │  - DocumentUploadArea (Minimal Dropzone)       │  │
+│  │    Animasyonu (Zero-Reflow)   │  │  - Kompakt Üst Doküman Araç Çubuğu (Fix+İndir)│  │
+│  │  - Mobil: %100 Tam Ekran      │  │  - AuditTabsNav (Alt Çizgi Sekme Çubuğu)       │  │
+│  │  - Sayfa Yapısı & Marjlar     │  │  - AuditIssuesList (İnce Çizgili Satırlar)     │  │
+│  │  - Gövde Tipografisi & Dipnot │  │  - MetricsComparison (Tabular Karşılaştırma)   │  │
+│  │  - H1-H4 Başlık Formatları    │  │  - DocxViewer (@extend/docx-viewer UI Kabuğu)  │  │
+│  │  - Sayfa Numaralandırma       │  │    * Keep-Alive Montaj & Kaydırma Koruma     │  │
+│  │  - Tablo, Şekil & Alıntılar   │  │    * Her Zaman Beyaz A4 Kağıt (`light` tema)   │  │
+│  │  - Kelime Sınırları           │  │  - Footer (Sağ panel aşağı kaydırınca görünür) │  │
 │  └───────────────┬───────────────┘  └───────────────────────┬────────────────────────┘  │
 │                  │                                          │                           │
 │  ┌───────────────▼──────────────────────────────────────────▼────────────────────────┐  │
@@ -84,6 +85,8 @@ Core katmanı sıfır React bağımlılığına sahip, tamamen saf TypeScript i�
 ---
 
 ## 2. UI ve Önizleme Mimarisi
-* **`DocxDocumentViewer` (`@extend-ai/react-docx`):** MIT lisanslı Rust/WASM motoruyla gerçek sayfa kırılımlı ve yüksek doğruluklu canlı Word önizlemesi sunar (Orijinal / Düzeltilmiş / Yan Yana Split View, tema uyumu, yakınlaştırma, tam ekran).
-* **Masaüstü & Mobil Panel Davranışı:** Masaüstünde daraltılabilir sol kural paneli; mobilde ekranı %100 kaplayan tam sayfa kural görünümü.
+* **Extend UI `@extend/docx-viewer` Kabuğu (`src/components/extend/docx-viewer.tsx` & `DocxDocumentViewer.tsx`):** `@extend-ai/react-docx` çekirdeği üzerinde `useDocxEditor`, `useDocxPageThumbnails`, `useDocxPagination` ve `DocxEditorViewer` ile açık kaynaklı tam önizleme kabuğu sunar (sayfa küçük önizleme çekmecesi, sayfalama, zoom, tam ekran, indirme).
+* **Her Zaman Beyaz A4 Kağıt Semantiği:** Ana arayüz koyu modda (`dark`) olsa dahi önizleme `initialDocumentTheme: 'light'` ve `pageBackgroundColor="#ffffff"` ile kilitlenir; böylece Word paragraf gölgelendirmeleri (`w:shd`) koyu gri kutulara dönüşmez.
+* **Keep-Alive Sekme Kalıcılığı (`DocumentAuditView.tsx`):** `Belge Önizleme` sekmesi bir kez açıldığında (`hasOpenedPreview`) belge RAM/WASM belleğinden düşürülmez (`block`/`hidden` katmanı + `isActive` ile kaydırma konumu koruma); sekmeler arası geçişte yeniden yükleme yapılmaz.
+* **Akıcı Panel Animasyonu & Sade Masaüstü Tasarımı:** Masaüstü kural paneli (`App.tsx`) `w-80 lg:w-[21.5rem] ↔ w-0` genişlik geçişi (`cubic-bezier(0.22, 1, 0.36, 1)`) ve sabit genişlikli iç konteyner (`translateX` + `opacity`) ile sağ çalışma alanını iç metni kırmadan senkronize büyütüp küçültür. Tüm arayüz nötr `zinc` paleti, kompakt `h-7`/`h-8` kontroller ve ince ayırıcı çizgili satırlarla tasarlanmıştır.
 * **Tekil Scroll ve Footer:** Sağ çalışma alanı `min-h` yüksekliğini doldurduğundan Footer barı yalnızca aşağı kaydırıldığında görünür.

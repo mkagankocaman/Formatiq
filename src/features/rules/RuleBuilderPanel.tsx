@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { PanelLeftClose, X, Check } from 'lucide-react';
+import { PanelLeftClose, X, Check, SlidersHorizontal, ChevronDown } from 'lucide-react';
 import { useDocumentStore } from '../../store/useDocumentStore';
 import { countActiveRules } from '../../core/rules/ruleCompiler';
 import { PageSetupRules } from './components/PageSetupRules';
@@ -19,7 +19,6 @@ export const RuleBuilderPanel: React.FC = () => {
   } = useDocumentStore();
   const activeCount = countActiveRules(ruleForm);
 
-  // Akordeon bölümlerinin açık/kapalı durumu
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     pageSetup: true,
     typography: true,
@@ -34,26 +33,22 @@ export const RuleBuilderPanel: React.FC = () => {
   };
 
   return (
-    <aside className="flex flex-col h-full bg-white dark:bg-slate-900 md:border-r border-slate-200 dark:border-slate-800 w-full overflow-hidden">
-      {/* Panel Başlık Alanı */}
-      <div className="flex items-center justify-between px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 flex-shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400 shrink-0">
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
-            </svg>
-          </div>
+    <aside className="flex flex-col h-full bg-white dark:bg-zinc-950 md:border-r border-zinc-200 dark:border-zinc-800 w-full overflow-hidden">
+      {/* Başlık */}
+      <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex-shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <SlidersHorizontal className="w-4 h-4 text-zinc-500 dark:text-zinc-400 shrink-0" />
           <div className="min-w-0">
-            <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100 leading-tight truncate">
-              Kural Tanımlayıcı
+            <h2 className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-100 leading-tight truncate">
+              Kurallar
             </h2>
             <div className="flex items-center gap-1.5 mt-0.5">
               <span
-                className={`inline-block h-2 w-2 rounded-full ${
-                  activeCount > 0 ? 'bg-emerald-500 animate-pulse' : 'bg-slate-300 dark:bg-slate-600'
+                className={`inline-block h-1.5 w-1.5 rounded-full ${
+                  activeCount > 0 ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-zinc-300 dark:bg-zinc-700'
                 }`}
               />
-              <span className="text-xs text-slate-500 dark:text-slate-400">
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums">
                 {activeCount > 0 ? `${activeCount} kural aktif` : 'Kural girilmedi'}
               </span>
             </div>
@@ -66,260 +61,205 @@ export const RuleBuilderPanel: React.FC = () => {
               type="button"
               onClick={resetRuleForm}
               title="Tüm kuralları temizle"
-              className="px-2.5 py-1 text-xs font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-md transition cursor-pointer dark:text-rose-400 dark:hover:bg-rose-950/40"
+              className="h-7 px-2 text-[11px] font-medium text-zinc-500 hover:text-rose-600 hover:bg-rose-50 dark:text-zinc-400 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 rounded-md transition-colors cursor-pointer"
             >
               Temizle
             </button>
           )}
 
-          {/* Masaüstünde sol paneli tamamen küçültme butonu */}
           <button
             type="button"
             onClick={() => setIsDesktopRulePanelCollapsed(true)}
             title="Kural panelini küçült"
             aria-label="Kural panelini küçült"
-            className="hidden md:flex items-center justify-center p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition cursor-pointer dark:hover:text-indigo-400 dark:hover:bg-slate-800"
+            className="hidden md:flex items-center justify-center w-7 h-7 text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 rounded-md transition-colors cursor-pointer dark:hover:text-zinc-100 dark:hover:bg-zinc-800"
           >
             <PanelLeftClose className="w-4 h-4" />
           </button>
 
-          {/* Mobilde tam ekran kural sayfasını kapatma butonu */}
           <button
             type="button"
             onClick={() => setIsRulePanelOpen(false)}
             aria-label="Kural Sayfasını Kapat"
-            className="md:hidden p-1.5 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-lg dark:text-slate-400 dark:hover:bg-slate-800 cursor-pointer"
+            className="md:hidden w-7 h-7 flex items-center justify-center text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 rounded-md dark:text-zinc-400 dark:hover:bg-zinc-800 cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Akordeon Kural Bölümleri (Scrollable) */}
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 px-4 py-2 space-y-1">
-        {/* 1. Sayfa Yapısı & Kenar Boşlukları */}
-        <section className="pt-2 pb-3">
+      {/* Akordeon Bölümleri */}
+      <div className="flex-1 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-900 px-4">
+        {/* 1. Sayfa Yapısı */}
+        <section className="py-2.5">
           <button
             type="button"
             onClick={() => toggleSection('pageSetup')}
-            className="flex items-center justify-between w-full text-left py-1.5 group cursor-pointer"
+            className="flex items-center justify-between w-full text-left py-1 group cursor-pointer"
           >
-            <span className="text-xs font-bold text-slate-800 dark:text-slate-200 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded bg-slate-100 text-slate-500 text-[10px] font-bold dark:bg-slate-800 dark:text-slate-400">
-                1
-              </span>
-              Sayfa Yapısı & Kenar Boşlukları
+            <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200 group-hover:text-zinc-950 dark:group-hover:text-white transition-colors flex items-center gap-2">
+              <span className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500">01</span>
+              Sayfa Yapısı ve Boşluklar
             </span>
-            <svg
-              className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-zinc-400 transition-transform duration-150 ${
                 openSections.pageSetup ? 'rotate-180' : ''
               }`}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
+            />
           </button>
           {openSections.pageSetup && (
-            <div className="mt-3">
+            <div className="mt-2.5 pb-1">
               <PageSetupRules form={ruleForm} onChange={setRuleForm} />
             </div>
           )}
         </section>
 
-        {/* 2. Gövde Metni Tipografisi */}
-        <section className="pt-3 pb-3">
+        {/* 2. Gövde Tipografisi */}
+        <section className="py-2.5">
           <button
             type="button"
             onClick={() => toggleSection('typography')}
-            className="flex items-center justify-between w-full text-left py-1.5 group cursor-pointer"
+            className="flex items-center justify-between w-full text-left py-1 group cursor-pointer"
           >
-            <span className="text-xs font-bold text-slate-800 dark:text-slate-200 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded bg-slate-100 text-slate-500 text-[10px] font-bold dark:bg-slate-800 dark:text-slate-400">
-                2
-              </span>
-              Gövde Metni Tipografisi
+            <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200 group-hover:text-zinc-950 dark:group-hover:text-white transition-colors flex items-center gap-2">
+              <span className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500">02</span>
+              Gövde Tipografisi ve Dipnot
             </span>
-            <svg
-              className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-zinc-400 transition-transform duration-150 ${
                 openSections.typography ? 'rotate-180' : ''
               }`}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
+            />
           </button>
           {openSections.typography && (
-            <div className="mt-3">
+            <div className="mt-2.5 pb-1">
               <TypographyRules form={ruleForm} onChange={setRuleForm} />
             </div>
           )}
         </section>
 
-        {/* 3. Başlık Formatları (H1 - H4) */}
-        <section className="pt-3 pb-3">
+        {/* 3. Başlıklar */}
+        <section className="py-2.5">
           <button
             type="button"
             onClick={() => toggleSection('headings')}
-            className="flex items-center justify-between w-full text-left py-1.5 group cursor-pointer"
+            className="flex items-center justify-between w-full text-left py-1 group cursor-pointer"
           >
-            <div className="flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded bg-slate-100 text-slate-500 text-[10px] font-bold dark:bg-slate-800 dark:text-slate-400">
-                3
-              </span>
-              <span className="text-xs font-bold text-slate-800 dark:text-slate-200 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition">
-                Başlık Formatları (H1 - H4)
-              </span>
+            <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200 group-hover:text-zinc-950 dark:group-hover:text-white transition-colors flex items-center gap-2">
+              <span className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500">03</span>
+              Başlık Formatları (H1–H4)
               {ruleForm.headingsEnabled && (
-                <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+                <span className="h-1.5 w-1.5 rounded-full bg-zinc-900 dark:bg-zinc-100" />
               )}
-            </div>
-            <svg
-              className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-zinc-400 transition-transform duration-150 ${
                 openSections.headings ? 'rotate-180' : ''
               }`}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
+            />
           </button>
           {openSections.headings && (
-            <div className="mt-3">
+            <div className="mt-2.5 pb-1">
               <HeadingRules form={ruleForm} onChange={setRuleForm} />
             </div>
           )}
         </section>
 
         {/* 4. Sayfa Numaralandırma */}
-        <section className="pt-3 pb-3">
+        <section className="py-2.5">
           <button
             type="button"
             onClick={() => toggleSection('numbering')}
-            className="flex items-center justify-between w-full text-left py-1.5 group cursor-pointer"
+            className="flex items-center justify-between w-full text-left py-1 group cursor-pointer"
           >
-            <div className="flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded bg-slate-100 text-slate-500 text-[10px] font-bold dark:bg-slate-800 dark:text-slate-400">
-                4
-              </span>
-              <span className="text-xs font-bold text-slate-800 dark:text-slate-200 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition">
-                Sayfa Numaralandırma
-              </span>
+            <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200 group-hover:text-zinc-950 dark:group-hover:text-white transition-colors flex items-center gap-2">
+              <span className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500">04</span>
+              Sayfa Numaralandırma
               {ruleForm.pageNumberingEnabled && (
-                <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+                <span className="h-1.5 w-1.5 rounded-full bg-zinc-900 dark:bg-zinc-100" />
               )}
-            </div>
-            <svg
-              className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-zinc-400 transition-transform duration-150 ${
                 openSections.numbering ? 'rotate-180' : ''
               }`}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
+            />
           </button>
           {openSections.numbering && (
-            <div className="mt-3">
+            <div className="mt-2.5 pb-1">
               <NumberingRules form={ruleForm} onChange={setRuleForm} />
             </div>
           )}
         </section>
 
-        {/* 5. Görsel, Tablo & Blok Alıntı */}
-        <section className="pt-3 pb-3">
+        {/* 5. Tablo, Şekil & Alıntı */}
+        <section className="py-2.5">
           <button
             type="button"
             onClick={() => toggleSection('visuals')}
-            className="flex items-center justify-between w-full text-left py-1.5 group cursor-pointer"
+            className="flex items-center justify-between w-full text-left py-1 group cursor-pointer"
           >
-            <div className="flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded bg-slate-100 text-slate-500 text-[10px] font-bold dark:bg-slate-800 dark:text-slate-400">
-                5
-              </span>
-              <span className="text-xs font-bold text-slate-800 dark:text-slate-200 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition">
-                Tablo, Şekil & Alıntı Kuralları
-              </span>
+            <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200 group-hover:text-zinc-950 dark:group-hover:text-white transition-colors flex items-center gap-2">
+              <span className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500">05</span>
+              Tablo, Şekil ve Blok Alıntı
               {ruleForm.visualsEnabled && (
-                <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+                <span className="h-1.5 w-1.5 rounded-full bg-zinc-900 dark:bg-zinc-100" />
               )}
-            </div>
-            <svg
-              className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-zinc-400 transition-transform duration-150 ${
                 openSections.visuals ? 'rotate-180' : ''
               }`}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
+            />
           </button>
           {openSections.visuals && (
-            <div className="mt-3">
+            <div className="mt-2.5 pb-1">
               <VisualsRules form={ruleForm} onChange={setRuleForm} />
             </div>
           )}
         </section>
 
-        {/* 6. Toplam Kelime Sınırı */}
-        <section className="pt-3 pb-3">
+        {/* 6. Kelime Sınırı */}
+        <section className="py-2.5">
           <button
             type="button"
             onClick={() => toggleSection('wordLimits')}
-            className="flex items-center justify-between w-full text-left py-1.5 group cursor-pointer"
+            className="flex items-center justify-between w-full text-left py-1 group cursor-pointer"
           >
-            <div className="flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded bg-slate-100 text-slate-500 text-[10px] font-bold dark:bg-slate-800 dark:text-slate-400">
-                6
-              </span>
-              <span className="text-xs font-bold text-slate-800 dark:text-slate-200 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition">
-                Toplam Kelime Sınırı
-              </span>
+            <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200 group-hover:text-zinc-950 dark:group-hover:text-white transition-colors flex items-center gap-2">
+              <span className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500">06</span>
+              Kelime Sınırı
               {ruleForm.wordLimitEnabled && (
-                <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+                <span className="h-1.5 w-1.5 rounded-full bg-zinc-900 dark:bg-zinc-100" />
               )}
-            </div>
-            <svg
-              className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-zinc-400 transition-transform duration-150 ${
                 openSections.wordLimits ? 'rotate-180' : ''
               }`}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
+            />
           </button>
           {openSections.wordLimits && (
-            <div className="mt-3">
+            <div className="mt-2.5 pb-1">
               <WordLimitRules form={ruleForm} onChange={setRuleForm} />
             </div>
           )}
         </section>
       </div>
 
-      {/* Alt Bilgi İpucu & Mobil Tam Ekran Geri Dönüş Butonu */}
-      <div className="p-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 flex-shrink-0 space-y-2.5">
-        <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-2">
-          <svg className="w-4 h-4 text-indigo-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          <span>Boş bırakılan alanlar belgede denetlenmez veya değiştirilmez.</span>
-        </div>
+      {/* Alt Bilgi & Mobil Geri Dönüş */}
+      <div className="p-3 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/40 flex-shrink-0 space-y-2">
+        <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">
+          Boş bırakılan alanlar belgede denetlenmez ve değiştirilmez.
+        </p>
 
         <button
           type="button"
           onClick={() => setIsRulePanelOpen(false)}
-          className="md:hidden w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+          className="md:hidden w-full h-9 px-4 rounded-md bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-900 text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
         >
-          <Check className="w-4 h-4" />
-          <span>Kuralları Uygula ve Belgeye Dön</span>
+          <Check className="w-3.5 h-3.5" />
+          <span>Belgeye Dön</span>
         </button>
       </div>
     </aside>
