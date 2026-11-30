@@ -9,7 +9,7 @@ export interface NavbarProps {
 }
 
 export const Navbar: React.FC<NavbarProps> = ({ onOpenLegal }) => {
-  const { ruleForm, setIsRulePanelOpen, toggleRulePanel } = useDocumentStore();
+  const { ruleForm, toggleRulePanel, isRulePanelOpen } = useDocumentStore();
   const activeCount = countActiveRules(ruleForm);
 
   return (
@@ -36,45 +36,44 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenLegal }) => {
             </div>
           </div>
 
-          {/* 2. Orta: Aktif Kural Durumu (Tablet/Desktop) */}
-          <div className="hidden md:flex items-center gap-2 bg-slate-100/80 dark:bg-slate-800/80 px-3 py-1.5 rounded-xl border border-slate-200/70 dark:border-slate-700/80 text-xs">
-            <span
-              className={`inline-block h-2 w-2 rounded-full ${
-                activeCount > 0 ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
-              }`}
-            />
-            <span className="font-medium text-slate-700 dark:text-slate-300">
-              {activeCount > 0 ? `${activeCount} Aktif Kural Devrede` : 'Kural Girilmedi'}
-            </span>
-          </div>
-
-          {/* 3. Sağ: Aksiyonlar & Tema Değiştirici */}
+          {/* 2. Sağ: Mobil Kurallar Butonu, Sadece İkon Gizlilik & Tema Değiştirici */}
           <div className="flex items-center space-x-2 shrink-0">
-            {/* Mobil Kurallar Butonu */}
+            {/* Mobil Tam Ekran Kurallar Sayfası Aç/Kapat Butonu */}
             <button
               type="button"
               onClick={toggleRulePanel}
-              className="md:hidden flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 text-xs font-bold transition hover:bg-indigo-100"
-              title="Kuralları Yapılandır"
+              className={`md:hidden flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                isRulePanelOpen
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100'
+              }`}
+              title={isRulePanelOpen ? 'Belge Görünümüne Dön' : 'Kuralları Yapılandır'}
             >
               <Sliders className="w-3.5 h-3.5" />
-              <span>Kurallar</span>
+              <span>{isRulePanelOpen ? 'Belgeye Dön' : 'Kurallar'}</span>
               {activeCount > 0 && (
-                <span className="h-4 w-4 rounded-full bg-indigo-600 text-white text-[10px] flex items-center justify-center font-bold">
+                <span
+                  className={`h-4 min-w-[1rem] px-1 rounded-full text-[10px] flex items-center justify-center font-bold ${
+                    isRulePanelOpen
+                      ? 'bg-white text-indigo-600'
+                      : 'bg-indigo-600 text-white'
+                  }`}
+                >
                   {activeCount}
                 </span>
               )}
             </button>
 
-            {/* Gizlilik & KVKK Butonu */}
+            {/* Gizlilik & KVKK İkon Butonu (Yazısız) */}
             {onOpenLegal && (
               <button
                 type="button"
                 onClick={() => onOpenLegal('privacy')}
-                className="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 transition"
+                title="Gizlilik ve KVKK"
+                aria-label="Gizlilik ve KVKK"
+                className="flex items-center justify-center w-9 h-9 rounded-xl bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 text-slate-600 hover:text-indigo-600 dark:text-slate-300 dark:hover:text-indigo-400 hover:bg-white dark:hover:bg-slate-700/90 transition-all cursor-pointer shadow-2xs"
               >
-                <Shield className="w-3.5 h-3.5" />
-                <span>Gizlilik</span>
+                <Shield className="w-4 h-4" />
               </button>
             )}
 

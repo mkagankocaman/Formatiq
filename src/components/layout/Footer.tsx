@@ -7,10 +7,10 @@ export interface FooterProps {
 
 export const Footer: React.FC<FooterProps> = ({ onOpenLegal }) => {
   return (
-    <footer className="border-t border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#1E293B] py-5 text-xs text-slate-500 dark:text-slate-400 mt-auto shadow-xs transition-colors duration-200 flex-shrink-0">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-3">
-        <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-          {/* Brand and Copyright */}
+    <footer className="border-t border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#1E293B] py-4 text-xs text-slate-500 dark:text-slate-400 shadow-xs transition-colors duration-200 flex-shrink-0">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-2.5">
+        <div className="flex flex-col md:flex-row items-center justify-between gap-3">
+          {/* Brand */}
           <div className="flex items-center space-x-2 text-slate-600 dark:text-slate-300 text-center md:text-left">
             <span className="font-bold text-[#0F172A] dark:text-[#F1F5F9] text-sm">Formatiq</span>
             <span>—</span>
@@ -18,7 +18,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenLegal }) => {
           </div>
 
           {/* Legal Document Links */}
-          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
             <button
               type="button"
               onClick={() => onOpenLegal('kvkk')}
@@ -57,7 +57,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenLegal }) => {
           </div>
         </div>
 
-        <div className="border-t border-slate-100 dark:border-slate-800/80 pt-2.5 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-400 dark:text-slate-500 gap-2">
+        <div className="border-t border-slate-100 dark:border-slate-800/80 pt-2 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-400 dark:text-slate-500 gap-2">
           <p>
             Yüklenen belgeler hiçbir sunucuya aktarılmaz; tüm ayrıştırma ve düzeltmeler %100 yerel tarayıcı Web Worker'ında gerçekleştirilir.
           </p>

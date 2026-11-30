@@ -77,7 +77,7 @@ export function countActiveRules(form: ManualRuleFormState): number {
   if (form.marginFooterMm !== '') count++;
   if (form.marginGutterMm !== '') count++;
 
-  // Typography
+  // Typography & Footnotes (Footnotes fields live in TypographyRules UI)
   if (form.allowedFonts.length > 0) count++;
   if (form.fontSizePt !== '') count++;
   if (form.lineSpacing !== '') count++;
@@ -85,6 +85,8 @@ export function countActiveRules(form: ManualRuleFormState): number {
   if (form.spaceAfterPt !== '') count++;
   if (form.firstLineIndentCm !== '') count++;
   if (form.alignment !== '') count++;
+  if (form.footnoteFontSizePt !== '') count++;
+  if (form.footnoteLineSpacing !== '') count++;
 
   // Headings
   if (form.headingsEnabled) {
@@ -101,15 +103,13 @@ export function countActiveRules(form: ManualRuleFormState): number {
     if (form.hideFirstPageNumber !== '') count++;
   }
 
-  // Visuals & notes
+  // Visuals & block quotes
   if (form.visualsEnabled) {
     if (form.tableFontSizePt !== '') count++;
     if (form.tableVerticalBorders !== '') count++;
     if (form.tableCaptionPosition) count++;
     if (form.figureCaptionPosition) count++;
     if (form.captionFontSizePt !== '') count++;
-    if (form.footnoteFontSizePt !== '') count++;
-    if (form.footnoteLineSpacing !== '') count++;
     if (form.blockQuoteFontSizePt !== '') count++;
     if (form.blockQuoteLeftIndentCm !== '') count++;
   }
@@ -131,6 +131,9 @@ export function compileManualRules(form: ManualRuleFormState): DocumentRules | n
   if (activeCount === 0) {
     return null;
   }
+
+  const hasFootnotesRule =
+    form.footnoteFontSizePt !== '' || form.footnoteLineSpacing !== '';
 
   const rules: DocumentRules = {
     activeRuleCount: activeCount,
@@ -158,7 +161,7 @@ export function compileManualRules(form: ManualRuleFormState): DocumentRules | n
         first_line_indent_cm: toExact(form.firstLineIndentCm),
         alignment: toAllowed(form.alignment)
       },
-      footnotes: form.visualsEnabled
+      footnotes: hasFootnotesRule
         ? {
             size_pt: toExact(form.footnoteFontSizePt),
             line_spacing_value: toExact(form.footnoteLineSpacing)

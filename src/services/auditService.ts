@@ -5,7 +5,6 @@ import {
 } from '../types/document';
 import { runDocumentAuditEngine } from '../core/auditor';
 import { AutoFixResult } from '../core/autofixer';
-import { exportReportAsPdf, exportReportAsMarkdown } from '../core/exporter';
 import { parseDocxWithWorker, autoFixDocxWithWorker } from './docxWorkerService';
 
 /**
@@ -41,29 +40,5 @@ export class AuditService {
     fileName: string
   ): Promise<AutoFixResult> {
     return autoFixDocxWithWorker(targetInput, rules, fileName);
-  }
-
-  /**
-   * Exports audit report to PDF
-   */
-  static exportPdf(
-    report: AuditReportResult,
-    fileName: string,
-    rules: DocumentRules | null,
-    fileDetails: any
-  ): void {
-    exportReportAsPdf(report, fileName, rules, fileDetails);
-  }
-
-  /**
-   * Exports audit report to Markdown
-   */
-  static exportMarkdown(
-    report: AuditReportResult,
-    fileName: string,
-    rules: DocumentRules | null,
-    fileDetails: any
-  ): void {
-    exportReportAsMarkdown(report, fileName, rules, fileDetails);
   }
 }

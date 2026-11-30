@@ -8,6 +8,13 @@ interface NumberingRulesProps {
 }
 
 export const NumberingRules: React.FC<NumberingRulesProps> = ({ form, onChange }) => {
+  const hideFirstVal =
+    form.hideFirstPageNumber === true
+      ? 'true'
+      : form.hideFirstPageNumber === false
+      ? 'false'
+      : '';
+
   return (
     <div className="space-y-4">
       <SwitchToggle
@@ -29,10 +36,12 @@ export const NumberingRules: React.FC<NumberingRulesProps> = ({ form, onChange }
                 className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
               >
                 <option value="">(Belirtilmedi)</option>
-                <option value="bottom_center">Alt Orta (Bottom Center)</option>
-                <option value="bottom_right">Alt Sağ (Bottom Right)</option>
-                <option value="top_right">Üst Sağ (Top Right)</option>
-                <option value="top_center">Üst Orta (Top Center)</option>
+                <option value="bottom_center">Alt Orta</option>
+                <option value="bottom_right">Alt Sağ</option>
+                <option value="bottom_left">Alt Sol</option>
+                <option value="top_right">Üst Sağ</option>
+                <option value="top_center">Üst Orta</option>
+                <option value="top_left">Üst Sol</option>
               </select>
             </div>
 
@@ -52,17 +61,21 @@ export const NumberingRules: React.FC<NumberingRulesProps> = ({ form, onChange }
           </div>
 
           <div className="pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={Boolean(form.hideFirstPageNumber)}
-                onChange={(e) => onChange({ hideFirstPageNumber: e.target.checked })}
-                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 h-4 w-4"
-              />
-              <span className="text-xs text-slate-700 dark:text-slate-300">
-                İlk Sayfada Gizle
-              </span>
-            </label>
+            <span className="text-xs text-slate-600 dark:text-slate-400 mb-0.5 block">İlk Sayfada Sayfa Numarası</span>
+            <select
+              value={hideFirstVal}
+              onChange={(e) => {
+                const v = e.target.value;
+                onChange({
+                  hideFirstPageNumber: v === 'true' ? true : v === 'false' ? false : '',
+                });
+              }}
+              className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800 transition focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <option value="">(Belirtilmedi)</option>
+              <option value="true">İlk Sayfada Gizle</option>
+              <option value="false">İlk Sayfada Göster</option>
+            </select>
           </div>
         </div>
       )}

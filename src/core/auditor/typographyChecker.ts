@@ -1,5 +1,35 @@
-import { DocumentRules, AuditIssue, DocumentAnalysisState } from '../../types/document';
+import {
+  DocumentRules,
+  AuditIssue,
+  DocumentAnalysisState,
+  TypographyDistributionItem,
+} from '../../types/document';
 import { normalizeAlignment } from './ruleNormalizer';
+
+function formatOutlierLocations<T extends string | number>(
+  outliers: TypographyDistributionItem<T>[],
+  unit = ''
+): string {
+  const top = outliers.slice(0, 2);
+  const parts = top.map((o) => {
+    const valStr = unit ? `${o.value} ${unit}` : `${o.value}`;
+    return o.sampleText ? `${valStr} ("${o.sampleText}")` : valStr;
+  });
+  return parts.join('; ');
+}
+
+function sumOutlierParagraphs<T extends string | number>(
+  outliers: TypographyDistributionItem<T>[]
+): number {
+  return outliers.reduce((acc, o) => acc + Math.max(1, o.paragraphCount), 0);
+}
+
+function formatAlignLabel(norm?: string): string {
+  if (norm === 'justified') return 'İki Yana Yaslı (Justified)';
+  if (norm === 'center') return 'Ortalı (Center)';
+  if (norm === 'right') return 'Sağa Yaslı (Right)';
+  return 'Sola Yaslı (Left)';
+}
 
 export function checkTypography(
   state: DocumentAnalysisState,
@@ -17,7 +47,17 @@ export function checkTypography(
   const firstLineIndentCm = fileInfo.detectedFirstLineIndentCm ?? 0.0;
   const alignment = fileInfo.detectedAlignment ?? 'both';
 
-  // 1. Allowed Font Families
+  // Pick distribution excluding cover page when protect_first_page is enabled
+  const consistency = fileInfo.typographyConsistency;
+  const dist =
+    consistency &&
+    rules.options?.protect_first_page &&
+    consistency.excludingFirstPage &&
+    consistency.excludingFirstPage.bodyParagraphCount > 0
+      ? consistency.excludingFirstPage
+      : consistency?.allBody;
+
+  // 1. Allowed Font Families (Dominant + Paragraf/Run Aykırı Değer Kontrolü)
   const allowedFonts =
     typography?.allowed_font_families || typography?.body_text?.font_family?.allowed;
   if (allowedFonts && allowedFonts.length > 0) {
@@ -31,23 +71,48 @@ export function checkTypography(
         category: 'typography',
         severity: 'critical',
         title: 'Yazı Tipi (Font) Kural İhlali',
-        description: `Belirlenen kural yalnızca [${allowedFonts.join(', ')}] yazı tiplerine izin vermektedir. Algılanan yazı tipi: "${fontFamily}".`,
+        description: `Belirlenen kural yalnızca [${allowedFonts.join(', ')}] yazı tiplerine izin vermektedir. Algılanan baskın yazı tipi: "${fontFamily}".`,
         ruleExpected: allowedFonts.join(', '),
         actualValue: fontFamily,
         location: 'Tüm Gövde Metni',
         fixInstructions: `Word'de: Tüm metni seçin (Ctrl + A) > Giriş sekmesinden Yazı Tipini '${allowedFonts[0]}' olarak değiştirin.`
       });
     } else {
-      issues.push({
-        id: 'font_family_ok',
-        category: 'typography',
-        severity: 'success',
-        title: 'Yazı Tipi Kurala Uygun',
-        description: `Kullanılan yazı tipi ("${fontFamily}") belirlenen font listesinde yer almaktadır.`,
-        ruleExpected: allowedFonts.join(', '),
-        actualValue: fontFamily,
-        fixInstructions: 'Değişiklik gerekmiyor.'
-      });
+      const outlierFonts = dist
+        ? dist.fontFamilies.filter(
+            (item) =>
+              !allowedFonts.some(
+                (f) => f.trim().toLowerCase() === item.value.trim().toLowerCase()
+              )
+          )
+        : [];
+
+      if (outlierFonts.length > 0) {
+        const count = sumOutlierParagraphs(outlierFonts);
+        const listStr = outlierFonts.map((o) => o.value).join(', ');
+        issues.push({
+          id: 'font_family_outlier_error',
+          category: 'typography',
+          severity: 'warning',
+          title: `Karışık Yazı Tipi Kullanımı (${count} Paragraf)`,
+          description: `Ana metnin büyük kısmı "${fontFamily}" olsa da ${count} gövde paragrafında izin verilmeyen [${listStr}] yazı tipi tespit edildi.`,
+          ruleExpected: allowedFonts.join(', '),
+          actualValue: `${fontFamily} (+ aykırı: ${listStr})`,
+          location: formatOutlierLocations(outlierFonts),
+          fixInstructions: `Aykırı yazı tipine sahip paragrafları '${allowedFonts[0]}' fontuna çevirin veya 'Belgeyi Düzelt' ile tümünü eşitleyin.`
+        });
+      } else {
+        issues.push({
+          id: 'font_family_ok',
+          category: 'typography',
+          severity: 'success',
+          title: 'Yazı Tipi Kurala Uygun',
+          description: `Kullanılan yazı tipi ("${fontFamily}") tüm gövde metninde belirlenen font listesiyle uyumludur.`,
+          ruleExpected: allowedFonts.join(', '),
+          actualValue: fontFamily,
+          fixInstructions: 'Değişiklik gerekmiyor.'
+        });
+      }
     }
   }
 
@@ -63,23 +128,42 @@ export function checkTypography(
         category: 'typography',
         severity: 'critical',
         title: 'Ana Metin Yazı Boyutu (Punto) Uyuşmazlığı',
-        description: `Belirlenen kurala göre ana metin tam olarak ${expectedSize} pt olmalıdır. Algılanan: ${fontSizePt} pt.`,
+        description: `Belirlenen kurala göre ana metin tam olarak ${expectedSize} pt olmalıdır. Algılanan baskın boyut: ${fontSizePt} pt.`,
         ruleExpected: `${expectedSize} pt`,
         actualValue: `${fontSizePt} pt`,
         location: 'Ana Metin Paragrafları',
         fixInstructions: `Word'de: Tüm metni seçin (Ctrl + A) > Giriş sekmesinden Yazı Boyutunu '${expectedSize}' pt yapın.`
       });
     } else {
-      issues.push({
-        id: 'font_size_ok',
-        category: 'typography',
-        severity: 'success',
-        title: 'Ana Metin Yazı Boyutu Uygun',
-        description: `Ana metin puntosu (${fontSizePt} pt) kural standardı ile tam eşleşmektedir.`,
-        ruleExpected: `${expectedSize} pt`,
-        actualValue: `${fontSizePt} pt`,
-        fixInstructions: 'Değişiklik gerekmiyor.'
-      });
+      const outlierSizes = dist
+        ? dist.fontSizesPt.filter((item) => Math.abs(item.value - expectedSize) > 0.1)
+        : [];
+      if (outlierSizes.length > 0) {
+        const count = sumOutlierParagraphs(outlierSizes);
+        const listStr = outlierSizes.map((o) => `${o.value} pt`).join(', ');
+        issues.push({
+          id: 'font_size_outlier_error',
+          category: 'typography',
+          severity: 'warning',
+          title: `Farklı Yazı Boyutu İçeren Paragraflar (${count} Paragraf)`,
+          description: `Ana metnin çoğunluğu ${expectedSize} pt olsa da ${count} paragrafta [${listStr}] tespit edildi.`,
+          ruleExpected: `${expectedSize} pt`,
+          actualValue: `${fontSizePt} pt (+ ${listStr})`,
+          location: formatOutlierLocations(outlierSizes, 'pt'),
+          fixInstructions: `Belirtilen paragrafları ${expectedSize} pt olarak düzeltin.`
+        });
+      } else {
+        issues.push({
+          id: 'font_size_ok',
+          category: 'typography',
+          severity: 'success',
+          title: 'Ana Metin Yazı Boyutu Uygun',
+          description: `Ana metin puntosu (${fontSizePt} pt) tüm gövde paragraflarında kural standardı ile tam eşleşmektedir.`,
+          ruleExpected: `${expectedSize} pt`,
+          actualValue: `${fontSizePt} pt`,
+          fixInstructions: 'Değişiklik gerekmiyor.'
+        });
+      }
     }
   } else if (minSize != null || maxSize != null) {
     const isMinViolated = minSize != null && fontSizePt < minSize - 0.1;
@@ -135,16 +219,35 @@ export function checkTypography(
         fixInstructions: `Word'de: Metni seçin > 'Giriş' > 'Satır ve Paragraf Aralığı' simgesine tıklayıp '${expectedSpacing}' seçin.`
       });
     } else {
-      issues.push({
-        id: 'line_spacing_ok',
-        category: 'typography',
-        severity: 'success',
-        title: 'Satır Aralığı Doğru',
-        description: `Ana metin satır aralığı (${lineSpacing}) kural standardı olan ${expectedSpacing} ile tam uyumludur.`,
-        ruleExpected: `${expectedSpacing} Satır Aralığı`,
-        actualValue: `${lineSpacing}`,
-        fixInstructions: 'Değişiklik gerekmiyor.'
-      });
+      const outlierSpacings = dist
+        ? dist.lineSpacings.filter((item) => Math.abs(item.value - expectedSpacing) > 0.06)
+        : [];
+      if (outlierSpacings.length > 0) {
+        const count = sumOutlierParagraphs(outlierSpacings);
+        const listStr = outlierSpacings.map((o) => `${o.value}`).join(', ');
+        issues.push({
+          id: 'line_spacing_outlier_error',
+          category: 'typography',
+          severity: 'warning',
+          title: `Farklı Satır Aralığı İçeren Paragraflar (${count} Paragraf)`,
+          description: `Genel satır aralığı ${expectedSpacing} olsa da ${count} paragrafta [${listStr}] satır aralığı tespit edildi.`,
+          ruleExpected: `${expectedSpacing} Satır Aralığı`,
+          actualValue: `${lineSpacing} (+ ${listStr})`,
+          location: formatOutlierLocations(outlierSpacings, 'satır'),
+          fixInstructions: `Farklı satır aralığına sahip paragrafları ${expectedSpacing} satır aralığına getirin.`
+        });
+      } else {
+        issues.push({
+          id: 'line_spacing_ok',
+          category: 'typography',
+          severity: 'success',
+          title: 'Satır Aralığı Doğru',
+          description: `Ana metin satır aralığı (${lineSpacing}) tüm gövde paragraflarında kural standardı olan ${expectedSpacing} ile tam uyumludur.`,
+          ruleExpected: `${expectedSpacing} Satır Aralığı`,
+          actualValue: `${lineSpacing}`,
+          fixInstructions: 'Değişiklik gerekmiyor.'
+        });
+      }
     }
   } else if (minSpacing != null || maxSpacing != null) {
     const isMinViolated = minSpacing != null && lineSpacing < minSpacing - 0.06;
@@ -200,16 +303,34 @@ export function checkTypography(
         fixInstructions: `Word'de: Paragraf Ayarları > Aralık (Spacing) > Önce (Before): '${expectedSpaceBefore} pt' yapın.`
       });
     } else {
-      issues.push({
-        id: 'space_before_ok',
-        category: 'typography',
-        severity: 'success',
-        title: 'Paragraf Öncesi Boşluk Uygun',
-        description: `Paragraf öncesi boşluk (${spaceBeforePt} pt) kural standardı ile tam uyumludur.`,
-        ruleExpected: `${expectedSpaceBefore} pt`,
-        actualValue: `${spaceBeforePt} pt`,
-        fixInstructions: 'Değişiklik gerekmiyor.'
-      });
+      const outliers = dist
+        ? dist.spaceBeforePts.filter((item) => Math.abs(item.value - expectedSpaceBefore) > 1.0)
+        : [];
+      if (outliers.length > 0) {
+        const count = sumOutlierParagraphs(outliers);
+        issues.push({
+          id: 'space_before_outlier_error',
+          category: 'typography',
+          severity: 'warning',
+          title: `Farklı Paragraf Öncesi Boşluk (${count} Paragraf)`,
+          description: `${count} gövde paragrafında kural dışı paragraf öncesi boşluk tespit edildi.`,
+          ruleExpected: `${expectedSpaceBefore} pt Önce`,
+          actualValue: outliers.map((o) => `${o.value} pt`).join(', '),
+          location: formatOutlierLocations(outliers, 'pt'),
+          fixInstructions: `İlgili paragraflarda Önce (Before) boşluğunu ${expectedSpaceBefore} pt yapın.`
+        });
+      } else {
+        issues.push({
+          id: 'space_before_ok',
+          category: 'typography',
+          severity: 'success',
+          title: 'Paragraf Öncesi Boşluk Uygun',
+          description: `Paragraf öncesi boşluk (${spaceBeforePt} pt) kural standardı ile tam uyumludur.`,
+          ruleExpected: `${expectedSpaceBefore} pt`,
+          actualValue: `${spaceBeforePt} pt`,
+          fixInstructions: 'Değişiklik gerekmiyor.'
+        });
+      }
     }
   } else if (minSpaceBefore != null || maxSpaceBefore != null) {
     const isMinViolated = minSpaceBefore != null && spaceBeforePt < minSpaceBefore - 1.0;
@@ -263,16 +384,34 @@ export function checkTypography(
         fixInstructions: `Word'de: Paragraf Ayarları > Aralık (Spacing) > Sonra (After): '${expectedSpaceAfter} pt' yapın.`
       });
     } else {
-      issues.push({
-        id: 'space_after_ok',
-        category: 'typography',
-        severity: 'success',
-        title: 'Paragraf Sonrası Boşluk Uygun',
-        description: `Paragraf sonrası boşluk (${spaceAfterPt} pt) kural standardı ile tam uyumludur.`,
-        ruleExpected: `${expectedSpaceAfter} pt`,
-        actualValue: `${spaceAfterPt} pt`,
-        fixInstructions: 'Değişiklik gerekmiyor.'
-      });
+      const outliers = dist
+        ? dist.spaceAfterPts.filter((item) => Math.abs(item.value - expectedSpaceAfter) > 1.0)
+        : [];
+      if (outliers.length > 0) {
+        const count = sumOutlierParagraphs(outliers);
+        issues.push({
+          id: 'space_after_outlier_error',
+          category: 'typography',
+          severity: 'warning',
+          title: `Farklı Paragraf Sonrası Boşluk (${count} Paragraf)`,
+          description: `${count} gövde paragrafında kural dışı paragraf sonrası boşluk tespit edildi.`,
+          ruleExpected: `${expectedSpaceAfter} pt Sonra`,
+          actualValue: outliers.map((o) => `${o.value} pt`).join(', '),
+          location: formatOutlierLocations(outliers, 'pt'),
+          fixInstructions: `İlgili paragraflarda Sonra (After) boşluğunu ${expectedSpaceAfter} pt yapın.`
+        });
+      } else {
+        issues.push({
+          id: 'space_after_ok',
+          category: 'typography',
+          severity: 'success',
+          title: 'Paragraf Sonrası Boşluk Uygun',
+          description: `Paragraf sonrası boşluk (${spaceAfterPt} pt) kural standardı ile tam uyumludur.`,
+          ruleExpected: `${expectedSpaceAfter} pt`,
+          actualValue: `${spaceAfterPt} pt`,
+          fixInstructions: 'Değişiklik gerekmiyor.'
+        });
+      }
     }
   } else if (minSpaceAfter != null || maxSpaceAfter != null) {
     const isMinViolated = minSpaceAfter != null && spaceAfterPt < minSpaceAfter - 1.0;
@@ -331,16 +470,34 @@ export function checkTypography(
         fixInstructions: `Word'de: Paragraf Ayarları > Girinti > Özel: 'İlk Satır' > Değer: '${expectedIndent} cm' yapın.`
       });
     } else {
-      issues.push({
-        id: 'first_line_indent_ok',
-        category: 'typography',
-        severity: 'success',
-        title: 'Paragraf İlk Satır Girintisi Uygun',
-        description: `Paragraf girintisi (${firstLineIndentCm} cm) kural standardıyla uyumludur.`,
-        ruleExpected: `${expectedIndent} cm`,
-        actualValue: `${firstLineIndentCm} cm`,
-        fixInstructions: 'Değişiklik gerekmiyor.'
-      });
+      const outliers = dist
+        ? dist.firstLineIndentsCm.filter((item) => Math.abs(item.value - expectedIndent) > 0.15)
+        : [];
+      if (outliers.length > 0) {
+        const count = sumOutlierParagraphs(outliers);
+        issues.push({
+          id: 'first_line_indent_outlier_error',
+          category: 'typography',
+          severity: 'warning',
+          title: `Farklı İlk Satır Girintisi (${count} Paragraf)`,
+          description: `${count} gövde paragrafında beklenen ${expectedIndent} cm ilk satır girintisinden sapma tespit edildi.`,
+          ruleExpected: `${expectedIndent} cm`,
+          actualValue: outliers.map((o) => `${o.value} cm`).join(', '),
+          location: formatOutlierLocations(outliers, 'cm'),
+          fixInstructions: `Belirtilen paragraflarda ilk satır girintisini ${expectedIndent} cm olarak ayarlayın.`
+        });
+      } else {
+        issues.push({
+          id: 'first_line_indent_ok',
+          category: 'typography',
+          severity: 'success',
+          title: 'Paragraf İlk Satır Girintisi Uygun',
+          description: `Paragraf girintisi (${firstLineIndentCm} cm) kural standardıyla uyumludur.`,
+          ruleExpected: `${expectedIndent} cm`,
+          actualValue: `${firstLineIndentCm} cm`,
+          fixInstructions: 'Değişiklik gerekmiyor.'
+        });
+      }
     }
   } else if (minIndent != null || maxIndent != null) {
     const isMinViolated = minIndent != null && firstLineIndentCm < minIndent - 0.15;
@@ -383,73 +540,88 @@ export function checkTypography(
     const normalizedTarget = normalizeAlignment(targetAlign);
     const normalizedActual = normalizeAlignment(alignment);
 
-    const alignLabel =
-      normalizedTarget === 'justified'
-        ? 'İki Yana Yaslı (Justified)'
-        : normalizedTarget === 'center'
-        ? 'Ortalı (Center)'
-        : normalizedTarget === 'right'
-        ? 'Sağa Yaslı (Right)'
-        : 'Sola Yaslı (Left)';
+    const alignLabel = formatAlignLabel(normalizedTarget);
+    const actualLabel = formatAlignLabel(normalizedActual);
 
-    const actualLabel =
-      normalizedActual === 'justified'
-        ? 'İki Yana Yaslı (Justified)'
-        : normalizedActual === 'center'
-        ? 'Ortalı (Center)'
-        : normalizedActual === 'right'
-        ? 'Sağa Yaslı (Right)'
-        : 'Sola Yaslı (Left)';
-
-    if (normalizedTarget === normalizedActual) {
-      issues.push({
-        id: 'body_alignment_ok',
-        category: 'typography',
-        severity: 'success',
-        title: `Metin Hizalama Uygun (${alignLabel})`,
-        description: `Ana metin gövdesi kuralda belirtildiği şekilde ${alignLabel} olarak hizalanmıştır.`,
-        ruleExpected: alignLabel,
-        actualValue: actualLabel,
-        fixInstructions: 'Değişiklik gerekmiyor.'
-      });
-    } else {
+    if (normalizedTarget !== normalizedActual) {
       issues.push({
         id: 'body_alignment_error',
         category: 'typography',
         severity: 'warning',
         title: 'Metin Hizalama Uyuşmazlığı',
-        description: `Belirlenen kurala göre ana metin ${alignLabel} olmalıdır; belgenizde ${actualLabel} tespit edildi.`,
+        description: `Belirlenen kurala göre ana metin ${alignLabel} olmalıdır; belgenizde baskın olarak ${actualLabel} tespit edildi.`,
         ruleExpected: alignLabel,
         actualValue: actualLabel,
         fixInstructions: `Word'de: Tüm metni seçip hizalama seçeneğini '${alignLabel}' yapın.`
       });
+    } else {
+      const outlierAligns = dist
+        ? dist.alignments.filter((item) => normalizeAlignment(item.value) !== normalizedTarget)
+        : [];
+      if (outlierAligns.length > 0) {
+        const count = sumOutlierParagraphs(outlierAligns);
+        issues.push({
+          id: 'body_alignment_outlier_error',
+          category: 'typography',
+          severity: 'warning',
+          title: `Farklı Hizalanmış Paragraflar (${count} Paragraf)`,
+          description: `${count} gövde paragrafında '${alignLabel}' dışında hizalama tespit edildi.`,
+          ruleExpected: alignLabel,
+          actualValue: outlierAligns
+            .map((o) => formatAlignLabel(normalizeAlignment(o.value)))
+            .join(', '),
+          location: formatOutlierLocations(outlierAligns),
+          fixInstructions: `İlgili paragrafları '${alignLabel}' düzenine getirin.`
+        });
+      } else {
+        issues.push({
+          id: 'body_alignment_ok',
+          category: 'typography',
+          severity: 'success',
+          title: `Metin Hizalama Uygun (${alignLabel})`,
+          description: `Ana metin gövdesi kuralda belirtildiği şekilde ${alignLabel} olarak hizalanmıştır.`,
+          ruleExpected: alignLabel,
+          actualValue: actualLabel,
+          fixInstructions: 'Değişiklik gerekmiyor.'
+        });
+      }
     }
   }
 
-  // 7. Footnotes Rules (Dipnotlar)
+  // 7. Footnotes Rules (Dipnotlar - punto ve/veya satır aralığı tek başına girilse bile çalışır)
   const footnoteSizePt = typography?.footnotes?.size_pt?.exact;
   const footnoteLineSpacing = typography?.footnotes?.line_spacing_value?.exact;
+  const hasFootnoteRule =
+    (footnoteSizePt !== null && footnoteSizePt !== undefined) ||
+    (footnoteLineSpacing !== null && footnoteLineSpacing !== undefined);
   const detectedFootnotes = fileInfo.footnotes;
   const fnCount = detectedFootnotes?.count ?? 0;
 
-  if (footnoteSizePt !== null && footnoteSizePt !== undefined) {
+  if (hasFootnoteRule) {
+    const expectedParts: string[] = [];
+    if (footnoteSizePt != null) expectedParts.push(`${footnoteSizePt} pt`);
+    if (footnoteLineSpacing != null) expectedParts.push(`${footnoteLineSpacing} satır aralığı`);
+    const expectedText = expectedParts.join(', ');
+
     if (fnCount === 0) {
       issues.push({
         id: 'footnote_none_info',
         category: 'typography',
         severity: 'info',
         title: 'Dipnot Tespit Edilmedi (Bilgi)',
-        description: `Belgede dipnot tespit edilmedi. Dipnot kullanılması durumunda belirlenen ${footnoteSizePt} pt punto${footnoteLineSpacing ? ` ve ${footnoteLineSpacing} satır aralığı` : ''} kuralı geçerlidir.`,
-        ruleExpected: `${footnoteSizePt} pt, ${footnoteLineSpacing || 1.0} Satır Aralığı`,
+        description: `Belgede dipnot tespit edilmedi. Dipnot kullanılması durumunda belirlenen ${expectedText} kuralı geçerlidir.`,
+        ruleExpected: expectedText,
         actualValue: 'Belgede Dipnot Yok',
         fixInstructions: 'Dipnot kullanmıyorsanız değişiklik gerekmiyor.'
       });
     } else {
-      const actualFnSize = detectedFootnotes?.fontSizePt ?? footnoteSizePt;
+      const actualFnSize = detectedFootnotes?.fontSizePt ?? 10.0;
       const actualFnSpacing = detectedFootnotes?.lineSpacing ?? 1.0;
-      const isSizeWrong = Math.abs(actualFnSize - footnoteSizePt) > 0.1;
+      const isSizeWrong =
+        footnoteSizePt != null && Math.abs(actualFnSize - footnoteSizePt) > 0.1;
       const isSpacingWrong =
-        footnoteLineSpacing != null && Math.abs(actualFnSpacing - footnoteLineSpacing) > 0.08;
+        footnoteLineSpacing != null &&
+        Math.abs(actualFnSpacing - footnoteLineSpacing) > 0.08;
 
       if (isSizeWrong || isSpacingWrong) {
         issues.push({
@@ -457,11 +629,11 @@ export function checkTypography(
           category: 'typography',
           severity: 'warning',
           title: 'Dipnot Format Uyuşmazlığı',
-          description: `Dipnotlar (${fnCount} adet) belirlenen kurala göre ${footnoteSizePt} pt punto${footnoteLineSpacing ? ` ve ${footnoteLineSpacing} satır aralığı` : ''} ile yazılmalıdır. Algılanan: ${actualFnSize} pt, ${actualFnSpacing} satır aralığı.`,
-          ruleExpected: `${footnoteSizePt} pt, ${footnoteLineSpacing || 1.0} Satır Aralığı`,
-          actualValue: `${actualFnSize} pt, ${actualFnSpacing} Satır Aralığı`,
+          description: `Dipnotlar (${fnCount} adet) belirlenen kurala göre ${expectedText} ile yazılmalıdır. Algılanan: ${actualFnSize} pt, ${actualFnSpacing} satır aralığı.`,
+          ruleExpected: expectedText,
+          actualValue: `${actualFnSize} pt, ${actualFnSpacing} satır aralığı`,
           location: 'Dipnot Metinleri',
-          fixInstructions: `Word'de: 'Stiller' bölmesinden 'Dipnot Metni' stilini düzenleyip puntoyu ${footnoteSizePt} pt${footnoteLineSpacing ? ` ve satır aralığını ${footnoteLineSpacing}` : ''} yapın.`
+          fixInstructions: `Word'de: 'Stiller' bölmesinden 'Dipnot Metni' stilini düzenleyip ${expectedText} yapın.`
         });
       } else {
         issues.push({
@@ -469,48 +641,58 @@ export function checkTypography(
           category: 'typography',
           severity: 'success',
           title: 'Dipnot Formatı Uygun',
-          description: `Dipnotlar (${fnCount} adet) ${footnoteSizePt} pt punto${footnoteLineSpacing ? ` ve ${footnoteLineSpacing} satır aralığı` : ''} kuralına uygundur.`,
-          ruleExpected: `${footnoteSizePt} pt`,
-          actualValue: `${actualFnSize} pt`,
+          description: `Dipnotlar (${fnCount} adet) belirlenen ${expectedText} kuralına uygundur.`,
+          ruleExpected: expectedText,
+          actualValue: `${actualFnSize} pt, ${actualFnSpacing} satır aralığı`,
           fixInstructions: 'Değişiklik gerekmiyor.'
         });
       }
     }
   }
 
-  // 8. Block Quotes (Blok Alıntılar)
+  // 8. Block Quotes (Blok Alıntılar - punto veya girinti tek başına girilse bile çalışır)
   const blockQuoteSizePt = typography?.block_quotes?.size_pt?.exact;
   const blockQuoteLeftIndent = typography?.block_quotes?.left_indent_cm?.exact;
+  const hasBlockQuoteRule =
+    (blockQuoteSizePt !== null && blockQuoteSizePt !== undefined) ||
+    (blockQuoteLeftIndent !== null && blockQuoteLeftIndent !== undefined);
   const detectedBlockQuotes = fileInfo.blockQuotes;
   const bqCount = detectedBlockQuotes?.count ?? 0;
 
-  if (blockQuoteSizePt !== null && blockQuoteSizePt !== undefined) {
+  if (hasBlockQuoteRule) {
+    const expectedParts: string[] = [];
+    if (blockQuoteSizePt != null) expectedParts.push(`${blockQuoteSizePt} pt`);
+    if (blockQuoteLeftIndent != null) expectedParts.push(`${blockQuoteLeftIndent} cm girinti`);
+    const expectedText = expectedParts.join(', ');
+
     if (bqCount === 0) {
       issues.push({
         id: 'blockquote_none_info',
         category: 'typography',
         severity: 'info',
         title: 'Blok Alıntı Kuralı (Bilgi)',
-        description: `Belgede girintili blok alıntı tespit edilmedi. Doğrudan alıntı kullanılması durumunda ${blockQuoteSizePt} pt punto${blockQuoteLeftIndent ? ` ve soldan ${blockQuoteLeftIndent} cm girinti` : ''} kuralı geçerlidir.`,
-        ruleExpected: `${blockQuoteSizePt} pt${blockQuoteLeftIndent ? `, ${blockQuoteLeftIndent} cm Girinti` : ''}`,
+        description: `Belgede girintili blok alıntı tespit edilmedi. Doğrudan alıntı kullanılması durumunda ${expectedText} kuralı geçerlidir.`,
+        ruleExpected: expectedText,
         actualValue: 'Blok Alıntı Tespit Edilmedi',
         fixInstructions: 'Metinde uzun doğrudan alıntı varsa paragraf girintisini ve puntosunu kurala göre ayarlayın.'
       });
     } else {
-      const actualBqSize = detectedBlockQuotes?.fontSizePt ?? blockQuoteSizePt;
-      const actualBqIndent = detectedBlockQuotes?.leftIndentCm ?? (blockQuoteLeftIndent || 1.0);
+      const actualBqSize = detectedBlockQuotes?.fontSizePt ?? 12.0;
+      const actualBqIndent = detectedBlockQuotes?.leftIndentCm ?? 1.0;
 
-      if (
-        Math.abs(actualBqSize - blockQuoteSizePt) > 0.1 ||
-        (blockQuoteLeftIndent != null && Math.abs(actualBqIndent - blockQuoteLeftIndent) > 0.2)
-      ) {
+      const sizeMismatch =
+        blockQuoteSizePt != null && Math.abs(actualBqSize - blockQuoteSizePt) > 0.1;
+      const indentMismatch =
+        blockQuoteLeftIndent != null && Math.abs(actualBqIndent - blockQuoteLeftIndent) > 0.2;
+
+      if (sizeMismatch || indentMismatch) {
         issues.push({
           id: 'blockquote_format_diff',
           category: 'typography',
           severity: 'warning',
           title: 'Blok Alıntı Format Uyuşmazlığı',
-          description: `Blok alıntılar (${bqCount} adet) ${blockQuoteSizePt} pt punto${blockQuoteLeftIndent ? ` ve ${blockQuoteLeftIndent} cm girinti` : ''} ile biçimlendirilmelidir. Algılanan: ${actualBqSize} pt / ${actualBqIndent} cm.`,
-          ruleExpected: `${blockQuoteSizePt} pt${blockQuoteLeftIndent ? `, ${blockQuoteLeftIndent} cm Girinti` : ''}`,
+          description: `Blok alıntılar (${bqCount} adet) ${expectedText} ile biçimlendirilmelidir. Algılanan: ${actualBqSize} pt / ${actualBqIndent} cm.`,
+          ruleExpected: expectedText,
           actualValue: `${actualBqSize} pt, ${actualBqIndent} cm`,
           fixInstructions: "Word'de: Alıntı paragrafının soldan girintisini ve puntosunu kurala göre ayarlayın."
         });
@@ -520,9 +702,9 @@ export function checkTypography(
           category: 'typography',
           severity: 'success',
           title: 'Blok Alıntı Formatı Uygun',
-          description: `Blok alıntılar (${bqCount} adet) ${blockQuoteSizePt} pt punto ve girinti kurallarına uygundur.`,
-          ruleExpected: `${blockQuoteSizePt} pt`,
-          actualValue: `${actualBqSize} pt`,
+          description: `Blok alıntılar (${bqCount} adet) ${expectedText} kurallarına uygundur.`,
+          ruleExpected: expectedText,
+          actualValue: `${actualBqSize} pt, ${actualBqIndent} cm`,
           fixInstructions: 'Değişiklik gerekmiyor.'
         });
       }

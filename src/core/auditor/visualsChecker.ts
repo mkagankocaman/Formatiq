@@ -57,6 +57,17 @@ export function checkVisualElements(
           fixInstructions:
             "Word'de: Tablo Tasarımı sekmesinden 'Tüm Kenarlıklar' seçeneğini uygulayın."
         });
+      } else {
+        issues.push({
+          id: 'table_vertical_borders_ok',
+          category: 'visuals',
+          severity: 'success',
+          title: 'Tablo Kenarlıkları Uygun (Dikey Çizgili)',
+          description: 'Tablolarda dikey kenarlıklar mevcuttur.',
+          ruleExpected: 'Dikey Çizgili',
+          actualValue: 'Dikey Çizgili',
+          fixInstructions: 'Değişiklik gerekmiyor.'
+        });
       }
     }
   }
@@ -93,7 +104,41 @@ export function checkVisualElements(
     }
   }
 
-  // 3. Table Caption Position Check
+  // 3. Caption Font Size Check (Tablo & Şekil Başlık Puntosu)
+  const expectedCaptionSize =
+    visual?.tables?.caption_font_size_pt?.exact ??
+    visual?.figures?.caption_font_size_pt?.exact;
+  const detectedCaptionSize =
+    detectedTables?.captionFontSizePt ?? detectedFigures?.captionFontSizePt;
+
+  if ((tableCount > 0 || figureCount > 0) && expectedCaptionSize !== null && expectedCaptionSize !== undefined) {
+    if (detectedCaptionSize && Math.abs(detectedCaptionSize - expectedCaptionSize) > 0.1) {
+      issues.push({
+        id: 'caption_font_size_diff',
+        category: 'visuals',
+        severity: 'warning',
+        title: 'Tablo / Şekil Başlık Yazı Boyutu Uyuşmazlığı',
+        description: `Tablo ve şekil başlıkları ${expectedCaptionSize} pt olmalıdır. Algılanan: ${detectedCaptionSize} pt.`,
+        ruleExpected: `${expectedCaptionSize} pt`,
+        actualValue: `${detectedCaptionSize} pt`,
+        location: 'Tablo ve Şekil Başlıkları',
+        fixInstructions: `Tablo ve şekil başlıklarının puntosunu ${expectedCaptionSize} pt yapın.`
+      });
+    } else if (detectedCaptionSize) {
+      issues.push({
+        id: 'caption_font_size_ok',
+        category: 'visuals',
+        severity: 'success',
+        title: 'Tablo / Şekil Başlık Puntosu Uygun',
+        description: `Başlık puntosu (${detectedCaptionSize} pt) kuraldaki ${expectedCaptionSize} pt standardına uygundur.`,
+        ruleExpected: `${expectedCaptionSize} pt`,
+        actualValue: `${detectedCaptionSize} pt`,
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    }
+  }
+
+  // 4. Table Caption Position Check
   const tableCaptionPosAllowed = (visual?.tables?.caption_position?.allowed || [])
     .map((p) => normalizeCaptionPosition(p))
     .filter((p): p is NonNullable<typeof p> => Boolean(p));
@@ -124,10 +169,10 @@ export function checkVisualElements(
           severity: 'warning',
           title: 'Tablo Başlık Konumu Uyuşmazlığı',
           description: `Tablo başlığı ${expectedLabel} olmalıdır. Algılanan: Tablonun ${
-            detectedTblCaption === 'below' ? 'Altında' : 'Farklı Bir Yerinde'
+            detectedTblCaption === 'below' ? 'Altında' : 'Üstünde'
           }.`,
           ruleExpected: expectedLabel,
-          actualValue: detectedTblCaption === 'below' ? 'Tablonun Altında' : 'Uygun Değil',
+          actualValue: detectedTblCaption === 'below' ? 'Tablonun Altında' : 'Tablonun Üstünde',
           fixInstructions: `Word'de tablo başlığını tablonun ${
             tableCaptionPosAllowed.includes('above') ? 'üstüne' : 'altına'
           } taşıyın.`
@@ -136,7 +181,7 @@ export function checkVisualElements(
     }
   }
 
-  // 4. Figure Caption Position Check
+  // 5. Figure Caption Position Check
   const figCaptionPosAllowed = (visual?.figures?.caption_position?.allowed || [])
     .map((p) => normalizeCaptionPosition(p))
     .filter((p): p is NonNullable<typeof p> => Boolean(p));
@@ -167,10 +212,10 @@ export function checkVisualElements(
           severity: 'warning',
           title: 'Şekil Başlık Konumu Uyuşmazlığı',
           description: `Şekil başlığı ${expectedLabel} olmalıdır. Algılanan: Şeklin ${
-            detectedFigCaption === 'above' ? 'Üstünde' : 'Farklı Bir Yerinde'
+            detectedFigCaption === 'above' ? 'Üstünde' : 'Altında'
           }.`,
           ruleExpected: expectedLabel,
-          actualValue: detectedFigCaption === 'above' ? 'Şeklin Üstünde' : 'Uygun Değil',
+          actualValue: detectedFigCaption === 'above' ? 'Şeklin Üstünde' : 'Şeklin Altında',
           fixInstructions: `Word'de görsel/şekil başlığını şeklin ${
             figCaptionPosAllowed.includes('below') ? 'altına' : 'üstüne'
           } taşıyın.`

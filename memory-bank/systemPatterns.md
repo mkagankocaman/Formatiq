@@ -1,26 +1,28 @@
 # System Patterns: Formatiq
 
 ## Mimari Genel Bakış
-Formatiq; %100 istemci tarafında (pure client-side) çalışan, Web Worker destekli OpenXML ayrıştırma ve onarım motoruna sahip, Zustand durum yönetimiyle desteklenen çift sütunlu bir Live Studio mimarisidir. Sunucu, backend API ve yapay zeka bağımlılıkları tamamen kaldırılmıştır.
+Formatiq; %100 istemci tarafında (pure client-side) çalışan, Web Worker destekli OpenXML ayrıştırma ve onarım motoruna sahip, Zustand durum yönetimiyle ve Rust/WASM tabanlı `@extend-ai/react-docx` önizleyiciyle desteklenen bir Live Studio mimarisidir. Sunucu, backend API, yapay zekâ ve PDF/Markdown dışa aktarma bağımlılıkları bulunmamaktadır.
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
 │                              React 19 + Vite Live Studio                               │
 │  ┌───────────────────────────────┐  ┌────────────────────────────────────────────────┐  │
-│  │   RuleBuilderPanel (Sol)      │  │        DocumentAuditView (Sağ Çalışma Alanı)    │  │
-│  │  - Sayfa Yapısı & Marjlar     │  │  - DocumentUploadArea (Sürükle-Bırak)          │  │
-│  │  - Gövde Tipografisi          │  │  - AutoFixBanner (Canlı Düzeltme & İndirme)    │  │
-│  │  - H1-H4 Başlık Formatları    │  │  - AuditTabsNav ('report' | 'metrics' | ...)   │  │
-│  │  - Sayfa Numaralandırma       │  │  - AuditIssuesList (Detaylı Hata Listesi)       │  │
-│  │  - Tablo & Şekil Kuralları    │  │  - MetricsComparison (Ölçüm Karşılaştırması)   │  │
-│  │  - Kelime Sınırları           │  │  - DocxDocumentViewer (Split-Screen Önizleme)   │  │
-│  │                               │  │  - PageLayoutSimulator (A4 Sayfa Simülatörü)   │  │
+│  │   RuleBuilderPanel            │  │        DocumentAuditView (Sağ Çalışma Alanı)    │  │
+│  │  - Masaüstü: Daraltılabilir   │  │  - DocumentUploadArea (Sürükle-Bırak)          │  │
+│  │  - Mobil: %100 Tam Ekran      │  │  - AutoFixBanner (Canlı Düzeltme & İndirme)    │  │
+│  │  - Sayfa Yapısı & Marjlar     │  │  - AuditTabsNav ('report'|'metrics'|'preview') │  │
+│  │  - Gövde Tipografisi & Dipnot │  │  - AuditIssuesList (Paragraf Bazlı Hatalar)    │  │
+│  │  - H1-H4 Başlık Formatları    │  │  - MetricsComparison (Tam Ölçüm Karşılaştırma) │  │
+│  │  - Sayfa Numaralandırma       │  │  - DocxDocumentViewer (@extend-ai/react-docx)  │  │
+│  │  - Tablo, Şekil & Alıntılar   │  │  - Footer (Sağ panel aşağı kaydırınca görünür) │  │
+│  │  - Kelime Sınırları           │  │                                                │  │
 │  └───────────────┬───────────────┘  └───────────────────────┬────────────────────────┘  │
 │                  │                                          │                           │
 │  ┌───────────────▼──────────────────────────────────────────▼────────────────────────┐  │
 │  │              Zustand Store (useDocumentStore) + persist(localStorage)             │  │
 │  │              - ruleForm (localStorage'a kaydedilir, oturumlar arası kalıcı)       │  │
-│  │              - docxSource, fileDetails, fixedDocxBlob (bellek içi yönetim)        │  │
+│  │              - isDesktopRulePanelCollapsed, isRulePanelOpen                       │  │
+│  │              - docxSource, fileDetails, fixedDocxBlob (yalnızca RAM'de tutulur)   │  │
 │  └──────────────────────────────────────┬────────────────────────────────────────────┘  │
 │                                         │                                               │
 │  ┌──────────────────────────────────────▼────────────────────────────────────────────┐  │
@@ -37,11 +39,11 @@ Formatiq; %100 istemci tarafında (pure client-side) çalışan, Web Worker dest
 │  ┌──────────────────────────────────────▼────────────────────────────────────────────┐  │
 │  │               Saf Çekirdek Motor (Core Engine / Pure TypeScript)                  │  │
 │  │  ┌────────────────────────┐ ┌────────────────────────┐ ┌────────────────────────┐  │  │
-│  │  │ ruleCompiler.ts (<1ms) │ │ marginChecker.ts       │ │ typographyChecker.ts   │  │  │
+│  │  │ ruleCompiler.ts (<1ms) │ │ headingClassifier.ts   │ │ marginChecker.ts       │  │  │
 │  │  ├────────────────────────┼────────────────────────┼────────────────────────┤  │  │
-│  │  │ headingChecker.ts      │ │ numberingChecker.ts    │ │ visualsChecker.ts      │  │  │
+│  │  │ typographyChecker.ts   │ │ headingChecker.ts      │ │ numberingChecker.ts    │  │  │
 │  │  ├────────────────────────┼────────────────────────┼────────────────────────┤  │  │
-│  │  │ contentChecker.ts      │ │ scoreCalculator.ts     │ │ pdfReportExporter.ts   │  │  │
+│  │  │ visualsChecker.ts      │ │ contentChecker.ts      │ │ scoreCalculator.ts     │  │  │
 │  │  └────────────────────────┴────────────────────────┴────────────────────────┘  │  │
 │  └───────────────────────────────────────────────────────────────────────────────────┘  │
 └─────────────────────────────────────────────────────────────────────────────────────────┘
@@ -54,40 +56,34 @@ Formatiq; %100 istemci tarafında (pure client-side) çalışan, Web Worker dest
 Core katmanı sıfır React bağımlılığına sahip, tamamen saf TypeScript iş mantığından oluşur:
 
 ### A. Kural Derleyici (`src/core/rules/ruleCompiler.ts`)
-* `compileManualRules(form: ManualRuleFormState): DocumentRules | null`: Kullanıcının reaktif form verilerini `DocumentRules` nesnesine derler. Boş alanlar `null` yapılarak "Dokunma / Denetleme" kuralı işletilir.
-* `countActiveRules(form: ManualRuleFormState): number`: Gerçekten girilmiş ve aktif olan kural sayısını döner.
+* `compileManualRules(form: ManualRuleFormState): DocumentRules | null`: Kullanıcının reaktif form verilerini `DocumentRules` nesnesine derler. Boş alanlar `null` yapılarak "Dokunma / Denetleme" kuralı işletilir. Dipnot ayarları `visualsEnabled` bağımsız olarak doğrudan derlenir.
+* `countActiveRules(form: ManualRuleFormState): number`: Aktif kural sayısını döner.
 
 ### B. Parser Katmanı (`src/core/parser/`)
-* **`openXmlParser.ts`**: Word (.docx) dosyasını açar; `word/document.xml`, `word/styles.xml`, `word/theme/theme1.xml` ve `word/settings.xml` dosyalarını AST ağacına dönüştürür.
-* **`DocxZip.ts`**: JSZip ve fflate sarmalayıcısı; dosya sıkıştırma ve arşiv okuma işlemlerini yönetir.
-* **`styleResolver.ts`**: Word belgelerindeki stil hiyerarşisini, tema fontlarını ve kalıtımı (`w:basedOn`, `pPrDefault`, `rPrDefault`) çözümler.
-* **`units.ts`**: OpenXML birimleri (twips, dxa, pt, eighths of pt, mm, cm) arasında çift yönlü kesin dönüşüm sağlar.
+* **`headingClassifier.ts`**: Parser ve AutoFixer tarafından ortak kullanılan `classifyHeadingCase` (Türkçe Title Case bağlaç duyarlı kontrol), `detectHeadingLevel`, `collectVisibleParagraphRuns` (`w:del` / `w:moveFrom` hariç tutma) ve `isProtectedRun` yardımcıları.
+* **`openXmlParser.ts`**: Word (.docx) arşivindeki XML dosyalarını açar; `word/_rels/document.xml.rels` üzerinden üst/altbilgi `PAGE` alanlarını (`<w:jc>`, `<w:ptab>`, `<w:tab/>`) ve sayfa numarası stilini kesin olarak çözer. Gövde paragrafları ve run'lar için `typographyConsistency` (`allBody` ve kapak hariç `excludingFirstPage`) dağılımlarını çıkarır. Tablolarda hem `w:tblBorders` hem `w:tcBorders` dikey kenarlıklarını tarar.
+* **`styleResolver.ts`**: Stil hiyerarşisini, tema fontlarını ve kalıtımı (`w:basedOn`, `pPrDefault`, `rPrDefault`) çözümler.
+* **`units.ts` & `DocxZip.ts`**: OpenXML birim dönüşümleri ve JSZip sarmalayıcısı.
 
 ### C. Auditor Katmanı (`src/core/auditor/`)
-Saf (pure) fonksiyonlar olarak çalışır; girdi olarak `state` ve derlenmiş `rules` alır:
-* **`marginChecker.ts`**: Kağıt boyutu, yönelimi ve kenar boşlukları (sol, sağ, üst, alt, cilt payı, üst/alt bilgi).
-* **`typographyChecker.ts`**: Yazı tipi ailesi, izin verilen alternatifler, punto, satır aralığı, paragraf boşlukları ve girinti.
-* **`headingChecker.ts`**: Tanımlanmış H1-H4 başlık düzeyleri için boyut, kalınlık, harf durumu, hizalama ve sayfa sonu denetimleri.
-* **`numberingChecker.ts`**: Sayfa numarası konumu, biçim stili ve ilk sayfada gizleme denetimi.
-* **`visualsChecker.ts`**: Tablolarda dikey kenarlık yasağı (APA), tablo punto boyutu ve başlık konumları.
+* **`marginChecker.ts`**: Kağıt boyutu, yönelim, 4 kenar boşluğu, cilt payı (`gutter`) ve üst/altbilgi mesafeleri.
+* **`typographyChecker.ts`**: Baskın değerlerin yanı sıra `typographyConsistency` üzerinden kural dışı tekil paragraf ve run'ları (`karışık font`, `farklı punto`, `farklı satır aralığı`, `farklı girinti/hizalama`) örnek metinle raporlar. Dipnot ve blok alıntılar tekil parametre girildiğinde de denetlenir.
+* **`headingChecker.ts`**: H1–H4 başlık düzeyleri için boyut, kalınlık (true/false), italik (true/false), Türkçe Title Case / BÜYÜK HARF, hizalama, önce/sonra boşluk ve sayfa sonu denetimleri.
+* **`numberingChecker.ts`**: Sayfa numarası konumu (`top/bottom` + `left/center/right`), biçim stili ve ilk sayfada gizleme denetimi.
+* **`visualsChecker.ts`**: Tablo dikey kenarlıkları, tablo yazı boyutu, tablo/şekil başlık puntosu ve başlık konumu denetimi.
 * **`contentChecker.ts`**: Toplam kelime sınırları (min/max).
 
 ### D. Auto-Fixer Katmanı (`src/core/autofixer/`)
-* **`docxAutoFixer.ts`**: Belgeyi sıfırdan oluşturmak yerine orijinal `.docx` zip arşivindeki XML düğümlerini (`w:pPr`, `w:rPr`, `w:sectPr`, `w:pgMar` vb.) güvenli bir şekilde günceller.
-  - **Kapak Sayfası Koruması (`protectFirstPage`):** İlk bölümün veya kapak sayfasının marj ve özel başlık düzenlerine dokunulmaz.
-  - **Akıllı Satır Koruması:** Kısa (<80 karakter), cümle noktalaması içermeyen, ortalanmış veya sağa yaslanmış satırlar (tarih, imza, ara başlık) gövde metni gibi iki yana yaslamaya zorlanmaz.
-  - **Tablo Onarımı:** Dikey kenarlıklar kaldırılır (`w:val="none"`), yatay çizgiler korunur.
+* **`docxAutoFixer.ts`**: Orijinal `.docx` içindeki XML düğümlerini ECMA-376 çocuk sıralamasına (`SECTPR_SEQUENCE`, `PPR_SEQUENCE`) sadık kalarak günceller:
+  - **Karışık Font Onarımı:** İzin verilen font listesi dışında kalan tüm run'ları `allowedFonts[0]` fontuna çevirirken izinli fontları korur.
+  - **Başlık Dönüşümleri:** `uppercase` (`toTurkishUpper`) ve `title_case` (`toTurkishTitleCase`), `bold`/`italic`, önce/sonra boşluk ve `page_break_before` tüm düzeylerde uygulanır.
+  - **Cilt Payı & Girinti:** `<w:pgMar w:gutter="..."/>` ve `Normal` stili `w:firstLine` güncellenir.
+  - **Tablolar:** Dikey çizgi yasağında hem `w:tblBorders` hem `w:tcBorders` temizlenir; tam kenarlık istendiğinde eksik kenarlıklar tamamlanır.
+  - **Sayfa Numaralandırma:** `<w:pgNumType w:fmt="..."/>`, `<w:titlePg/>`, `word/_rels/document.xml.rels`, `[Content_Types].xml` ve `header_formatiq.xml` / `footer_formatiq.xml` (`PAGE` alanı) ile sayfa numarası konumu, stili ve ilk sayfada gizleme uçtan uca onarılır.
 
 ---
 
-## 2. Web Worker ve Eşzamanlı Olmayan İşleme Mimarisi
-* **`src/workers/docx.worker.ts`**: Comlink aracılığıyla `parseDocx` ve `autoFixDocx` metotlarını dışa aktarır.
-* **`src/services/docxWorkerService.ts`**: Singleton servis deseni. `Comlink.transfer()` ile sıfır kopya `ArrayBuffer` transferi yapar. Destek yoksa main-thread motoruna şeffaf geri düşüş sağlar.
-
----
-
-## 3. Durum Yönetimi (State Management)
-* **`src/store/useDocumentStore.ts`**:
-  - `ruleForm: ManualRuleFormState`: Zustand `persist` middleware'i ile `localStorage`'da `formatiq_manual_rules_v1` anahtarıyla saklanır.
-  - `docxSource`, `fileDetails`, `fixedDocxBlob`: Büyük ikili veriler ve ayrıştırılmış AST, bellek şişmesini ve quota hatalarını önlemek için yalnızca RAM'de tutulur.
-  - `isFixStale: boolean`: Kural formu düzeltme yapıldıktan sonra değişirse kullanıcıya uyarı gösterir.
+## 2. UI ve Önizleme Mimarisi
+* **`DocxDocumentViewer` (`@extend-ai/react-docx`):** MIT lisanslı Rust/WASM motoruyla gerçek sayfa kırılımlı ve yüksek doğruluklu canlı Word önizlemesi sunar (Orijinal / Düzeltilmiş / Yan Yana Split View, tema uyumu, yakınlaştırma, tam ekran).
+* **Masaüstü & Mobil Panel Davranışı:** Masaüstünde daraltılabilir sol kural paneli; mobilde ekranı %100 kaplayan tam sayfa kural görünümü.
+* **Tekil Scroll ve Footer:** Sağ çalışma alanı `min-h` yüksekliğini doldurduğundan Footer barı yalnızca aşağı kaydırıldığında görünür.

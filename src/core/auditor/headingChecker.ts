@@ -9,14 +9,14 @@ import { normalizeCaseRule, normalizeAlignment, evaluateNumericRule } from './ru
 
 function hasAnyRuleSet(rule: HeadingLevelDetail): boolean {
   return Boolean(
-    rule.size_pt.exact !== null && rule.size_pt.exact !== undefined ||
-    rule.bold?.exact !== null && rule.bold?.exact !== undefined ||
-    rule.italic?.exact !== null && rule.italic?.exact !== undefined ||
+    (rule.size_pt.exact !== null && rule.size_pt.exact !== undefined) ||
+    (rule.bold?.exact !== null && rule.bold?.exact !== undefined) ||
+    (rule.italic?.exact !== null && rule.italic?.exact !== undefined) ||
     (rule.case?.allowed && rule.case.allowed.length > 0) ||
     (rule.alignment?.allowed && rule.alignment.allowed.length > 0) ||
-    rule.space_before_pt?.exact !== null && rule.space_before_pt?.exact !== undefined ||
-    rule.space_after_pt?.exact !== null && rule.space_after_pt?.exact !== undefined ||
-    rule.page_break_before?.exact !== null && rule.page_break_before?.exact !== undefined
+    (rule.space_before_pt?.exact !== null && rule.space_before_pt?.exact !== undefined) ||
+    (rule.space_after_pt?.exact !== null && rule.space_after_pt?.exact !== undefined) ||
+    (rule.page_break_before?.exact !== null && rule.page_break_before?.exact !== undefined)
   );
 }
 
@@ -47,16 +47,17 @@ function checkHeadingLevel(
         fixInstructions: "Word'de ana başlıklarınıza 'Başlık 1' stilini uygulayın.",
       });
     } else {
-      const hasSizeRule = rule.size_pt && (rule.size_pt.exact !== null || rule.size_pt.min !== null || rule.size_pt.max !== null);
+      const hasSizeRule =
+        rule.size_pt &&
+        (rule.size_pt.exact !== null || rule.size_pt.min !== null || rule.size_pt.max !== null);
       if (hasSizeRule) {
-        const sizeEval = evaluateNumericRule(undefined, rule.size_pt, 0.1);
+        const sizeEval = evaluateNumericRule(undefined, rule.size_pt, 'pt', 0.1);
         issues.push({
           id: `heading_l${level}_info`,
           category: 'headings',
           severity: 'info',
           title: `${levelLabel} Tespit Edilmedi (Bilgi)`,
-          description:
-            `Belgede ${level}. düzey alt başlık tespit edilmedi. Kullanılması durumunda belirlenen kurallar geçerlidir.`,
+          description: `Belgede ${level}. düzey alt başlık tespit edilmedi. Kullanılması durumunda belirlenen kurallar geçerlidir.`,
           ruleExpected: `${sizeEval.expectedText}${rule.bold?.exact ? ', Kalın' : ''}`,
           actualValue: 'Tespit Edilmedi',
           fixInstructions: 'Alt başlık kullanmıyorsanız değişiklik gerekmiyor.',
@@ -78,7 +79,7 @@ function checkHeadingLevel(
     const expectedCaseLabel = allowedCases.includes('uppercase')
       ? 'TAMAMI BÜYÜK HARF (UPPERCASE)'
       : allowedCases.includes('title_case')
-      ? 'İlk Harfler Büyük (Title Case)'
+      ? 'Baş Harfler Büyük (Title Case)'
       : allowedCases.join(' / ');
 
     if (violatingHeading) {
@@ -120,8 +121,7 @@ function checkHeadingLevel(
         ruleExpected: 'Kalın (Bold)',
         actualValue: 'Normal (Kalın Değil)',
         location: nonBold.text,
-        fixInstructions:
-          "Word'de başlık metnini seçip Kalın (Ctrl + K) uygulayın.",
+        fixInstructions: "Word'de başlık metnini seçip Kalın (Ctrl + K) uygulayın.",
       });
     } else {
       issues.push({
@@ -149,6 +149,17 @@ function checkHeadingLevel(
         location: wronglyBold.text,
         fixInstructions: "Word'de başlıktan Kalın stilini kaldırın.",
       });
+    } else {
+      issues.push({
+        id: `heading_l${level}_bold_ok`,
+        category: 'headings',
+        severity: 'success',
+        title: `${levelLabel} Kalınlık Uygun`,
+        description: `${levelLabel} metinleri normal (kalın değil) kuralına uygundur.`,
+        ruleExpected: 'Normal (Kalın Değil)',
+        actualValue: 'Normal (Kalın Değil)',
+        fixInstructions: 'Değişiklik gerekmiyor.',
+      });
     }
   }
 
@@ -167,6 +178,43 @@ function checkHeadingLevel(
         location: nonItalic.text,
         fixInstructions: "Word'de başlığa İtalik uygulayın.",
       });
+    } else {
+      issues.push({
+        id: `heading_l${level}_italic_ok`,
+        category: 'headings',
+        severity: 'success',
+        title: `${levelLabel} İtalik Uygun`,
+        description: `${levelLabel} metinleri italik kuralına uygundur.`,
+        ruleExpected: 'İtalik (Italic)',
+        actualValue: 'İtalik (Italic)',
+        fixInstructions: 'Değişiklik gerekmiyor.',
+      });
+    }
+  } else if (rule.italic?.exact === false) {
+    const wronglyItalic = detectedList.find((h) => h.italic === true);
+    if (wronglyItalic) {
+      issues.push({
+        id: `heading_l${level}_italic_error`,
+        category: 'headings',
+        severity: severityOnError,
+        title: `${levelLabel} İtalik Olmamalı`,
+        description: `${levelLabel} düz (italik değil) olmalıdır. Algılanan: "${wronglyItalic.text}".`,
+        ruleExpected: 'Düz (İtalik Değil)',
+        actualValue: 'İtalik (Italic)',
+        location: wronglyItalic.text,
+        fixInstructions: "Word'de başlıktan İtalik stilini kaldırın.",
+      });
+    } else {
+      issues.push({
+        id: `heading_l${level}_italic_ok`,
+        category: 'headings',
+        severity: 'success',
+        title: `${levelLabel} İtalik Uygun`,
+        description: `${levelLabel} metinleri düz (italik değil) kuralına uygundur.`,
+        ruleExpected: 'Düz (İtalik Değil)',
+        actualValue: 'Düz (İtalik Değil)',
+        fixInstructions: 'Değişiklik gerekmiyor.',
+      });
     }
   }
 
@@ -174,7 +222,7 @@ function checkHeadingLevel(
   if (rule.size_pt.exact !== null && rule.size_pt.exact !== undefined) {
     const expectedSize = rule.size_pt.exact;
     const wrongSizeHeading = detectedList.find(
-      (h) => h.fontSizePt && Math.abs(h.fontSizePt - expectedSize) > 0.1
+      (h) => h.fontSizePt !== undefined && Math.abs(h.fontSizePt - expectedSize) > 0.1
     );
 
     if (wrongSizeHeading) {
@@ -240,6 +288,99 @@ function checkHeadingLevel(
         description: `${levelLabel} metinleri belirlenen '${alignLabel}' kuralına uygundur.`,
         ruleExpected: alignLabel,
         actualValue: alignLabel,
+        fixInstructions: 'Değişiklik gerekmiyor.',
+      });
+    }
+  }
+
+  // 6. Check Space Before
+  if (rule.space_before_pt?.exact !== null && rule.space_before_pt?.exact !== undefined) {
+    const expBefore = rule.space_before_pt.exact;
+    const wrongBefore = detectedList.find(
+      (h) => h.spaceBeforePt !== undefined && Math.abs(h.spaceBeforePt - expBefore) > 1.0
+    );
+    if (wrongBefore) {
+      issues.push({
+        id: `heading_l${level}_space_before_error`,
+        category: 'headings',
+        severity: 'warning',
+        title: `${levelLabel} Önceki Boşluk Uyuşmazlığı`,
+        description: `${levelLabel} öncesinde ${expBefore} pt boşluk olmalıdır. Algılanan: "${wrongBefore.text}" (${wrongBefore.spaceBeforePt} pt).`,
+        ruleExpected: `${expBefore} pt`,
+        actualValue: `${wrongBefore.spaceBeforePt} pt`,
+        location: wrongBefore.text,
+        fixInstructions: `Word'de başlık paragraf ayarlarından Önce (Before) boşluğunu ${expBefore} pt yapın.`,
+      });
+    } else {
+      issues.push({
+        id: `heading_l${level}_space_before_ok`,
+        category: 'headings',
+        severity: 'success',
+        title: `${levelLabel} Önceki Boşluk Uygun`,
+        description: `${levelLabel} önceki boşlukları ${expBefore} pt kuralına uygundur.`,
+        ruleExpected: `${expBefore} pt`,
+        actualValue: `${expBefore} pt`,
+        fixInstructions: 'Değişiklik gerekmiyor.',
+      });
+    }
+  }
+
+  // 7. Check Space After
+  if (rule.space_after_pt?.exact !== null && rule.space_after_pt?.exact !== undefined) {
+    const expAfter = rule.space_after_pt.exact;
+    const wrongAfter = detectedList.find(
+      (h) => h.spaceAfterPt !== undefined && Math.abs(h.spaceAfterPt - expAfter) > 1.0
+    );
+    if (wrongAfter) {
+      issues.push({
+        id: `heading_l${level}_space_after_error`,
+        category: 'headings',
+        severity: 'warning',
+        title: `${levelLabel} Sonraki Boşluk Uyuşmazlığı`,
+        description: `${levelLabel} sonrasında ${expAfter} pt boşluk olmalıdır. Algılanan: "${wrongAfter.text}" (${wrongAfter.spaceAfterPt} pt).`,
+        ruleExpected: `${expAfter} pt`,
+        actualValue: `${wrongAfter.spaceAfterPt} pt`,
+        location: wrongAfter.text,
+        fixInstructions: `Word'de başlık paragraf ayarlarından Sonra (After) boşluğunu ${expAfter} pt yapın.`,
+      });
+    } else {
+      issues.push({
+        id: `heading_l${level}_space_after_ok`,
+        category: 'headings',
+        severity: 'success',
+        title: `${levelLabel} Sonraki Boşluk Uygun`,
+        description: `${levelLabel} sonraki boşlukları ${expAfter} pt kuralına uygundur.`,
+        ruleExpected: `${expAfter} pt`,
+        actualValue: `${expAfter} pt`,
+        fixInstructions: 'Değişiklik gerekmiyor.',
+      });
+    }
+  }
+
+  // 8. Check Page Break Before
+  if (rule.page_break_before?.exact === true) {
+    const missingBreak = detectedList.find((h, idx) => idx > 0 && h.pageBreakBefore === false);
+    if (missingBreak) {
+      issues.push({
+        id: `heading_l${level}_page_break_error`,
+        category: 'headings',
+        severity: 'warning',
+        title: `${levelLabel} Yeni Sayfadan Başlamıyor`,
+        description: `${levelLabel} yeni sayfadan başlamalıdır. "${missingBreak.text}" öncesinde sayfa sonu bulunamadı.`,
+        ruleExpected: 'Yeni Sayfadan Başla (Page Break Before)',
+        actualValue: 'Sayfa Sonu Yok',
+        location: missingBreak.text,
+        fixInstructions: "Word'de: Paragraf > Satır ve Sayfa Sonları > 'Önce sayfa sonu' seçeneğini işaretleyin.",
+      });
+    } else {
+      issues.push({
+        id: `heading_l${level}_page_break_ok`,
+        category: 'headings',
+        severity: 'success',
+        title: `${levelLabel} Sayfa Başı Düzeni Uygun`,
+        description: `${levelLabel} yeni sayfadan başlama kuralına uygundur.`,
+        ruleExpected: 'Yeni Sayfadan Başla',
+        actualValue: 'Uygun',
         fixInstructions: 'Değişiklik gerekmiyor.',
       });
     }

@@ -97,10 +97,58 @@ describe('Bölüm 1: Açık XML Ayrıştırıcı & Stil Kalıtımı', () => {
     assert.equal(parsed.fileInfo.detectedAlignment, 'both');
   });
 
-  it('Başlık harf durumlarını (classifyHeadingCase) doğru sınıflandırır', () => {
+  it('Başlık harf durumlarını (classifyHeadingCase) Türkçe Title Case kurallarıyla doğru sınıflandırır', () => {
     assert.equal(classifyHeadingCase('1. BÖLÜM: GİRİŞ'), 'uppercase');
     assert.equal(classifyHeadingCase('1.1. Araştırmanın Amacı ve Önemi'), 'title_case');
+    assert.equal(classifyHeadingCase('1.2. Araştırmanın amacı ve önemi'), 'mixed');
     assert.equal(classifyHeadingCase('1.1.1. küçük harfli metin'), 'lowercase');
+  });
+
+  it('Sayfa numarasız altbilgiyi eler; sekme ile ortalanmış PAGE alanını ve stilini doğru algılar', async () => {
+    const noPageDoc = createInMemoryDocx({
+      documentXml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+          <w:body>
+            <w:p><w:r><w:t>Gövde metni burada yer alır.</w:t></w:r></w:p>
+            <w:sectPr>
+              <w:footerReference w:type="default" r:id="rId4"/>
+            </w:sectPr>
+          </w:body>
+        </w:document>`,
+      footer1Xml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:p><w:r><w:t>Gizli Şirket Dokümanı</w:t></w:r></w:p>
+        </w:ftr>`,
+    });
+
+    const parsedNoPage = await parseDocxFile(noPageDoc);
+    assert.equal(parsedNoPage.fileInfo.pageNumbering?.position, undefined);
+
+    const tabPageDoc = createInMemoryDocx({
+      documentXml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+          <w:body>
+            <w:p><w:r><w:t>Gövde metni burada yer alır.</w:t></w:r></w:p>
+            <w:sectPr>
+              <w:footerReference w:type="default" r:id="rId4"/>
+              <w:pgNumType w:fmt="lowerRoman"/>
+              <w:titlePg/>
+            </w:sectPr>
+          </w:body>
+        </w:document>`,
+      footer1Xml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:p>
+            <w:r><w:tab/></w:r>
+            <w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>
+          </w:p>
+        </w:ftr>`,
+    });
+
+    const parsedTabPage = await parseDocxFile(tabPageDoc);
+    assert.equal(parsedTabPage.fileInfo.pageNumbering?.position, 'bottom_center');
+    assert.equal(parsedTabPage.fileInfo.pageNumbering?.style, 'roman_lowercase');
+    assert.equal(parsedTabPage.fileInfo.pageNumbering?.hasNumberOnFirstPage, false);
   });
 });
 
@@ -109,6 +157,20 @@ describe('Bölüm 2: Kural Derleyici (ruleCompiler) & Kural Normalleştirici', (
     const rules = compileManualRules(EMPTY_MANUAL_RULE_FORM);
     assert.equal(rules, null);
     assert.equal(countActiveRules(EMPTY_MANUAL_RULE_FORM), 0);
+  });
+
+  it('Dipnot kuralları Görseller modülü kapalıyken dahi tek başına derlenir ve sayılır', () => {
+    const form: ManualRuleFormState = {
+      ...EMPTY_MANUAL_RULE_FORM,
+      footnoteFontSizePt: 10,
+      footnoteLineSpacing: 1.0,
+      visualsEnabled: false,
+    };
+    const rules = compileManualRules(form);
+    assert.ok(rules);
+    assert.equal(rules.activeRuleCount, 2);
+    assert.equal(rules.typography.footnotes?.size_pt.exact, 10);
+    assert.equal(rules.typography.footnotes?.line_spacing_value?.exact, 1.0);
   });
 
   it('Girilen değerleri doğru DocumentRules nesnesine derler ve modüler grupları açar', () => {
@@ -218,10 +280,10 @@ describe('Bölüm 3: Denetim Motoru (runDocumentAuditEngine)', () => {
       fileInfo: {
         name: 'hatali.docx',
         detectedPaperSize: 'A4',
-        detectedFontFamily: 'Arial', // Hata (Times New Roman olmalı)
-        detectedFontSizePt: 10,     // Hata (12 olmalı)
-        detectedLineSpacing: 1.0,   // Hata (1.5 olmalı)
-        detectedMarginsMm: { top: 25, right: 25, bottom: 25, left: 25 }, // Sol 25 (40 olmalı)
+        detectedFontFamily: 'Arial',
+        detectedFontSizePt: 10,
+        detectedLineSpacing: 1.0,
+        detectedMarginsMm: { top: 25, right: 25, bottom: 25, left: 25 },
         headings: [],
       },
       text: 'Metin',
@@ -243,9 +305,51 @@ describe('Bölüm 3: Denetim Motoru (runDocumentAuditEngine)', () => {
     assert.ok(leftMarginIssue);
     assert.equal(leftMarginIssue.actualValue, '25 mm (2.5 cm)');
   });
+
+  it('Paragraf düzeyindeki aykırı yazı tipi, punto ve satır aralığını yakalar', async () => {
+    const docxBytes = createInMemoryDocx({
+      documentXml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:body>
+            <w:p>
+              <w:pPr><w:spacing w:line="360" w:lineRule="auto"/><w:jc w:val="both"/></w:pPr>
+              <w:r><w:rPr><w:rFonts w:ascii="Times New Roman"/><w:sz w:val="24"/></w:rPr><w:t>Birinci gövde paragrafı oldukça uzun bir araştırma metni örneğidir ve standartlara tamamen uymaktadır.</w:t></w:r>
+            </w:p>
+            <w:p>
+              <w:pPr><w:spacing w:line="360" w:lineRule="auto"/><w:jc w:val="both"/></w:pPr>
+              <w:r><w:rPr><w:rFonts w:ascii="Times New Roman"/><w:sz w:val="24"/></w:rPr><w:t>İkinci gövde paragrafı da aynı şekilde Times New Roman 12 punto olarak biçimlendirilmiştir ve oldukça uzundur.</w:t></w:r>
+            </w:p>
+            <w:p>
+              <w:pPr><w:spacing w:line="360" w:lineRule="auto"/><w:jc w:val="both"/></w:pPr>
+              <w:r><w:rPr><w:rFonts w:ascii="Times New Roman"/><w:sz w:val="24"/></w:rPr><w:t>Üçüncü gövde paragrafı da tutarlı bir akademik üslupla ve kurallara tam uyumlu biçimde yazılmıştır.</w:t></w:r>
+            </w:p>
+            <w:p>
+              <w:pPr><w:spacing w:line="240" w:lineRule="auto"/><w:jc w:val="left"/></w:pPr>
+              <w:r><w:rPr><w:rFonts w:ascii="Calibri"/><w:sz w:val="22"/></w:rPr><w:t>Kopyala yapıştır ile araya karışan aykırı paragraf.</w:t></w:r>
+            </w:p>
+          </w:body>
+        </w:document>`,
+    });
+
+    const parsed = await parseDocxFile(docxBytes);
+    const rules = compileManualRules({
+      ...EMPTY_MANUAL_RULE_FORM,
+      allowedFonts: ['Times New Roman'],
+      fontSizePt: 12,
+      lineSpacing: 1.5,
+      alignment: 'justified',
+    });
+    assert.ok(rules);
+
+    const report = runDocumentAuditEngine(parsed, rules);
+    assert.ok(report.issues.some((i) => i.id === 'font_family_outlier_error'));
+    assert.ok(report.issues.some((i) => i.id === 'font_size_outlier_error'));
+    assert.ok(report.issues.some((i) => i.id === 'line_spacing_outlier_error'));
+    assert.ok(report.issues.some((i) => i.id === 'body_alignment_outlier_error'));
+  });
 });
 
-describe('Bölüm 4: Otomatik Düzeltici (AutoFixer) ve Akıllı Koruma', () => {
+describe('Bölüm 4: Otomatik Düzeltici (AutoFixer) ve Tam Döngü Doğrulaması', () => {
   it('Kenar boşluklarını, kağıt boyutunu ve tipografiyi belirten kurallara göre düzeltir', async () => {
     const docxBytes = createInMemoryDocx({
       documentXml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -269,6 +373,7 @@ describe('Bölüm 4: Otomatik Düzeltici (AutoFixer) ve Akıllı Koruma', () => 
       marginRightMm: 25,
       marginTopMm: 30,
       marginBottomMm: 25,
+      marginGutterMm: 5,
       allowedFonts: ['Times New Roman'],
       fontSizePt: 12,
       lineSpacing: 1.5,
@@ -280,7 +385,6 @@ describe('Bölüm 4: Otomatik Düzeltici (AutoFixer) ve Akıllı Koruma', () => 
     const fixResult = await autoFixDocxWithRules(docxBytes, rules, 'test.docx');
     assert.ok(fixResult.appliedFixes.length > 0);
 
-    // Düzeltilmiş belgeyi tekrar ayrıştır ve doğrula
     const fixedBuf = await fixResult.fixedBlob.arrayBuffer();
     const fixedParsed = await parseDocxFile(fixedBuf);
 
@@ -289,6 +393,7 @@ describe('Bölüm 4: Otomatik Düzeltici (AutoFixer) ve Akıllı Koruma', () => 
     assert.equal(fixedParsed.fileInfo.detectedMarginsMm?.right, 25);
     assert.equal(fixedParsed.fileInfo.detectedMarginsMm?.top, 30);
     assert.equal(fixedParsed.fileInfo.detectedMarginsMm?.bottom, 25);
+    assert.equal(fixedParsed.fileInfo.detectedMarginsMm?.gutter, 5);
   });
 
   it('İlk sayfa koruması (protectFirstPage: true) açıkken ilk bölümdeki marjlara dokunmaz', async () => {
@@ -327,6 +432,12 @@ describe('Bölüm 4: Otomatik Düzeltici (AutoFixer) ve Akıllı Koruma', () => 
 
     const fixResult = await autoFixDocxWithRules(docxBytes, rules, 'kapak_koruma.docx');
     assert.ok(fixResult.appliedFixes.some((f) => f.includes('İlk Sayfa (Kapak) korundu')));
+
+    const fixedParsed = await parseDocxFile(await fixResult.fixedBlob.arrayBuffer());
+    assert.equal(fixedParsed.fileInfo.firstPageMarginsMm?.top, 50);
+    assert.equal(fixedParsed.fileInfo.firstPageMarginsMm?.left, 25);
+    assert.equal(fixedParsed.fileInfo.detectedMarginsMm?.top, 30);
+    assert.equal(fixedParsed.fileInfo.detectedMarginsMm?.left, 40);
   });
 
   it('Kısa ve ortalanmış/sağa yaslanmış satırları (imza, tarih, başlık) iki yana yaslamaya zorlamaz', async () => {
@@ -360,11 +471,55 @@ describe('Bölüm 4: Otomatik Düzeltici (AutoFixer) ve Akıllı Koruma', () => 
     assert.ok(fixResult.appliedFixes.some((f) => f.includes('Gövde Metni ve Paragraflar')));
   });
 
-  it('Tablolarda dikey kenarlıkları yasaklama kuralı varsa dikey kenarlıkları kaldırır', async () => {
+  it('Sayfa numaralandırma kurallarını (konum, stil, ilk sayfada gizle) XML seviyesinde düzeltir', async () => {
     const docxBytes = createInMemoryDocx({
       documentXml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
           <w:body>
+            <w:p><w:r><w:t>Örnek sayfa içeriği oldukça uzun bir gövde paragrafıdır.</w:t></w:r></w:p>
+            <w:sectPr>
+              <w:pgSz w:w="11906" w:h="16838"/>
+              <w:pgMar w:top="1418" w:right="1418" w:bottom="1418" w:left="1418"/>
+            </w:sectPr>
+          </w:body>
+        </w:document>`,
+    });
+
+    const rules = compileManualRules({
+      ...EMPTY_MANUAL_RULE_FORM,
+      protectFirstPage: false,
+      pageNumberingEnabled: true,
+      pageNumberPosition: 'bottom_right',
+      pageNumberStyle: 'roman_lowercase',
+      hideFirstPageNumber: true,
+    });
+    assert.ok(rules);
+
+    const fixed = await autoFixDocxWithRules(docxBytes, rules, 'sayfano.docx');
+    const fixedParsed = await parseDocxFile(await fixed.fixedBlob.arrayBuffer());
+
+    assert.equal(fixedParsed.fileInfo.pageNumbering?.position, 'bottom_right');
+    assert.equal(fixedParsed.fileInfo.pageNumbering?.style, 'roman_lowercase');
+    assert.equal(fixedParsed.fileInfo.pageNumbering?.hasNumberOnFirstPage, false);
+  });
+
+  it('Tam Döngü (Round-Trip) Testi: Tüm ihlalleri düzeltir ve yeniden denetimde 0 kritik ve 0 uyarı üretir', async () => {
+    const messyDocx = createInMemoryDocx({
+      documentXml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:body>
+            <w:p>
+              <w:pPr><w:pStyle w:val="Heading1"/><w:jc w:val="left"/></w:pPr>
+              <w:r><w:rPr><w:rFonts w:ascii="Calibri"/><w:sz w:val="22"/></w:rPr><w:t>1. giriş ve genel bilgiler</w:t></w:r>
+            </w:p>
+            <w:p>
+              <w:pPr><w:pStyle w:val="Heading2"/></w:pPr>
+              <w:r><w:rPr><w:rFonts w:ascii="Calibri"/><w:sz w:val="22"/></w:rPr><w:t>1.1. araştırmanın amacı ve kapsamı</w:t></w:r>
+            </w:p>
+            <w:p>
+              <w:pPr><w:spacing w:line="240" w:lineRule="auto"/><w:jc w:val="left"/></w:pPr>
+              <w:r><w:rPr><w:rFonts w:ascii="Calibri"/><w:sz w:val="20"/></w:rPr><w:t>Bu gövde paragrafı hem font hem punto hem de satır aralığı açısından tüm kuralları ihlal eden bir örnek metindir.</w:t></w:r>
+            </w:p>
             <w:tbl>
               <w:tblPr>
                 <w:tblBorders>
@@ -376,21 +531,90 @@ describe('Bölüm 4: Otomatik Düzeltici (AutoFixer) ve Akıllı Koruma', () => 
                   <w:insideV w:val="single" w:sz="4"/>
                 </w:tblBorders>
               </w:tblPr>
-              <w:tr><w:tc><w:p><w:r><w:t>Hücre 1</w:t></w:r></w:p></w:tc></w:tr>
+              <w:tr><w:tc><w:p><w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t>Veri 1</w:t></w:r></w:p></w:tc></w:tr>
             </w:tbl>
+            <w:sectPr>
+              <w:pgSz w:w="12240" w:h="15840"/>
+              <w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:gutter="0"/>
+            </w:sectPr>
           </w:body>
         </w:document>`,
     });
 
     const form: ManualRuleFormState = {
       ...EMPTY_MANUAL_RULE_FORM,
+      paperSize: 'A4',
+      marginLeftMm: 35,
+      marginRightMm: 25,
+      marginTopMm: 30,
+      marginBottomMm: 25,
+      marginGutterMm: 5,
+      protectFirstPage: false,
+      allowedFonts: ['Times New Roman'],
+      fontSizePt: 12,
+      lineSpacing: 1.5,
+      firstLineIndentCm: 1.25,
+      alignment: 'justified',
+      headingsEnabled: true,
+      headings: {
+        ...EMPTY_MANUAL_RULE_FORM.headings,
+        level_1: {
+          sizePt: 14,
+          bold: true,
+          italic: false,
+          caseType: 'uppercase',
+          alignment: 'center',
+          spaceBeforePt: 12,
+          spaceAfterPt: 6,
+          pageBreakBefore: true,
+        },
+        level_2: {
+          sizePt: 12,
+          bold: true,
+          italic: false,
+          caseType: 'title_case',
+          alignment: 'left',
+          spaceBeforePt: 6,
+          spaceAfterPt: 4,
+          pageBreakBefore: '',
+        },
+      },
+      pageNumberingEnabled: true,
+      pageNumberPosition: 'bottom_center',
+      pageNumberStyle: 'arabic',
+      hideFirstPageNumber: false,
       visualsEnabled: true,
       tableVerticalBorders: 'forbid',
+      tableFontSizePt: 10,
     };
+
     const rules = compileManualRules(form);
     assert.ok(rules);
 
-    const fixResult = await autoFixDocxWithRules(docxBytes, rules, 'tablo.docx');
-    assert.ok(fixResult.appliedFixes.some((f) => f.includes('dikey çizgisiz') || f.includes('Tablo Formatı')));
+    // İlk denetimde çok sayıda hata olmalı
+    const initialParsed = await parseDocxFile(messyDocx);
+    const initialReport = runDocumentAuditEngine(initialParsed, rules);
+    assert.ok(initialReport.summaryStats.critical >= 3);
+    assert.ok(initialReport.summaryStats.warning >= 3);
+
+    // Otomatik düzeltme çalıştır
+    const fixed = await autoFixDocxWithRules(messyDocx, rules, 'messy.docx');
+    const fixedParsed = await parseDocxFile(await fixed.fixedBlob.arrayBuffer());
+    const finalReport = runDocumentAuditEngine(fixedParsed, rules);
+
+    assert.equal(
+      finalReport.summaryStats.critical,
+      0,
+      `Kalan kritik hatalar: ${JSON.stringify(
+        finalReport.issues.filter((i) => i.severity === 'critical')
+      )}`
+    );
+    assert.equal(
+      finalReport.summaryStats.warning,
+      0,
+      `Kalan uyarılar: ${JSON.stringify(
+        finalReport.issues.filter((i) => i.severity === 'warning')
+      )}`
+    );
   });
 });

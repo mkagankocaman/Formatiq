@@ -29,9 +29,10 @@ export interface DocumentStoreState {
   docxSource: File | Blob | string | null;
 
   // --- Görünüm ve Sekme Navigasyonu ---
-  activeMainTab: 'report' | 'metrics' | 'preview' | 'simulator';
+  activeMainTab: 'report' | 'metrics' | 'preview';
   activeFilter: ReportIssueFilter;
-  isRulePanelOpen: boolean; // Mobil drawer ve dar ekran görünümü için
+  isRulePanelOpen: boolean; // Mobilde tam ekran kural görünümü için
+  isDesktopRulePanelCollapsed: boolean; // Masaüstünde sol paneli küçültmek için
 
   // --- Otomatik Düzeltme (Auto-Fix) Durumu ---
   isFixing: boolean;
@@ -40,7 +41,7 @@ export interface DocumentStoreState {
   fixedFileName: string;
   activeDocVersion: 'original' | 'fixed';
   showAppliedFixesList: boolean;
-  isFixStale: boolean; // Kural formu düzeltme yapıldıktan sonra değişirse uyarır
+  isFixStale: boolean;
 
   // --- Setters ---
   setDocumentText: (text: string) => void;
@@ -48,10 +49,12 @@ export interface DocumentStoreState {
   setFileDetails: (details: DocumentAnalysisState['fileInfo'] | null) => void;
   setIsUploading: (uploading: boolean) => void;
   setDocxSource: (source: File | Blob | string | null) => void;
-  setActiveMainTab: (tab: 'report' | 'metrics' | 'preview' | 'simulator') => void;
+  setActiveMainTab: (tab: 'report' | 'metrics' | 'preview') => void;
   setActiveFilter: (filter: ReportIssueFilter) => void;
   setIsRulePanelOpen: (isOpen: boolean) => void;
   toggleRulePanel: () => void;
+  setIsDesktopRulePanelCollapsed: (collapsed: boolean) => void;
+  toggleDesktopRulePanel: () => void;
 
   setIsFixing: (fixing: boolean) => void;
   setFixedDocxBlob: (blob: Blob | null) => void;
@@ -69,7 +72,6 @@ export interface DocumentStoreState {
 export const useDocumentStore = create<DocumentStoreState>()(
   persist(
     (set, get) => ({
-      // Başlangıç Kural Durumu
       ruleForm: EMPTY_MANUAL_RULE_FORM,
 
       setRuleForm: (updater) => {
@@ -78,7 +80,6 @@ export const useDocumentStore = create<DocumentStoreState>()(
             typeof updater === 'function' ? updater(state.ruleForm) : { ...state.ruleForm, ...updater };
           return {
             ruleForm: nextForm,
-            // Daha önce düzeltme yapıldıysa kurallar değiştiğinde bayrağı kaldır
             isFixStale: Boolean(state.fixedDocxBlob),
           };
         });
@@ -90,19 +91,17 @@ export const useDocumentStore = create<DocumentStoreState>()(
           isFixStale: false,
         }),
 
-      // Belge Durumu
       documentText: '',
       fileName: '',
       fileDetails: null,
       isUploading: false,
       docxSource: null,
 
-      // UI Navigasyon
       activeMainTab: 'report',
       activeFilter: 'all',
       isRulePanelOpen: false,
+      isDesktopRulePanelCollapsed: false,
 
-      // AutoFix Durumu
       isFixing: false,
       fixedDocxBlob: null,
       appliedFixes: [],
@@ -111,7 +110,6 @@ export const useDocumentStore = create<DocumentStoreState>()(
       showAppliedFixesList: true,
       isFixStale: false,
 
-      // Setter Fonksiyonları
       setDocumentText: (documentText) => set({ documentText }),
       setFileName: (fileName) => set({ fileName }),
       setFileDetails: (fileDetails) => set({ fileDetails }),
@@ -121,6 +119,9 @@ export const useDocumentStore = create<DocumentStoreState>()(
       setActiveFilter: (activeFilter) => set({ activeFilter }),
       setIsRulePanelOpen: (isRulePanelOpen) => set({ isRulePanelOpen }),
       toggleRulePanel: () => set((state) => ({ isRulePanelOpen: !state.isRulePanelOpen })),
+      setIsDesktopRulePanelCollapsed: (isDesktopRulePanelCollapsed) => set({ isDesktopRulePanelCollapsed }),
+      toggleDesktopRulePanel: () =>
+        set((state) => ({ isDesktopRulePanelCollapsed: !state.isDesktopRulePanelCollapsed })),
 
       setIsFixing: (isFixing) => set({ isFixing }),
       setFixedDocxBlob: (fixedDocxBlob) => set({ fixedDocxBlob, isFixStale: false }),
@@ -230,7 +231,6 @@ export const useDocumentStore = create<DocumentStoreState>()(
     }),
     {
       name: 'formatiq_manual_rules_v1',
-      // Yalnızca kural formunu localStorage'a kaydet, büyük dosya verilerini bellekte tut
       partialize: (state) => ({ ruleForm: state.ruleForm }),
     }
   )

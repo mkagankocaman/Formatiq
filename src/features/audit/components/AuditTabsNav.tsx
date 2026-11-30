@@ -1,9 +1,9 @@
 import React, { useRef, useState, useLayoutEffect } from 'react';
 import { motion } from 'motion/react';
-import { FileCheck2, BarChart3, FileText, Sliders } from 'lucide-react';
+import { FileCheck2, BarChart3, FileText } from 'lucide-react';
 import { DocumentRules, AuditReportResult } from '../../../types/document';
 
-export type MainWorkspaceTab = 'report' | 'metrics' | 'preview' | 'simulator';
+export type MainWorkspaceTab = 'report' | 'metrics' | 'preview';
 
 export interface AuditTabsNavProps {
   activeTab: MainWorkspaceTab;
@@ -53,20 +53,14 @@ export const AuditTabsNav: React.FC<AuditTabsNavProps> = ({
     },
     {
       id: 'preview' as const,
-      label: 'Canlı Word (.docx)',
-      shortLabel: 'Word (.docx)',
+      label: 'Belge Önizleme (.docx)',
+      shortLabel: 'Önizleme',
       icon: FileText,
-    },
-    {
-      id: 'simulator' as const,
-      label: 'Sayfa Simülatörü',
-      shortLabel: 'Simülatör',
-      icon: Sliders,
     },
   ];
 
   return (
-    <div className="relative bg-slate-100/90 dark:bg-[#0F172A]/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-1 sm:p-1.5 shadow-xs grid grid-cols-2 sm:grid-cols-4 gap-1 sm:gap-1.5 w-full">
+    <div className="relative bg-slate-100/90 dark:bg-[#0F172A]/90 border border-slate-200/90 dark:border-slate-700/80 rounded-2xl p-1 sm:p-1.5 shadow-xs grid grid-cols-3 gap-1 sm:gap-1.5 w-full">
       {tabPill && (
         <motion.div
           className="absolute bg-indigo-600 dark:bg-indigo-500 rounded-xl shadow-xs shadow-indigo-500/20 pointer-events-none"
@@ -111,6 +105,7 @@ export const AuditTabsNav: React.FC<AuditTabsNavProps> = ({
             </span>
             {tab.id === 'report' &&
               rules &&
+              rules.activeRuleCount &&
               rules.activeRuleCount > 0 &&
               auditReport.summaryStats.critical > 0 && (
                 <span

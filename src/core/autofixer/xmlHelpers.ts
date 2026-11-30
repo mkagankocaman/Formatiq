@@ -1,6 +1,7 @@
 /**
  * XML and Rule Helpers for OpenXML Auto-Fix Engine
  */
+import { TITLE_CASE_PARTICLES, getDirectChildElement } from '../parser/headingClassifier';
 
 export function isValidValue<T>(val: T | null | undefined): val is T {
   if (val === null || val === undefined) return false;
@@ -26,6 +27,9 @@ export function hasValidAllowed(allowed: string[] | null | undefined): boolean {
 export const WORD_PROCESSING_ML_NS =
   'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
+export const RELATIONSHIPS_NS =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+
 const PPR_SEQUENCE = [
   'w:pStyle',
   'w:keepNext',
@@ -48,24 +52,33 @@ const PPR_SEQUENCE = [
   'w:sectPr'
 ];
 
-/**
- * Finds a direct child element matching `tagName` (never descends into nested elements).
- */
-export function getDirectChild(parent: Element, tagName: string): Element | null {
-  const localTarget = tagName.includes(':') ? tagName.split(':')[1] : tagName;
-  for (let i = 0; i < parent.childNodes.length; i++) {
-    const child = parent.childNodes[i];
-    if (child.nodeType === 1) {
-      const el = child as Element;
-      const elLocal =
-        el.localName || (el.nodeName.includes(':') ? el.nodeName.split(':')[1] : el.nodeName);
-      if (el.nodeName === tagName || elLocal === localTarget) {
-        return el;
-      }
-    }
-  }
-  return null;
-}
+// Standard ECMA-376 child ordering inside <w:sectPr>
+const SECTPR_SEQUENCE = [
+  'w:headerReference',
+  'w:footerReference',
+  'w:footnotePr',
+  'w:endnotePr',
+  'w:type',
+  'w:pgSz',
+  'w:pgMar',
+  'w:paperSrc',
+  'w:pgBorders',
+  'w:lnNumType',
+  'w:pgNumType',
+  'w:cols',
+  'w:formProt',
+  'w:vAlign',
+  'w:noEndnote',
+  'w:titlePg',
+  'w:textDirection',
+  'w:bidi',
+  'w:rtlGutter',
+  'w:docGrid',
+  'w:printerSettings',
+  'w:sectPrChange'
+];
+
+export const getDirectChild = getDirectChildElement;
 
 export function getOrCreateChild(
   doc: Document,
@@ -80,29 +93,43 @@ export function getOrCreateChild(
   return el;
 }
 
-export function insertInPPrOrder(pPr: Element, newChild: Element): void {
-  if (newChild.parentNode === pPr) {
+function insertInOrder(parent: Element, newChild: Element, sequence: string[]): void {
+  if (newChild.parentNode === parent) {
     return;
   }
   const childTag = newChild.nodeName;
-  const targetIndex = PPR_SEQUENCE.indexOf(childTag);
+  const targetIndex = sequence.indexOf(childTag);
 
   if (targetIndex === -1) {
-    pPr.appendChild(newChild);
+    parent.appendChild(newChild);
     return;
   }
 
-  const siblings = Array.from(pPr.children);
-  const nextSibling = siblings.find((sibling) => {
-    const sIndex = PPR_SEQUENCE.indexOf(sibling.nodeName);
-    return sIndex > targetIndex;
-  });
+  let nextSibling: Element | null = null;
+  for (let i = 0; i < parent.childNodes.length; i++) {
+    const sibling = parent.childNodes[i];
+    if (sibling.nodeType !== 1) continue;
+    const sEl = sibling as Element;
+    const sIndex = sequence.indexOf(sEl.nodeName);
+    if (sIndex > targetIndex) {
+      nextSibling = sEl;
+      break;
+    }
+  }
 
   if (nextSibling) {
-    pPr.insertBefore(newChild, nextSibling);
+    parent.insertBefore(newChild, nextSibling);
   } else {
-    pPr.appendChild(newChild);
+    parent.appendChild(newChild);
   }
+}
+
+export function insertInPPrOrder(pPr: Element, newChild: Element): void {
+  insertInOrder(pPr, newChild, PPR_SEQUENCE);
+}
+
+export function insertInSectPrOrder(sectPr: Element, newChild: Element): void {
+  insertInOrder(sectPr, newChild, SECTPR_SEQUENCE);
 }
 
 export function getOrCreateChildInPPr(
@@ -114,6 +141,19 @@ export function getOrCreateChildInPPr(
   if (!el) {
     el = doc.createElementNS(WORD_PROCESSING_ML_NS, tagName);
     insertInPPrOrder(pPr, el);
+  }
+  return el;
+}
+
+export function getOrCreateChildInSectPr(
+  doc: Document,
+  sectPr: Element,
+  tagName: string
+): Element {
+  let el = getDirectChild(sectPr, tagName);
+  if (!el) {
+    el = doc.createElementNS(WORD_PROCESSING_ML_NS, tagName);
+    insertInSectPrOrder(sectPr, el);
   }
   return el;
 }
@@ -161,4 +201,49 @@ export function applyExplicitFont(rFonts: Element, fontName: string): void {
 
 export function toTurkishUpper(str: string): string {
   return str.toLocaleUpperCase('tr-TR');
+}
+
+/**
+ * Converts heading text to Turkish Title Case while preserving leading numbers
+ * ("1.2. "), acronyms ("ISO", "TBMM"), and keeping non-initial particles lowercase ("ve", "ile").
+ */
+export function toTurkishTitleCase(raw: string): string {
+  // Split into whitespace and non-whitespace tokens to preserve spacing
+  const tokens = raw.split(/(\s+)/);
+  let seenWordAfterPrefix = false;
+
+  return tokens
+    .map((token) => {
+      if (!token || /^\s+$/.test(token)) return token;
+      // Preserve pure numbers or section numbers like "1.2.", "I.", "-"
+      if (!/\p{L}/u.test(token)) return token;
+      // Preserve Roman numerals at prefix positions (e.g. "II.", "IV")
+      if (!seenWordAfterPrefix && /^[IVXLCDM]+[.):-]?$/i.test(token)) {
+        return token.toLocaleUpperCase('tr-TR');
+      }
+
+      // Preserve short all-uppercase acronyms like "API", "TBMM", "ISO"
+      const lettersOnly = token.replace(/[^\p{L}]/gu, '');
+      if (
+        lettersOnly.length >= 2 &&
+        lettersOnly.length <= 6 &&
+        lettersOnly === lettersOnly.toLocaleUpperCase('tr-TR') &&
+        seenWordAfterPrefix
+      ) {
+        return token;
+      }
+
+      const lowerClean = lettersOnly.toLocaleLowerCase('tr-TR');
+      const isParticle = seenWordAfterPrefix && TITLE_CASE_PARTICLES.has(lowerClean);
+      seenWordAfterPrefix = true;
+
+      if (isParticle) {
+        return token.toLocaleLowerCase('tr-TR');
+      }
+
+      // Capitalize first letter inside token, lowercase the rest in tr-TR
+      const lowerToken = token.toLocaleLowerCase('tr-TR');
+      return lowerToken.replace(/\p{L}/u, (ch) => ch.toLocaleUpperCase('tr-TR'));
+    })
+    .join('');
 }

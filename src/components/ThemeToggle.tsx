@@ -46,7 +46,6 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ className = '' }) => {
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  // Close menu when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
@@ -62,7 +61,6 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ className = '' }) => {
     };
   }, [isOpen]);
 
-  // Handle escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen) {
@@ -73,16 +71,10 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ className = '' }) => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen]);
 
-  const getModeLabel = () => {
-    if (themeMode === 'light') return 'Açık';
-    if (themeMode === 'dark') return 'Koyu';
-    return `Oto (${resolvedTheme === 'dark' ? 'Koyu' : 'Açık'})`;
-  };
-
   return (
     <div className={`relative inline-flex items-center ${className}`} ref={menuRef}>
       <div className="inline-flex items-center rounded-xl bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs hover:shadow-xs transition-all p-0.5">
-        {/* Fast Toggle Button (Direct Sun/Moon Toggle) */}
+        {/* Butonun büyük bölümü: Doğrudan temayı gösteren hızlı değiştirme ikonu */}
         <button
           type="button"
           onClick={toggleTheme}
@@ -117,22 +109,19 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ className = '' }) => {
           </AnimatePresence>
         </button>
 
-        {/* Dropdown Options Trigger */}
+        {/* Sağ kısım: Yazısız sadece ufak açılır menü oku */}
         <button
           type="button"
           onClick={() => setIsOpen((prev) => !prev)}
-          className="flex items-center gap-1 pl-1 pr-1.5 sm:px-2 py-1 rounded-lg hover:bg-white/80 dark:hover:bg-slate-700/70 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer select-none text-xs font-semibold"
+          className="flex items-center justify-center w-6 h-8 rounded-lg hover:bg-white/80 dark:hover:bg-slate-700/70 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer select-none"
           aria-label="Tema Seçenekleri Menüsü"
           aria-haspopup="true"
           aria-expanded={isOpen}
-          title={`Görünüm Seçenekleri: ${getModeLabel()}`}
+          title="Görünüm Seçenekleri"
         >
-          <span className="hidden sm:inline text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-            {getModeLabel()}
-          </span>
           <ChevronDown
-            className={`w-3.5 h-3.5 text-slate-400 dark:text-slate-400 transition-transform duration-200 ${
-              isOpen ? 'rotate-180 text-blue-600 dark:text-blue-400' : ''
+            className={`w-3.5 h-3.5 text-slate-500 dark:text-slate-400 transition-transform duration-200 ${
+              isOpen ? 'rotate-180 text-indigo-600 dark:text-indigo-400' : ''
             }`}
           />
         </button>

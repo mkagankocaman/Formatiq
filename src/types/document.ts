@@ -223,21 +223,49 @@ export interface DetectedPageNumberingInfo {
   distanceFromBottomMm?: number;
 }
 
+export interface TypographyDistributionItem<T extends string | number> {
+  value: T;
+  paragraphCount: number;
+  charCount: number;
+  sampleText?: string;
+}
+
+export interface TypographyDistributionSet {
+  bodyParagraphCount: number;
+  fontFamilies: TypographyDistributionItem<string>[];
+  fontSizesPt: TypographyDistributionItem<number>[];
+  lineSpacings: TypographyDistributionItem<number>[];
+  spaceBeforePts: TypographyDistributionItem<number>[];
+  spaceAfterPts: TypographyDistributionItem<number>[];
+  firstLineIndentsCm: TypographyDistributionItem<number>[];
+  alignments: TypographyDistributionItem<string>[];
+}
+
+export interface TypographyConsistencyInfo {
+  allBody: TypographyDistributionSet;
+  excludingFirstPage?: TypographyDistributionSet;
+  hasDistinctFirstPage?: boolean;
+}
+
+export interface MarginsSnapshot {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  header?: number;
+  footer?: number;
+  gutter?: number;
+}
+
 export interface DocumentAnalysisState {
   fileInfo: {
     name: string;
     sizeKb?: number;
+    sectionCount?: number;
     detectedFontFamily?: string;
     detectedFontSizePt?: number;
-    detectedMarginsMm?: {
-      top: number;
-      bottom: number;
-      left: number;
-      right: number;
-      header?: number;
-      footer?: number;
-      gutter?: number;
-    };
+    detectedMarginsMm?: MarginsSnapshot;
+    firstPageMarginsMm?: MarginsSnapshot;
     detectedPaperSize?: string;
     detectedOrientation?: 'portrait' | 'landscape';
     detectedLineSpacing?: number;
@@ -253,6 +281,7 @@ export interface DocumentAnalysisState {
     footnotes?: DetectedFootnoteInfo;
     blockQuotes?: DetectedBlockQuoteInfo;
     pageNumbering?: DetectedPageNumberingInfo;
+    typographyConsistency?: TypographyConsistencyInfo;
   };
   text?: string;
   extractedText?: string;

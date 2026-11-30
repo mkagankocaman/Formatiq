@@ -3,7 +3,6 @@ import { motion } from 'motion/react';
 import {
   FileText,
   Download,
-  FileDown,
   Columns,
   Trash2,
   Sliders,
@@ -18,8 +17,8 @@ import {
   AuditReportResult,
 } from '../../types/document';
 import { AuditService } from '../../services/auditService';
+import { normalizeAlignment } from '../../core/auditor/ruleNormalizer';
 import { DocxDocumentViewer } from '../viewer/DocxDocumentViewer';
-import { PageLayoutSimulator } from '../simulator/PageLayoutSimulator';
 import {
   DocumentUploadArea,
   AuditTabsNav,
@@ -32,6 +31,29 @@ import {
 export interface DocumentAuditViewProps {
   onOpenLegal?: (tab?: 'kvkk' | 'privacy' | 'terms' | 'disclaimer') => void;
 }
+
+const ALIGN_LABELS: Record<string, string> = {
+  both: 'İki Yana Yasla',
+  justified: 'İki Yana Yasla',
+  left: 'Sola Hizala',
+  center: 'Ortala',
+  right: 'Sağa Hizala',
+};
+
+const PN_POS_LABELS: Record<string, string> = {
+  bottom_center: 'Alt Orta',
+  bottom_right: 'Alt Sağ',
+  bottom_left: 'Alt Sol',
+  top_center: 'Üst Orta',
+  top_right: 'Üst Sağ',
+  top_left: 'Üst Sol',
+};
+
+const PN_STYLE_LABELS: Record<string, string> = {
+  arabic: 'Arapça (1, 2, 3...)',
+  roman_lowercase: 'Küçük Roma (i, ii, iii...)',
+  roman_uppercase: 'Büyük Roma (I, II, III...)',
+};
 
 export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
   onOpenLegal,
@@ -47,7 +69,6 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
   const activeRuleCount = countActiveRules(store.ruleForm);
   const hasFile = Boolean(store.fileName || store.documentText || store.docxSource);
 
-  // Belge analiz durumunu hazırla
   const analysisState: DocumentAnalysisState = useMemo(() => {
     return {
       fileInfo: store.fileDetails || { name: 'belge.docx' },
@@ -55,7 +76,6 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     };
   }, [store.fileDetails, store.documentText]);
 
-  // Denetim raporunu hesapla (kural formu veya dosya değiştiğinde derhal güncellenir)
   const auditReport: AuditReportResult = useMemo(() => {
     if (!hasFile || !compiledRules) {
       return {
@@ -67,179 +87,229 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     return AuditService.computeAuditReport(analysisState, compiledRules);
   }, [analysisState, compiledRules, hasFile]);
 
-  // Metrik karşılaştırma satırlarını üret
+  // Belgeden çekilen tüm gerçek özellikler ve hedeflenen kurallarla yan yana karşılaştırma
   const comparisonMetrics: ComparisonMetricRow[] = useMemo(() => {
-    if (!store.fileDetails || !compiledRules) return [];
+    if (!store.fileDetails) return [];
     const rows: ComparisonMetricRow[] = [];
     const details = store.fileDetails;
+    const mRule = compiledRules?.page_setup.margins_mm;
 
-    // 1. Sayfa Boyutu
-    const targetPaper = compiledRules.page_setup.paper_size.allowed?.[0];
-    if (targetPaper && details.detectedPaperSize) {
-      const match = details.detectedPaperSize.toLowerCase() === targetPaper.toLowerCase();
-      rows.push({
-        category: 'Sayfa Düzeni',
-        label: 'Kağıt Boyutu',
-        detected: details.detectedPaperSize,
-        required: targetPaper,
-        status: match ? 'pass' : 'fail',
-      });
-    }
+    // 1. Sayfa Düzeni
+    const targetPaper = compiledRules?.page_setup.paper_size.allowed?.[0];
+    rows.push({
+      category: 'Sayfa Düzeni',
+      label: 'Kağıt Boyutu',
+      detected: details.detectedPaperSize || 'A4',
+      required: targetPaper || 'Belirtilmedi',
+      status: targetPaper
+        ? details.detectedPaperSize?.toLowerCase() === targetPaper.toLowerCase()
+          ? 'pass'
+          : 'fail'
+        : 'unknown',
+    });
 
-    // 2. Kenar Boşlukları (Margins)
-    const m = compiledRules.page_setup.margins_mm;
-    if (m.left.exact !== null && m.left.exact !== undefined) {
-      const diff = Math.abs((details.detectedMarginsMm?.left ?? 0) - m.left.exact);
-      rows.push({
-        category: 'Sayfa Düzeni',
-        label: 'Sol Kenar Boşluğu (Cilt)',
-        detected: `${details.detectedMarginsMm?.left ?? '—'} mm`,
-        required: `${m.left.exact} mm`,
-        status: diff <= 1.0 ? 'pass' : 'fail',
-      });
-    }
-    if (m.right.exact !== null && m.right.exact !== undefined) {
-      const diff = Math.abs((details.detectedMarginsMm?.right ?? 0) - m.right.exact);
-      rows.push({
-        category: 'Sayfa Düzeni',
-        label: 'Sağ Kenar Boşluğu',
-        detected: `${details.detectedMarginsMm?.right ?? '—'} mm`,
-        required: `${m.right.exact} mm`,
-        status: diff <= 1.0 ? 'pass' : 'fail',
-      });
-    }
-    if (m.top.exact !== null && m.top.exact !== undefined) {
-      const diff = Math.abs((details.detectedMarginsMm?.top ?? 0) - m.top.exact);
-      rows.push({
-        category: 'Sayfa Düzeni',
-        label: 'Üst Kenar Boşluğu',
-        detected: `${details.detectedMarginsMm?.top ?? '—'} mm`,
-        required: `${m.top.exact} mm`,
-        status: diff <= 1.0 ? 'pass' : 'fail',
-      });
-    }
-    if (m.bottom.exact !== null && m.bottom.exact !== undefined) {
-      const diff = Math.abs((details.detectedMarginsMm?.bottom ?? 0) - m.bottom.exact);
-      rows.push({
-        category: 'Sayfa Düzeni',
-        label: 'Alt Kenar Boşluğu',
-        detected: `${details.detectedMarginsMm?.bottom ?? '—'} mm`,
-        required: `${m.bottom.exact} mm`,
-        status: diff <= 1.0 ? 'pass' : 'fail',
-      });
-    }
+    const targetOrient = compiledRules?.page_setup.orientation.allowed?.[0];
+    rows.push({
+      category: 'Sayfa Düzeni',
+      label: 'Yönlendirme',
+      detected: details.detectedOrientation === 'landscape' ? 'Yatay' : 'Dikey',
+      required: targetOrient ? (targetOrient === 'landscape' ? 'Yatay' : 'Dikey') : 'Belirtilmedi',
+      status: targetOrient
+        ? details.detectedOrientation === targetOrient
+          ? 'pass'
+          : 'fail'
+        : 'unknown',
+    });
 
-    // 3. Yazı Tipi
+    const marginEntries: Array<{
+      label: string;
+      val: number | undefined;
+      target: number | null | undefined;
+      tol: number;
+    }> = [
+      { label: 'Sol Kenar Boşluğu', val: details.detectedMarginsMm?.left, target: mRule?.left.exact, tol: 0.5 },
+      { label: 'Sağ Kenar Boşluğu', val: details.detectedMarginsMm?.right, target: mRule?.right.exact, tol: 0.5 },
+      { label: 'Üst Kenar Boşluğu', val: details.detectedMarginsMm?.top, target: mRule?.top.exact, tol: 0.5 },
+      { label: 'Alt Kenar Boşluğu', val: details.detectedMarginsMm?.bottom, target: mRule?.bottom.exact, tol: 0.5 },
+      { label: 'Cilt Payı (Gutter)', val: details.detectedMarginsMm?.gutter, target: mRule?.gutter.exact, tol: 1.0 },
+    ];
+
+    marginEntries.forEach(({ label, val, target, tol }) => {
+      rows.push({
+        category: 'Sayfa Düzeni',
+        label,
+        detected: val !== undefined ? `${val} mm` : '—',
+        required: target != null ? `${target} mm` : 'Belirtilmedi',
+        status:
+          target != null && val !== undefined
+            ? Math.abs(val - target) <= tol
+              ? 'pass'
+              : 'fail'
+            : 'unknown',
+      });
+    });
+
+    // 2. Tipografi & Tutarlılık
+    const consistency = details.typographyConsistency;
+    const dist =
+      consistency &&
+      compiledRules?.options?.protect_first_page &&
+      consistency.excludingFirstPage &&
+      consistency.excludingFirstPage.bodyParagraphCount > 0
+        ? consistency.excludingFirstPage
+        : consistency?.allBody;
+
     const allowedFonts =
-      compiledRules.typography.allowed_font_families ||
-      compiledRules.typography.body_text.font_family.allowed;
-    if (allowedFonts && allowedFonts.length > 0) {
-      const primary = allowedFonts[0];
-      const font = details.detectedFontFamily || 'Belirlenemedi';
-      const isAllowed = allowedFonts.some(
-        (alt) => alt.toLowerCase() === font.toLowerCase()
-      );
+      compiledRules?.typography.allowed_font_families ||
+      compiledRules?.typography.body_text.font_family.allowed;
+    const detectedFont = details.detectedFontFamily || 'Belirlenemedi';
+    const hasOutlierFont = Boolean(
+      allowedFonts &&
+        allowedFonts.length > 0 &&
+        dist?.fontFamilies.some(
+          (f) => !allowedFonts.some((a) => a.toLowerCase() === f.value.toLowerCase())
+        )
+    );
+    const allFontNames = dist?.fontFamilies.map((f) => f.value) || [detectedFont];
+    rows.push({
+      category: 'Tipografi',
+      label: 'Yazı Tipi Ailesi',
+      detected:
+        allFontNames.length > 1
+          ? `${detectedFont} (+${allFontNames.length - 1} farklı font)`
+          : detectedFont,
+      required: allowedFonts && allowedFonts.length > 0 ? allowedFonts.join(', ') : 'Belirtilmedi',
+      status:
+        allowedFonts && allowedFonts.length > 0
+          ? !allowedFonts.some((a) => a.toLowerCase() === detectedFont.toLowerCase())
+            ? 'fail'
+            : hasOutlierFont
+            ? 'warning'
+            : 'pass'
+          : 'unknown',
+    });
+
+    const targetSize = compiledRules?.typography.body_text.size_pt.exact;
+    const detectedSize = details.detectedFontSizePt;
+    const hasOutlierSize = Boolean(
+      targetSize != null && dist?.fontSizesPt.some((s) => Math.abs(s.value - targetSize) > 0.1)
+    );
+    rows.push({
+      category: 'Tipografi',
+      label: 'Gövde Yazı Boyutu',
+      detected: detectedSize !== undefined ? `${detectedSize} pt` : '—',
+      required: targetSize != null ? `${targetSize} pt` : 'Belirtilmedi',
+      status:
+        targetSize != null && detectedSize !== undefined
+          ? Math.abs(detectedSize - targetSize) > 0.1
+            ? 'fail'
+            : hasOutlierSize
+            ? 'warning'
+            : 'pass'
+          : 'unknown',
+    });
+
+    const targetSpacing = compiledRules?.typography.body_text.line_spacing_value.exact;
+    const detectedSpacing = details.detectedLineSpacing;
+    rows.push({
+      category: 'Tipografi',
+      label: 'Satır Aralığı',
+      detected: detectedSpacing !== undefined ? `${detectedSpacing} satır` : '—',
+      required: targetSpacing != null ? `${targetSpacing} satır` : 'Belirtilmedi',
+      status:
+        targetSpacing != null && detectedSpacing !== undefined
+          ? Math.abs(detectedSpacing - targetSpacing) <= 0.06
+            ? 'pass'
+            : 'fail'
+          : 'unknown',
+    });
+
+    const targetIndent = compiledRules?.typography.body_text.first_line_indent_cm.exact;
+    const detectedIndent = details.detectedFirstLineIndentCm;
+    rows.push({
+      category: 'Tipografi',
+      label: 'İlk Satır Girintisi',
+      detected: detectedIndent !== undefined ? `${detectedIndent} cm` : '—',
+      required: targetIndent != null ? `${targetIndent} cm` : 'Belirtilmedi',
+      status:
+        targetIndent != null && detectedIndent !== undefined
+          ? Math.abs(detectedIndent - targetIndent) <= 0.15
+            ? 'pass'
+            : 'warning'
+          : 'unknown',
+    });
+
+    const targetAlign = compiledRules?.typography.body_text.alignment.allowed?.[0];
+    const detectedAlign = details.detectedAlignment || 'both';
+    rows.push({
+      category: 'Tipografi',
+      label: 'Paragraf Hizalaması',
+      detected: ALIGN_LABELS[detectedAlign] || detectedAlign,
+      required: targetAlign ? ALIGN_LABELS[targetAlign] || targetAlign : 'Belirtilmedi',
+      status: targetAlign
+        ? normalizeAlignment(detectedAlign) === normalizeAlignment(targetAlign)
+          ? 'pass'
+          : 'warning'
+        : 'unknown',
+    });
+
+    // 3. Başlıklar, Sayfa No, Tablo, Kelime
+    rows.push({
+      category: 'Yapısal Öğeler',
+      label: 'Tespit Edilen Başlıklar',
+      detected: `${details.headings?.length ?? 0} adet başlık`,
+      required: compiledRules?.heading_system ? 'H1–H4 Kurallı' : 'Belirtilmedi',
+      status: compiledRules?.heading_system ? 'pass' : 'unknown',
+    });
+
+    const pn = details.pageNumbering;
+    const targetPnPos = compiledRules?.page_numbering?.position.allowed?.[0];
+    rows.push({
+      category: 'Sayfa Numaralandırma',
+      label: 'Sayfa Numarası Konumu & Stili',
+      detected: pn?.position
+        ? `${PN_POS_LABELS[pn.position] || pn.position} • ${PN_STYLE_LABELS[pn.style || ''] || pn.style || '—'}`
+        : 'Tespit Edilmedi',
+      required: targetPnPos ? PN_POS_LABELS[targetPnPos] || targetPnPos : 'Belirtilmedi',
+      status: targetPnPos
+        ? pn?.position === targetPnPos
+          ? 'pass'
+          : 'warning'
+        : 'unknown',
+    });
+
+    if ((details.tables?.count ?? 0) > 0) {
+      const forbidVertical = compiledRules?.visual_elements?.tables.has_vertical_borders?.exact === false;
       rows.push({
-        category: 'Tipografi',
-        label: 'Yazı Tipi Ailesi',
-        detected: font,
-        required: primary,
-        status: isAllowed ? 'pass' : 'fail',
+        category: 'Tablolar',
+        label: `Tablo Kenarlıkları (${details.tables?.count} tablo)`,
+        detected: details.tables?.hasVerticalBorders ? 'Dikey Çizgiler Var' : 'Dikey Çizgisiz',
+        required: forbidVertical ? 'Dikey Çizgisiz (APA)' : 'Belirtilmedi',
+        status: forbidVertical
+          ? details.tables?.hasVerticalBorders
+            ? 'warning'
+            : 'pass'
+          : 'unknown',
       });
     }
 
-    // 4. Yazı Boyutu
-    if (
-      compiledRules.typography.body_text.size_pt.exact !== null &&
-      compiledRules.typography.body_text.size_pt.exact !== undefined
-    ) {
-      const detectedSize = details.detectedFontSizePt ?? 0;
-      const targetSize = compiledRules.typography.body_text.size_pt.exact;
-      const match = Math.abs(detectedSize - targetSize) <= 0.25;
-      rows.push({
-        category: 'Tipografi',
-        label: 'Gövde Metni Yazı Boyutu',
-        detected: `${detectedSize} pt`,
-        required: `${targetSize} pt`,
-        status: match ? 'pass' : 'fail',
-      });
-    }
-
-    // 5. Satır Aralığı
-    if (
-      compiledRules.typography.body_text.line_spacing_value.exact !== null &&
-      compiledRules.typography.body_text.line_spacing_value.exact !== undefined
-    ) {
-      const detectedSpacing = details.detectedLineSpacing ?? 0;
-      const targetSpacing = compiledRules.typography.body_text.line_spacing_value.exact;
-      const match = Math.abs(detectedSpacing - targetSpacing) <= 0.05;
-      rows.push({
-        category: 'Tipografi',
-        label: 'Satır Aralığı',
-        detected: `${detectedSpacing} satır`,
-        required: `${targetSpacing} satır`,
-        status: match ? 'pass' : 'fail',
-      });
-    }
-
-    // 6. İlk Satır Girintisi
-    if (
-      compiledRules.typography.body_text.first_line_indent_cm.exact !== null &&
-      compiledRules.typography.body_text.first_line_indent_cm.exact !== undefined
-    ) {
-      const detectedIndent = details.detectedFirstLineIndentCm ?? 0;
-      const targetIndent = compiledRules.typography.body_text.first_line_indent_cm.exact;
-      const match = Math.abs(detectedIndent - targetIndent) <= 0.1;
-      rows.push({
-        category: 'Tipografi',
-        label: 'İlk Satır Girintisi',
-        detected: `${detectedIndent} cm`,
-        required: `${targetIndent} cm`,
-        status: match ? 'pass' : 'warning',
-      });
-    }
-
-    // 7. Hizalama
-    const targetAlign = compiledRules.typography.body_text.alignment.allowed?.[0];
-    if (targetAlign) {
-      const detectedAlign = details.detectedAlignment || 'both';
-      const alignLabels: Record<string, string> = {
-        both: 'İki Yana Yasla',
-        justified: 'İki Yana Yasla',
-        left: 'Sola Hizala',
-        center: 'Ortala',
-        right: 'Sağa Hizala',
-      };
-      rows.push({
-        category: 'Tipografi',
-        label: 'Paragraf Hizalaması',
-        detected: alignLabels[detectedAlign] || detectedAlign,
-        required: alignLabels[targetAlign] || targetAlign,
-        status: detectedAlign === targetAlign ? 'pass' : 'warning',
-      });
-    }
-
-    // 8. Kelime Sayısı
-    if (compiledRules.content_constraints) {
-      const totalWords = details.totalWordCount ?? 0;
-      const min = compiledRules.content_constraints.total_words.min ?? 0;
-      const max = compiledRules.content_constraints.total_words.max ?? Infinity;
-      if (min > 0 || max < Infinity) {
-        const isOk = totalWords >= min && totalWords <= max;
-        rows.push({
-          category: 'Kelime Sayısı',
-          label: 'Toplam Kelime Sayısı',
-          detected: `${totalWords} kelime`,
-          required: `${min > 0 ? `Min: ${min}` : ''} ${max < Infinity ? `Max: ${max}` : ''}`.trim(),
-          status: isOk ? 'pass' : 'fail',
-        });
-      }
-    }
+    const totalWords = details.totalWordCount ?? 0;
+    const minW = compiledRules?.content_constraints?.total_words.min ?? 0;
+    const maxW = compiledRules?.content_constraints?.total_words.max ?? Infinity;
+    const hasWordRule = Boolean(compiledRules?.content_constraints && (minW > 0 || maxW < Infinity));
+    rows.push({
+      category: 'İçerik',
+      label: 'Toplam Kelime Sayısı',
+      detected: `${totalWords} kelime`,
+      required: hasWordRule
+        ? `${minW > 0 ? `Min: ${minW}` : ''} ${maxW < Infinity ? `Max: ${maxW}` : ''}`.trim()
+        : 'Belirtilmedi',
+      status: hasWordRule ? (totalWords >= minW && totalWords <= maxW ? 'pass' : 'fail') : 'unknown',
+    });
 
     return rows;
   }, [store.fileDetails, compiledRules]);
 
-  // Eylemler
   const handleDownloadFixedDocx = () => {
     if (!store.fixedDocxBlob) return;
     const url = URL.createObjectURL(store.fixedDocxBlob);
@@ -252,24 +322,6 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const handleExportPdf = () => {
-    AuditService.exportPdf(
-      auditReport,
-      store.fileName || 'belge.docx',
-      compiledRules,
-      store.fileDetails
-    );
-  };
-
-  const handleExportMarkdown = () => {
-    AuditService.exportMarkdown(
-      auditReport,
-      store.fileName || 'belge.docx',
-      compiledRules,
-      store.fileDetails
-    );
-  };
-
   const triggerAutoFix = async () => {
     if (!compiledRules) return;
     try {
@@ -280,7 +332,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8 space-y-6 max-w-6xl mx-auto w-full">
+    <div className="flex-1 px-4 py-6 sm:px-8 space-y-6 max-w-6xl mx-auto w-full">
       {/* 1. Belge Yüklenmediyse Yükleme Alanı Göster */}
       {!hasFile ? (
         <div className="py-6">
@@ -326,38 +378,17 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
               <button
                 type="button"
                 onClick={() => store.setIsRulePanelOpen(true)}
-                className="md:hidden px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400 text-xs font-bold flex items-center gap-1.5"
+                className="md:hidden px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <Sliders className="w-3.5 h-3.5" />
                 <span>Kurallar</span>
-              </button>
-
-              {/* Rapor İndir Menüsü */}
-              <button
-                type="button"
-                onClick={handleExportPdf}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold transition flex items-center gap-1.5"
-                title="Raporu PDF formatında indir"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>PDF Rapor</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleExportMarkdown}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold transition flex items-center gap-1.5"
-                title="Raporu Markdown formatında indir"
-              >
-                <FileDown className="w-3.5 h-3.5" />
-                <span>MD</span>
               </button>
 
               {/* Yeni Belge Yükle */}
               <button
                 type="button"
                 onClick={store.resetDocument}
-                className="px-3 py-1.5 rounded-xl text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40 text-xs font-bold transition flex items-center gap-1.5"
+                className="px-3 py-1.5 rounded-xl text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
                 title="Mevcut belgeyi kaldır ve yeni dosya yükle"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -394,7 +425,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                 <button
                   type="button"
                   onClick={() => store.setShowAppliedFixesList(false)}
-                  className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                  className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                 >
                   Gizle
                 </button>
@@ -410,7 +441,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
             </div>
           )}
 
-          {/* Sekme Navigasyonu */}
+          {/* Sekme Navigasyonu (3 Sekme) */}
           <AuditTabsNav
             activeTab={store.activeMainTab}
             onTabChange={store.setActiveMainTab}
@@ -446,8 +477,8 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
             </motion.div>
           )}
 
-          {/* Sekme 3: Canlı Word Önizleyicisi */}
-          {store.activeMainTab === 'preview' && (
+          {/* Sekme 3: Belge Önizleme (@extend-ai/react-docx) */}
+          {store.activeMainTab === 'preview' && store.docxSource && (
             <motion.div
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
@@ -492,7 +523,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setPreviewMode((prev) => (prev === 'single' ? 'split' : 'single'))}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition"
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition cursor-pointer"
                   >
                     <Columns className="w-3.5 h-3.5" />
                     <span>{previewMode === 'split' ? 'Tek Ekran' : 'Yan Yana Karşılaştır (Split)'}</span>
@@ -502,13 +533,13 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
 
               {/* Önizleyici Alanı */}
               {previewMode === 'split' && store.fixedDocxBlob ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   <div className="border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden bg-white dark:bg-slate-900 shadow-xs">
                     <div className="px-4 py-2 bg-slate-100 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200">
                       Orijinal Belge
                     </div>
                     <DocxDocumentViewer
-                      fileOrUrlOrBuffer={store.docxSource!}
+                      fileOrUrlOrBuffer={store.docxSource}
                       fileName={store.fileName || 'Orijinal.docx'}
                       isActive={store.activeMainTab === 'preview'}
                       autoStart={true}
@@ -520,7 +551,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                       <button
                         type="button"
                         onClick={handleDownloadFixedDocx}
-                        className="text-emerald-700 dark:text-emerald-300 hover:underline flex items-center gap-1"
+                        className="text-emerald-700 dark:text-emerald-300 hover:underline flex items-center gap-1 cursor-pointer"
                       >
                         <Download className="w-3 h-3" /> İndir
                       </button>
@@ -539,7 +570,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                   fileOrUrlOrBuffer={
                     store.activeDocVersion === 'fixed' && store.fixedDocxBlob
                       ? store.fixedDocxBlob
-                      : store.docxSource!
+                      : store.docxSource
                   }
                   fileName={
                     store.activeDocVersion === 'fixed'
@@ -551,28 +582,6 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                   autoStart={true}
                 />
               )}
-            </motion.div>
-          )}
-
-          {/* Sekme 4: Sayfa Simülatörü */}
-          {store.activeMainTab === 'simulator' && (
-            <motion.div
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.15 }}
-            >
-              <PageLayoutSimulator
-                rules={compiledRules}
-                marginLeftMm={store.fileDetails?.detectedMarginsMm?.left ?? 30.0}
-                marginRightMm={store.fileDetails?.detectedMarginsMm?.right ?? 25.0}
-                marginTopMm={store.fileDetails?.detectedMarginsMm?.top ?? 30.0}
-                marginBottomMm={store.fileDetails?.detectedMarginsMm?.bottom ?? 25.0}
-                fontFamily={store.fileDetails?.detectedFontFamily ?? 'Times New Roman'}
-                fontSizePt={store.fileDetails?.detectedFontSizePt ?? 12.0}
-                lineSpacing={store.fileDetails?.detectedLineSpacing ?? 1.5}
-                issues={auditReport.issues}
-                hasFile={hasFile}
-              />
             </motion.div>
           )}
         </div>

@@ -37,7 +37,6 @@ html.dark {
 /* ULTRA-SMOOTH THEME TRANSITION SYSTEM                                     */
 /* ═════════════════════════════════════════════════════════════════════════ */
 
-/* 1. Global CSS Fallback Transition */
 html.theme-transitioning,
 html.theme-transitioning body,
 html.theme-transitioning header,
@@ -62,7 +61,6 @@ html.theme-transitioning [class*="shadow-"] {
   transition-delay: 0s !important;
 }
 
-/* 2. Modern View Transitions API - Cinematic Cross-Fade */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: 380ms;
@@ -101,7 +99,7 @@ html.theme-transitioning [class*="shadow-"] {
   }
 }
 
-/* Custom subtle scrollbars for academic dashboard */
+/* Subtle scrollbars */
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;
@@ -130,122 +128,4 @@ html.theme-transitioning [class*="shadow-"] {
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
-}
-
-/* Docx Preview Document Workspace Canvas */
-.docx-render-host {
-  contain: layout;
-}
-
-.docx-wrapper {
-  background-color: transparent !important;
-  padding: 0 !important;
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: center !important;
-  justify-content: flex-start !important;
-  width: 100% !important;
-  max-width: 100% !important;
-  margin: 0 auto !important;
-  box-sizing: border-box !important;
-  contain: layout;
-}
-
-/* Individual A4 Page Paper Sheets with Virtualized Lazy Rendering */
-.docx-wrapper > section.docx,
-section.docx {
-  /* Crisp pure white A4 presentation with natural elevation shadow */
-  background-color: #ffffff !important;
-  color: #1e293b !important;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.08), 0 2px 4px -2px rgba(0, 0, 0, 0.04), 0 0 0 1px rgba(0, 0, 0, 0.06) !important;
-  margin-top: 0 !important;
-  margin-bottom: 20px !important;
-  margin-left: auto !important;
-  margin-right: auto !important;
-  border-radius: 2px !important;
-  box-sizing: border-box !important;
-  position: relative !important;
-  /* Modern browser virtualized page windowing & layout isolation */
-  content-visibility: auto;
-  contain-intrinsic-size: 794px 1123px;
-  contain: layout paint;
-}
-
-@media (min-width: 640px) {
-  .docx-wrapper > section.docx,
-  section.docx {
-    margin-bottom: 28px !important;
-  }
-}
-
-/* Dark mode adjustment for document canvas shadows */
-.dark section.docx {
-  box-shadow: 0 12px 30px -5px rgba(0, 0, 0, 0.7), 0 8px 12px -6px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
-}
-
-/* Document content default color enforcement on pure white paper */
-section.docx article {
-  color: #1e293b;
-}
-
-/* ═════════════════════════════════════════════════════════════════════════ */
-/* HARDWARE-ACCELERATED GPU COMPOSITOR SPINNER                              */
-/* Syncs to native screen refresh rate (60Hz / 90Hz / 120Hz / 144Hz)       */
-/* ═════════════════════════════════════════════════════════════════════════ */
-.gpu-spinner {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: 3.5px solid rgba(59, 130, 246, 0.15);
-  border-top-color: #2563eb;
-  will-change: transform;
-  transform: translate3d(0, 0, 0);
-  contain: strict;
-  animation: gpu-compositor-spin 0.75s linear infinite;
-}
-
-.dark .gpu-spinner {
-  border: 3.5px solid rgba(96, 165, 250, 0.2);
-  border-top-color: #60a5fa;
-}
-
-@keyframes gpu-compositor-spin {
-  from {
-    transform: translate3d(0, 0, 0) rotate(0deg);
-  }
-  to {
-    transform: translate3d(0, 0, 0) rotate(360deg);
-  }
-}
-
-/* ═════════════════════════════════════════════════════════════════════════ */
-/* GPU-ACCELERATED FLUID GALLERY LIGHTBOX TRANSITIONS                       */
-/* ═════════════════════════════════════════════════════════════════════════ */
-.will-change-transform {
-  will-change: transform, opacity;
-  transform: translate3d(0, 0, 0);
-  backface-visibility: hidden;
-  -webkit-font-smoothing: subpixel-antialiased;
-}
-
-/* ═════════════════════════════════════════════════════════════════════════ */
-/* DOCX VIEWER PROGRESS BAR & SPLIT VIEW ENHANCEMENTS                      */
-/* ═════════════════════════════════════════════════════════════════════════ */
-.viewer-progress-bar {
-  height: 2px;
-  background: linear-gradient(90deg, #3b82f6 0%, #60a5fa 50%, #2563eb 100%);
-  transition: width 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.docx-split-view-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
-  width: 100%;
-}
-
-@media (min-width: 1024px) {
-  .docx-split-view-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }

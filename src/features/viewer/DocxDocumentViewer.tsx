@@ -1,7 +1,35 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { motion } from 'motion/react';
-import * as docx from 'docx-preview';
-import { DocumentNameModal, ViewerToolbar, ViewerPagesWrapper } from './components';
+import {
+  FileText,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+  Minimize2,
+  Download,
+  AlertCircle,
+  RotateCcw,
+} from 'lucide-react';
+import {
+  DocxEditorViewer,
+  useDocxEditor,
+  setWasmSource,
+  type ViewerZoomLevel,
+} from '@extend-ai/react-docx';
+import wasmUrl from '@extend-ai/react-docx/docx_wasm_bg.wasm?url';
+import { useTheme } from '../../context/ThemeContext';
+import { Button } from '../../components/ui/Button';
+
+// Configure self-hosted WASM URL cleanly for both dev and Vite production bundles
+if (typeof window !== 'undefined' && wasmUrl) {
+  try {
+    setWasmSource(new URL(wasmUrl, window.location.origin).href);
+  } catch {
+    setWasmSource(wasmUrl);
+  }
+}
+
+const DOCX_MIME =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 export interface DocxDocumentViewerProps {
   fileOrUrlOrBuffer: File | Blob | string | ArrayBuffer;
@@ -18,99 +46,84 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
   fileName = 'Belge.docx',
   className = '',
   onDownloadDocx,
-  onClose,
   isActive = true,
-  autoStart = false
 }) => {
-  const wrapperRef = useRef<HTMLDivElement>(null);
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const previewHostRef = useRef<HTMLDivElement>(null);
-  const renderSeqRef = useRef(0);
-  const lastRenderedSourceRef = useRef<File | Blob | string | ArrayBuffer | null>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
-
-  const [isStarted, setIsStarted] = useState(autoStart);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { resolvedTheme } = useTheme();
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [userZoomMultiplier, setUserZoomMultiplier] = useState(1);
-  const [autoFitScale, setAutoFitScale] = useState(1);
-  const [isNameModalOpen, setIsNameModalOpen] = useState(false);
+  const [zoomLevel, setZoomLevel] = useState<ViewerZoomLevel>('fit-width');
+  const [resolvedZoomPct, setResolvedZoomPct] = useState<number>(100);
+  const [pageCount, setPageCount] = useState<number>(1);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
+  const lastLoadedSourceRef = useRef<File | Blob | string | ArrayBuffer | null>(null);
 
-  // Large document metrics & Progressive state
-  const [fileSizeMB, setFileSizeMB] = useState<number | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [renderProgress, setRenderProgress] = useState<{ current: number; total: number } | null>(null);
+  const editor = useDocxEditor({
+    useWorker: true,
+    initialFileName: fileName,
+    initialDocumentTheme: resolvedTheme === 'dark' ? 'dark' : 'light',
+  });
 
-  const lastWidthRef = useRef<number>(0);
-
-  // Calculate file size synchronously if File, Blob or ArrayBuffer
+  // Sync viewer surface theme with application theme
   useEffect(() => {
-    if (fileOrUrlOrBuffer instanceof File || fileOrUrlOrBuffer instanceof Blob) {
-      setFileSizeMB(fileOrUrlOrBuffer.size / (1024 * 1024));
-    } else if (fileOrUrlOrBuffer instanceof ArrayBuffer) {
-      setFileSizeMB(fileOrUrlOrBuffer.byteLength / (1024 * 1024));
-    } else {
-      setFileSizeMB(null);
-    }
-  }, [fileOrUrlOrBuffer]);
+    editor.setDocumentTheme(resolvedTheme === 'dark' ? 'dark' : 'light');
+  }, [editor, resolvedTheme]);
 
-  // Auto-fit calculation based on wrapper clientWidth (optimized for mobile 360px-430px up to 4K)
-  const updateAutoFitScale = useCallback(() => {
-    const el = wrapperRef.current;
-    if (!el) return;
+  // Load or reload DOCX file into @extend-ai/react-docx whenever source changes
+  const loadDocument = useCallback(
+    async (force = false) => {
+      if (!fileOrUrlOrBuffer || !isActive) return;
+      if (!force && lastLoadedSourceRef.current === fileOrUrlOrBuffer) return;
 
-    const availableWidth = el.clientWidth;
-    if (availableWidth <= 0) return; // Skip calculation if tab is hidden (width is 0)
-    if (Math.abs(availableWidth - lastWidthRef.current) < 4) return;
-    lastWidthRef.current = availableWidth;
+      const seq = ++loadSeqRef.current;
+      setLoadError(null);
 
-    const standardPageWidth = 794; // approx A4 width in px at 96 DPI
-    const isMobile = availableWidth < 640;
-    const horizontalMargin = isMobile ? 16 : 48;
+      try {
+        let targetFile: File;
 
-    if (availableWidth < standardPageWidth + horizontalMargin) {
-      const availableContentWidth = availableWidth - (isMobile ? 16 : 32);
-      const calculated = Math.max(0.25, Math.min(1.0, availableContentWidth / standardPageWidth));
-      setAutoFitScale(calculated);
-    } else {
-      setAutoFitScale(1.0);
-    }
-  }, []);
+        if (fileOrUrlOrBuffer instanceof File) {
+          targetFile = fileOrUrlOrBuffer;
+        } else if (fileOrUrlOrBuffer instanceof Blob) {
+          targetFile = new File([fileOrUrlOrBuffer], fileName, {
+            type: fileOrUrlOrBuffer.type || DOCX_MIME,
+          });
+        } else if (fileOrUrlOrBuffer instanceof ArrayBuffer) {
+          targetFile = new File([fileOrUrlOrBuffer], fileName, {
+            type: DOCX_MIME,
+          });
+        } else if (typeof fileOrUrlOrBuffer === 'string') {
+          const response = await fetch(fileOrUrlOrBuffer);
+          if (!response.ok) {
+            throw new Error(`Belge indirilemedi (${response.status})`);
+          }
+          const blob = await response.blob();
+          targetFile = new File([blob], fileName, {
+            type: blob.type || DOCX_MIME,
+          });
+        } else {
+          throw new Error('Geçersiz belge veri formatı.');
+        }
 
-  // ResizeObserver for reliable dimension tracking across tabs and fullscreen
+        if (seq !== loadSeqRef.current) return;
+
+        await editor.importDocxFile(targetFile);
+        if (seq !== loadSeqRef.current) return;
+
+        lastLoadedSourceRef.current = fileOrUrlOrBuffer;
+      } catch (err: any) {
+        if (seq === loadSeqRef.current) {
+          console.error('react-docx import error:', err);
+          setLoadError(err?.message || 'Word belgesi önizlenirken bir hata oluştu.');
+        }
+      }
+    },
+    [editor, fileName, fileOrUrlOrBuffer, isActive]
+  );
+
   useEffect(() => {
-    if (!isActive || !isStarted) return;
-    const el = wrapperRef.current;
-    if (!el) return;
+    void loadDocument();
+  }, [loadDocument]);
 
-    requestAnimationFrame(() => {
-      updateAutoFitScale();
-    });
-
-    const resizeObserver = new ResizeObserver(() => {
-      requestAnimationFrame(() => {
-        updateAutoFitScale();
-      });
-    });
-
-    resizeObserver.observe(el);
-
-    const handleWindowResize = () => {
-      requestAnimationFrame(() => {
-        updateAutoFitScale();
-      });
-    };
-    window.addEventListener('resize', handleWindowResize);
-
-    return () => {
-      resizeObserver.disconnect();
-      window.removeEventListener('resize', handleWindowResize);
-    };
-  }, [updateAutoFitScale, isFullscreen, isActive, isStarted]);
-
-  // Fullscreen ESC handler & Body Scroll Lock for Mobile
+  // ESC key handler and body scroll lock for fullscreen mode
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isFullscreen) {
@@ -120,463 +133,174 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     window.addEventListener('keydown', handleKeyDown);
 
     if (isFullscreen) {
-      const originalBodyOverflow = document.body.style.overflow;
-      const originalHtmlOverflow = document.documentElement.style.overflow;
+      const prevBodyOverflow = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
-      document.documentElement.style.overflow = 'hidden';
-
       return () => {
         window.removeEventListener('keydown', handleKeyDown);
-        document.body.style.overflow = originalBodyOverflow;
-        document.documentElement.style.overflow = originalHtmlOverflow;
+        document.body.style.overflow = prevBodyOverflow;
       };
     }
 
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFullscreen]);
 
-  // Universal In-App Pinch-to-Zoom (Touch Gestures & Desktop Trackpad/Ctrl+Wheel in both Normal & Fullscreen)
-  const pinchStartDistRef = useRef<number | null>(null);
-  const pinchStartZoomRef = useRef<number>(1);
-
-  useEffect(() => {
-    const el = wrapperRef.current;
-    if (!el || !isActive || !isStarted) return;
-
-    const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
-        const dist = Math.hypot(
-          e.touches[0].clientX - e.touches[1].clientX,
-          e.touches[0].clientY - e.touches[1].clientY
-        );
-        pinchStartDistRef.current = dist;
-        pinchStartZoomRef.current = userZoomMultiplier;
-      }
-    };
-
-    const handleTouchMove = (e: TouchEvent) => {
-      if (e.touches.length === 2 && pinchStartDistRef.current !== null) {
-        // Prevent default browser viewport pinch-to-zoom
-        if (e.cancelable) {
-          e.preventDefault();
-        }
-        const currentDist = Math.hypot(
-          e.touches[0].clientX - e.touches[1].clientX,
-          e.touches[0].clientY - e.touches[1].clientY
-        );
-        if (pinchStartDistRef.current > 0) {
-          const factor = currentDist / pinchStartDistRef.current;
-          const newZoom = Math.max(0.35, Math.min(2.5, Math.round(pinchStartZoomRef.current * factor * 100) / 100));
-          setUserZoomMultiplier(newZoom);
-        }
-      }
-    };
-
-    const handleTouchEnd = (e: TouchEvent) => {
-      if (e.touches.length < 2) {
-        pinchStartDistRef.current = null;
-      }
-    };
-
-    const handleWheel = (e: WheelEvent) => {
-      if (e.ctrlKey) {
-        // Prevent browser page zoom from trackpad pinch or Ctrl+Wheel
-        if (e.cancelable) {
-          e.preventDefault();
-        }
-        setUserZoomMultiplier((prev) => {
-          const delta = -e.deltaY * 0.005;
-          return Math.max(0.35, Math.min(2.5, Math.round((prev + delta) * 100) / 100));
-        });
-      }
-    };
-
-    el.addEventListener('touchstart', handleTouchStart, { passive: true });
-    el.addEventListener('touchmove', handleTouchMove, { passive: false });
-    el.addEventListener('touchend', handleTouchEnd, { passive: true });
-    el.addEventListener('touchcancel', handleTouchEnd, { passive: true });
-    el.addEventListener('wheel', handleWheel, { passive: false });
-
-    return () => {
-      el.removeEventListener('touchstart', handleTouchStart);
-      el.removeEventListener('touchmove', handleTouchMove);
-      el.removeEventListener('touchend', handleTouchEnd);
-      el.removeEventListener('touchcancel', handleTouchEnd);
-      el.removeEventListener('wheel', handleWheel);
-    };
-  }, [isActive, isStarted, userZoomMultiplier]);
-
-  // Real-time active reading page index calculation on scroll
-  const handleContainerScroll = useCallback(() => {
-    const scrollContainer = scrollContainerRef.current;
-    const host = previewHostRef.current;
-    if (!scrollContainer || !host) return;
-
-    const sections = host.querySelectorAll('section.docx');
-    if (sections.length === 0) return;
-
-    const containerRect = scrollContainer.getBoundingClientRect();
-    const triggerY = containerRect.top + 120;
-
-    let activeIndex = 0;
-    for (let i = 0; i < sections.length; i++) {
-      const rect = sections[i].getBoundingClientRect();
-      if (rect.top <= triggerY) {
-        activeIndex = i;
-      } else {
-        break;
-      }
-    }
-    setCurrentPage(activeIndex + 1);
-  }, []);
-
-  // Smooth scroll to target page number using exact delta scroll calculation
-  const scrollToPage = useCallback((targetPage: number) => {
-    const host = previewHostRef.current;
-    const scrollContainer = scrollContainerRef.current;
-    if (!host || !scrollContainer) return;
-
-    const sections = host.querySelectorAll('section.docx');
-    if (sections.length === 0) return;
-
-    const clamped = Math.max(1, Math.min(sections.length, targetPage));
-    const targetEl = sections[clamped - 1] as HTMLElement;
-    if (targetEl) {
-      const targetRect = targetEl.getBoundingClientRect();
-      const containerRect = scrollContainer.getBoundingClientRect();
-      const delta = targetRect.top - containerRect.top;
-      const targetScrollTop = scrollContainer.scrollTop + delta - 20;
-
-      scrollContainer.scrollTo({
-        top: Math.max(0, targetScrollTop),
-        behavior: 'smooth'
-      });
-      setCurrentPage(clamped);
-    }
-  }, []);
-
-  const handlePrevPage = useCallback(() => {
-    scrollToPage(currentPage - 1);
-  }, [currentPage, scrollToPage]);
-
-  const handleNextPage = useCallback(() => {
-    scrollToPage(currentPage + 1);
-  }, [currentPage, scrollToPage]);
-
-  // Zoom control handlers
-  const handleZoomIn = useCallback(() => {
-    setUserZoomMultiplier((prev) => Math.min(2.5, Math.round((prev + 0.15) * 100) / 100));
-  }, []);
-
-  const handleZoomOut = useCallback(() => {
-    setUserZoomMultiplier((prev) => Math.max(0.4, Math.round((prev - 0.15) * 100) / 100));
-  }, []);
-
-  const handleResetZoom = useCallback(() => {
-    setUserZoomMultiplier(1);
-    updateAutoFitScale();
-  }, [updateAutoFitScale]);
-
-  const handleToggleFullscreen = useCallback(() => {
-    setIsFullscreen((prev) => !prev);
-    requestAnimationFrame(() => {
-      updateAutoFitScale();
-    });
-  }, [updateAutoFitScale]);
-
-  // Comprehensive Keyboard Shortcuts: Zoom, Page Navigation, and Fullscreen
-  useEffect(() => {
-    if (!isActive || !isStarted) return;
-
-    const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
-      // Skip shortcuts if user is typing inside an input or textarea
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
-        return;
-      }
-
-      // Zoom In: Ctrl/Cmd + Plus or Equal
-      if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+')) {
-        e.preventDefault();
-        handleZoomIn();
-        return;
-      }
-
-      // Zoom Out: Ctrl/Cmd + Minus
-      if ((e.ctrlKey || e.metaKey) && (e.key === '-' || e.key === '_')) {
-        e.preventDefault();
-        handleZoomOut();
-        return;
-      }
-
-      // Zoom Reset: Ctrl/Cmd + 0
-      if ((e.ctrlKey || e.metaKey) && e.key === '0') {
-        e.preventDefault();
-        handleResetZoom();
-        return;
-      }
-
-      // Fullscreen Toggle: F11
-      if (e.key === 'F11') {
-        e.preventDefault();
-        handleToggleFullscreen();
-        return;
-      }
-
-      // Home: First Page
-      if (e.key === 'Home') {
-        e.preventDefault();
-        scrollToPage(1);
-        return;
-      }
-
-      // End: Last Page
-      if (e.key === 'End') {
-        e.preventDefault();
-        scrollToPage(totalPages);
-        return;
-      }
-
-      // PageUp: Previous Page
-      if (e.key === 'PageUp') {
-        e.preventDefault();
-        handlePrevPage();
-        return;
-      }
-
-      // PageDown: Next Page
-      if (e.key === 'PageDown') {
-        e.preventDefault();
-        handleNextPage();
-        return;
-      }
-    };
-
-    window.addEventListener('keydown', handleGlobalKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleGlobalKeyDown);
-    };
-  }, [
-    isActive,
-    isStarted,
-    totalPages,
-    handleZoomIn,
-    handleZoomOut,
-    handleResetZoom,
-    handleToggleFullscreen,
-    scrollToPage,
-    handlePrevPage,
-    handleNextPage
-  ]);
-
-  // Render docx-preview with Progressive Batch DOM Transfer & Detached DOM
-  const renderDocx = useCallback(async (force = false) => {
-    const host = previewHostRef.current;
-    if (!host || !fileOrUrlOrBuffer || !isActive || !isStarted) return;
-
-    // Cache check: If source hasn't changed and DOM has rendered content, avoid costly re-render
-    const isSameSource = lastRenderedSourceRef.current === fileOrUrlOrBuffer;
-    const hasRenderedContent = host.children.length > 0;
-
-    if (!force && isSameSource && hasRenderedContent) {
-      requestAnimationFrame(() => updateAutoFitScale());
-      return;
-    }
-
-    // Cancel any ongoing fetch operation
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-    const abortController = new AbortController();
-    abortControllerRef.current = abortController;
-
-    const currentSeq = ++renderSeqRef.current;
-    setLoading(true);
-    setError(null);
-    setRenderProgress(null);
-
-    // Yield to browser event loop to let GPU compositor start spinner animation
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    if (currentSeq !== renderSeqRef.current) return;
-
-    try {
-      let arrayBuffer: ArrayBuffer;
-
-      if (fileOrUrlOrBuffer instanceof ArrayBuffer) {
-        arrayBuffer = fileOrUrlOrBuffer;
-      } else if (fileOrUrlOrBuffer instanceof Blob || fileOrUrlOrBuffer instanceof File) {
-        arrayBuffer = await fileOrUrlOrBuffer.arrayBuffer();
-      } else if (typeof fileOrUrlOrBuffer === 'string') {
-        const response = await fetch(fileOrUrlOrBuffer, { signal: abortController.signal });
-        if (!response.ok) {
-          throw new Error(`Belge indirilemedi (${response.status})`);
-        }
-        arrayBuffer = await response.arrayBuffer();
-        setFileSizeMB(arrayBuffer.byteLength / (1024 * 1024));
-      } else {
-        throw new Error('Geçersiz belge veri formatı.');
-      }
-
-      if (currentSeq !== renderSeqRef.current) return;
-
-      // Render into a detached in-memory DOM container (0 reflow on live DOM tree)
-      const detachedHost = document.createElement('div');
-      detachedHost.className = 'w-full flex flex-col items-center space-y-6';
-
-      await docx.renderAsync(arrayBuffer, detachedHost, detachedHost, {
-        className: 'docx-page-rendered',
-        inWrapper: true,
-        ignoreWidth: false,
-        ignoreHeight: false,
-        ignoreFonts: false,
-        breakPages: true,
-        experimental: false,
-        useBase64URL: true,
-        renderHeaders: true,
-        renderFooters: true,
-        renderFootnotes: true
-      });
-
-      if (currentSeq !== renderSeqRef.current) return;
-      if (!isActive || !isStarted) return;
-
-      // Atomic swap to live DOM host in a single frame
-      host.innerHTML = '';
-      while (detachedHost.firstChild) {
-        host.appendChild(detachedHost.firstChild);
-      }
-
-      // Live DOM page count detection
-      const sections = host.querySelectorAll('section.docx');
-      const detectedPages = sections.length > 0 ? sections.length : 1;
-      setTotalPages(detectedPages);
-      setCurrentPage(1);
-      setRenderProgress(null);
-
-      lastRenderedSourceRef.current = fileOrUrlOrBuffer;
-      requestAnimationFrame(() => updateAutoFitScale());
-    } catch (err: any) {
-      if (err?.name === 'AbortError') return;
-      if (currentSeq === renderSeqRef.current) {
-        console.error('Docx preview render error:', err);
-        setError(err?.message || 'Word belgesi önizlenirken bir hata oluştu.');
-      }
-    } finally {
-      if (currentSeq === renderSeqRef.current) {
-        setLoading(false);
-      }
-    }
-  }, [fileOrUrlOrBuffer, isStarted, isActive, updateAutoFitScale]);
-
-  useEffect(() => {
-    if (isStarted) {
-      renderDocx();
-    }
-  }, [renderDocx, isStarted]);
-
-  // Clean up ongoing fetch on unmount
-  useEffect(() => {
-    return () => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-    };
-  }, []);
-
-  const effectiveScale = Math.round(autoFitScale * userZoomMultiplier * 100) / 100;
-
-  const handleStart = () => {
-    setIsStarted(true);
+  const handleZoomIn = () => {
+    const next = Math.min(200, Math.round(resolvedZoomPct + 15));
+    setZoomLevel(next);
   };
 
-  const handleStop = () => {
-    setIsStarted(false);
-    setIsFullscreen(false);
-    lastRenderedSourceRef.current = null;
-    if (previewHostRef.current) {
-      previewHostRef.current.innerHTML = '';
-    }
-    setCurrentPage(1);
-    setTotalPages(1);
-    setRenderProgress(null);
+  const handleZoomOut = () => {
+    const next = Math.max(40, Math.round(resolvedZoomPct - 15));
+    setZoomLevel(next);
   };
+
+  const handleResetZoom = () => {
+    setZoomLevel('fit-width');
+  };
+
+  const combinedError = loadError || editor.importError?.message || null;
+  const totalPages = Math.max(pageCount, editor.totalPages || 1);
 
   return (
     <div
-      ref={wrapperRef}
-      className={`relative w-full ${className}`}
+      className={`bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 overflow-hidden shadow-xs flex flex-col ${
+        isFullscreen
+          ? 'fixed inset-0 z-[100] rounded-none border-none shadow-2xl h-[100dvh] w-full'
+          : `rounded-2xl w-full ${className}`
+      }`}
     >
-      <motion.div
-        animate={
-          isFullscreen
-            ? {
-                scale: [0.94, 1],
-                opacity: [0.85, 1]
-              }
-            : {
-                scale: [0.98, 1],
-                opacity: [0.9, 1]
-              }
-        }
-        transition={{
-          duration: 0.28,
-          ease: [0.16, 1, 0.3, 1]
-        }}
-        onAnimationComplete={() => {
-          updateAutoFitScale();
-        }}
-        className={`bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 overflow-hidden shadow-xs flex flex-col will-change-transform ${
-          isFullscreen
-            ? 'fixed inset-0 z-[100] rounded-none border-none shadow-2xl h-[100dvh] w-full max-w-none bg-slate-900'
-            : 'rounded-2xl w-full h-full'
+      {/* Araç Çubuğu */}
+      <div
+        role="toolbar"
+        aria-label="Word Belge Önizleme Araç Çubuğu"
+        className="px-3 sm:px-4 py-2 border-b border-slate-200/90 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/90 flex items-center justify-between gap-2 shrink-0 select-none"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-200/60 dark:bg-slate-800 border border-slate-300/60 dark:border-slate-700 min-w-0 max-w-[180px] sm:max-w-[260px]">
+            <FileText className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+            <span className="font-bold text-slate-800 dark:text-slate-200 text-xs truncate">
+              {fileName}
+            </span>
+          </div>
+          <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+            {editor.currentPage || 1} / {totalPages} sayfa
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Yakınlaştırma */}
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/60 dark:bg-slate-800 border border-slate-300/60 dark:border-slate-700">
+            <button
+              type="button"
+              onClick={handleZoomOut}
+              aria-label="Küçült"
+              title="Küçült"
+              className="w-6 h-6 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-md hover:bg-white dark:hover:bg-slate-700 cursor-pointer transition-colors"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleResetZoom}
+              title="Genişliğe Sığdır"
+              className="px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 rounded cursor-pointer min-w-[38px] text-center tabular-nums"
+            >
+              {zoomLevel === 'fit-width' ? 'Sığdır' : `%${Math.round(resolvedZoomPct)}`}
+            </button>
+            <button
+              type="button"
+              onClick={handleZoomIn}
+              aria-label="Büyüt"
+              title="Büyüt"
+              className="w-6 h-6 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-md hover:bg-white dark:hover:bg-slate-700 cursor-pointer transition-colors"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {onDownloadDocx && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={onDownloadDocx}
+              title="Word Belgesini İndir (.docx)"
+              aria-label="Word Belgesini İndir (.docx)"
+            >
+              <Download className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+            </Button>
+          )}
+
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            onClick={() => setIsFullscreen((prev) => !prev)}
+            title={isFullscreen ? 'Tam Ekrandan Çık (ESC)' : 'Tam Ekran Büyüt'}
+            aria-label={isFullscreen ? 'Tam Ekrandan Çık' : 'Tam Ekran Büyüt'}
+            className="text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400"
+          >
+            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          </Button>
+        </div>
+      </div>
+
+      {/* @extend-ai/react-docx Canlı Önizleme Alanı */}
+      <div
+        className={`relative w-full overflow-auto bg-slate-100/90 dark:bg-slate-950 ${
+          isFullscreen ? 'flex-1 min-h-0' : 'h-[68vh] min-h-[460px]'
         }`}
       >
-        <ViewerToolbar
-          fileName={fileName}
-          effectiveScale={effectiveScale}
-          isFullscreen={isFullscreen}
-          isStarted={isStarted}
-          fileSizeMB={fileSizeMB}
-          currentPage={currentPage}
-          totalPages={totalPages}
-          renderProgress={renderProgress}
-          onOpenNameModal={() => setIsNameModalOpen(true)}
-          onZoomIn={handleZoomIn}
-          onZoomOut={handleZoomOut}
-          onResetZoom={handleResetZoom}
-          onToggleFullscreen={handleToggleFullscreen}
-          onDownloadDocx={onDownloadDocx}
-          onStartPreview={handleStart}
-          onStopPreview={handleStop}
-          onPrevPage={handlePrevPage}
-          onNextPage={handleNextPage}
-          onGoToPage={scrollToPage}
-          onClose={isFullscreen ? () => setIsFullscreen(false) : onClose}
-        />
+        {combinedError ? (
+          <div className="h-full flex items-center justify-center p-6">
+            <div className="max-w-md bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 rounded-2xl p-6 text-center space-y-3 shadow-xs">
+              <AlertCircle className="w-8 h-8 text-rose-500 mx-auto" />
+              <div className="space-y-1">
+                <h4 className="font-bold text-rose-800 dark:text-rose-300 text-sm">
+                  Belge Önizlenemedi
+                </h4>
+                <p className="text-xs text-rose-600 dark:text-rose-400 leading-relaxed">
+                  {combinedError}
+                </p>
+              </div>
+              <Button
+                variant="secondary"
+                size="xs"
+                onClick={() => void loadDocument(true)}
+                leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
+              >
+                <span>Tekrar Dene</span>
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {editor.isImporting && (
+              <div className="absolute inset-0 z-20 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xs flex flex-col items-center justify-center p-6 space-y-3">
+                <div className="w-8 h-8 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Word belgesi işleniyor...
+                </span>
+              </div>
+            )}
 
-        <ViewerPagesWrapper
-          containerRef={scrollContainerRef}
-          onScroll={handleContainerScroll}
-          previewHostRef={previewHostRef}
-          loading={loading}
-          error={error}
-          effectiveScale={effectiveScale}
-          isFullscreen={isFullscreen}
-          isStarted={isStarted}
-          fileName={fileName}
-          fileSizeMB={fileSizeMB}
-          renderProgress={renderProgress}
-          onStartPreview={handleStart}
-          onRetry={() => renderDocx(true)}
-        />
-
-        <DocumentNameModal
-          isOpen={isNameModalOpen}
-          onClose={() => setIsNameModalOpen(false)}
-          fileName={fileName}
-        />
-      </motion.div>
+            <DocxEditorViewer
+              editor={editor}
+              mode="read-only"
+              zoom={zoomLevel}
+              defaultZoom="fit-width"
+              onZoomChange={(state) => setResolvedZoomPct(state.resolvedZoom)}
+              onPageCountChange={(count) => setPageCount(count)}
+              showTrackedChanges={false}
+              pageGapBackgroundColor="transparent"
+              className="w-full min-h-full"
+              loadingState={
+                <div className="flex items-center justify-center py-12 text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Sayfalar hazırlanıyor...
+                </div>
+              }
+            />
+          </>
+        )}
+      </div>
     </div>
   );
 };
-
