@@ -22,7 +22,6 @@ export default defineConfig(() => {
         output: {
           manualChunks: {
             motion: ['motion'],
-            ooxml: ['jszip', '@xmldom/xmldom', 'fflate'],
           },
         },
       },

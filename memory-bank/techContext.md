@@ -4,7 +4,7 @@
 
 ### Frontend & Durum Yönetimi
 - **Framework:** React 19 (`react@^19.0.1`, `react-dom@^19.0.1`)
-- **Derleyici ve Paketleyici:** Vite 6 (`vite@^6.2.3`, `@vitejs/plugin-react@^5.0.4`) — ES Worker formatı (`worker: { format: 'es' }`), `optimizeDeps.exclude: ['docxodus', 'react-docxodus-viewer']`, `manualChunks` (`motion`, `ooxml`) ve `predev`/`prebuild` aşamasında `rdv-copy-runtime public/docxodus` statik WASM kopyalaması.
+- **Derleyici ve Paketleyici:** Vite 6 (`vite@^6.2.3`, `@vitejs/plugin-react@^5.0.4`) — ES Worker formatı (`worker: { format: 'es' }`), `optimizeDeps.exclude: ['docxodus', 'react-docxodus-viewer']`, `manualChunks` (`motion`), dinamik main-thread fallback (`docxWorkerService.ts`) ve `predev`/`prebuild` aşamasında `rdv-copy-runtime public/docxodus` statik WASM kopyalaması.
 - **Dil:** TypeScript (`typescript@~5.8.2`)
 - **Stil ve Tasarım:** Tailwind CSS v4 (`@tailwindcss/vite@^4.1.14`, `tailwindcss@^4.1.14`)
 - **Animasyon:** Motion (`motion@^12.23.24`)
@@ -17,8 +17,7 @@
   - **Paylaşımlı Tekil WASM Worker (`src/features/viewer/DocxPreviewProvider.tsx`):** `DocxPreviewProvider` bileşeni tek bir `<DocxodusProvider wasmBasePath={resolveDocxodusWasmBasePath()} useWorker>` ve `HasSharedDocxodusProviderContext` bağlamı sağlar; böylece hem `Orijinal` hem `Düzeltilmiş` önizleyiciler tek WASM Worker örneğini paylaşır.
   - **Tembel Yükleme & Boşta Ön-Isıtma (`warmDocxodusRuntime`):** `DocxPreviewProvider` ve `DocxDocumentViewer` ilk açılış paketini hafif tutmak için `DocumentAuditView.tsx` içinde `React.lazy()` ile ayrılır (`DocxPreviewProvider` ~430.03 kB, `DocxDocumentViewer` ~8.71 kB); belge yüklendiğinde `requestIdleCallback` (destek yoksa `setTimeout(..., 800)`) ile modüller ve `warmDocxodusRuntime()` (`dotnet.boot.js` / `dotnet.js` önbellek ısıtması) arka planda ön-ısıtılır.
   - **Görüntüleyici Yapılandırması (`DocxDocumentViewer.tsx`):** `<DocumentViewer />` bileşeni `fitMode="page-width"`, `toolbar="top"`, `showUploadButton={false}`, `showRevisionsTab={false}` ve `showSettingsButton={false}` ayarlarıyla çalışır; yerleşik araç çubuğu `Tam Ekran` (`Maximize2`/`Minimize2`, `ESC` desteği) ve `İndir` aksiyonlarını barındırır, düğme etiketleri Türkçe'ye yerelleştirilir. `public/docxodus/` çalışma zamanı dosyaları `copy:docxodus` (`rdv-copy-runtime public/docxodus`) ile hazırlanır.
-- **JSZip (`jszip@^3.10.1`):** `.docx` OpenXML arşivlerinin açılması, XML manipülasyonu ve yeniden sıkıştırılması.
-- **fflate (`fflate@^0.8.3`):** Yüksek performanslı hafif sıkıştırma ve arşiv çözümleme (in-memory test fixtures & parser).
+- **fflate (`fflate@^0.8.3`):** Yüksek performanslı hafif ZIP arşiv çözümleme ve sıkıştırma (`DocxZip.ts` ve test fixture'ları; kullanılmayan `jszip` kaldırılmıştır).
 - **@xmldom/xmldom (`@xmldom/xmldom@^0.9.12`):** Web Worker ortamında DOM uyumluluk sağlayıcısı.
 
 ### Mimari Özellik: %100 Sunucusuz ve Yalın İstemci (Pure Client-Side)

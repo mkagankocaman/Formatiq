@@ -1,8 +1,8 @@
 import * as Comlink from 'comlink';
 import type { DocxWorkerApi } from '../workers/docx.worker';
-import { parseDocxFile, ExtractedDocxData } from '../core/parser/openXmlParser';
-import { autoFixDocxWithRules, AutoFixResult } from '../core/autofixer/docxAutoFixer';
-import { DocumentRules } from '../types/document';
+import type { ExtractedDocxData } from '../core/parser/openXmlParser';
+import type { AutoFixResult } from '../core/autofixer/docxAutoFixer';
+import type { DocumentRules } from '../types/document';
 
 let workerInstance: Worker | null = null;
 let workerApi: Comlink.Remote<DocxWorkerApi> | null = null;
@@ -52,6 +52,9 @@ export async function parseDocxWithWorker(
       console.warn('[DocxWorker] Worker parse failed, falling back to main thread:', err);
     }
   }
+
+  // Lazy-load OpenXML parser on main thread ONLY when Web Worker is unavailable or fails
+  const { parseDocxFile } = await import('../core/parser/openXmlParser');
   return parseDocxFile(fileOrBlob);
 }
 
@@ -87,10 +90,27 @@ export async function autoFixDocxWithWorker(
         appliedFixes: result.appliedFixes,
         fixedFileName: result.fixedFileName,
         originalFileName: result.originalFileName,
+        reparsed: result.reparsed,
       };
     } catch (err) {
       console.warn('[DocxWorker] Worker autoFix failed, falling back to main thread:', err);
     }
   }
-  return autoFixDocxWithRules(targetInput, rules, customFileName);
+
+  // Lazy-load OpenXML AutoFixer + Parser on main thread ONLY when Web Worker is unavailable
+  const [{ autoFixDocxWithRules }, { parseDocxFile }] = await Promise.all([
+    import('../core/autofixer/docxAutoFixer'),
+    import('../core/parser/openXmlParser'),
+  ]);
+  const result = await autoFixDocxWithRules(targetInput, rules, customFileName);
+  let reparsed: ExtractedDocxData | undefined;
+  try {
+    reparsed = await parseDocxFile(result.fixedBlob);
+  } catch (parseErr) {
+    console.error('[DocxWorker] Fallback error re-parsing fixed docx:', parseErr);
+  }
+  return {
+    ...result,
+    reparsed,
+  };
 }

@@ -235,3 +235,83 @@ export function detectHeadingLevel(input: HeadingDetectInput): 0 | 1 | 2 | 3 | 4
 
   return 0;
 }
+
+function paragraphHasPageBreakElement(p: Element): boolean {
+  const brs = p.getElementsByTagName('w:br');
+  for (let i = 0; i < brs.length; i++) {
+    if (brs[i].getAttribute('w:type') === 'page') {
+      return true;
+    }
+  }
+  return false;
+}
+
+function paragraphHasNonContinuousSectionBreak(p: Element): boolean {
+  const pPr = getDirectChildElement(p, 'w:pPr');
+  const sectPr = getDirectChildElement(pPr, 'w:sectPr');
+  if (!sectPr) return false;
+  const typeEl = getDirectChildElement(sectPr, 'w:type');
+  const typeVal = (typeEl?.getAttribute('w:val') || '').toLowerCase();
+  return typeVal !== 'continuous';
+}
+
+function paragraphHasVisibleContent(p: Element): boolean {
+  if (
+    p.getElementsByTagName('w:drawing').length > 0 ||
+    p.getElementsByTagName('w:pict').length > 0
+  ) {
+    return true;
+  }
+  const runs = collectVisibleParagraphRuns(p);
+  for (const r of runs) {
+    const ts = r.getElementsByTagName('w:t');
+    for (let i = 0; i < ts.length; i++) {
+      if ((ts[i].textContent || '').trim().length > 0) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Checks whether paragraph `paragraphs[idx]` starts on a new page via:
+ * - explicit `<w:pageBreakBefore>` (or inherited style `pageBreakBefore`), OR
+ * - any `<w:br w:type="page"/>` or non-continuous `<w:sectPr>` in preceding empty spacer
+ *   paragraphs or the immediately preceding non-empty paragraph.
+ */
+export function hasPrecedingPageBreak(
+  paragraphs: Element[],
+  idx: number,
+  stylePageBreak = false
+): boolean {
+  const current = paragraphs[idx];
+  if (!current) return false;
+
+  const pPr = getDirectChildElement(current, 'w:pPr');
+  const pbNode = getDirectChildElement(pPr, 'w:pageBreakBefore');
+  if (pbNode) {
+    const val = pbNode.getAttribute('w:val');
+    if (val !== '0' && val !== 'false') {
+      return true;
+    }
+  } else if (stylePageBreak) {
+    return true;
+  }
+
+  // Walk backward through empty spacer paragraphs until reaching the nearest content paragraph
+  for (let prevIdx = idx - 1; prevIdx >= 0; prevIdx--) {
+    const prevP = paragraphs[prevIdx];
+    if (!prevP) break;
+
+    if (paragraphHasPageBreakElement(prevP) || paragraphHasNonContinuousSectionBreak(prevP)) {
+      return true;
+    }
+
+    if (paragraphHasVisibleContent(prevP)) {
+      break;
+    }
+  }
+
+  return false;
+}

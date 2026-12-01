@@ -1,9 +1,9 @@
 # Active Context: Formatiq
 
 ## Mevcut Odak (Current Focus)
-* `react-docxodus-viewer` içindeki `PaginatedDocument` bileşeninin `.rdv-paginated-document` altındaki iç çocuk `<div>` üzerinde asenkron oluşturduğu `ShadowRoot` nedeniyle çalışmayan sayfa içi `scrollIntoView` izolasyonu (`src/features/viewer/viewerDomUtils.ts`, `DocxDocumentViewer.tsx`) düzeltildi ve yakalama aşaması (capture-phase) dinleyicileriyle yarış durumu giderildi.
-* `npm run lint` (`tsc --noEmit`: 0 hata), `npm test` (`27/27` test, `6` paket, `0` hata, `0` atlanan, `367.81ms`) ve `npm run build` (`vite build`: `3.40s`, `DocxDocumentViewer` `9.55 kB` / gzip `3.69 kB`) doğrulandı.
-* Canlı tarayıcı (headless/görsel) UI doğrulaması sandbox ortamında Playwright/Chromium kurulu olmadığı için çalıştırılmadı; kullanıcının `npm run dev` ile manuel görsel kontrolünü bekliyor.
+* Kayıpsız OpenXML onarım motoru (`headerFooterHelpers.ts`, `docxAutoFixer.ts`, `xmlHelpers.ts`, `headingClassifier.ts`), genişletilmiş `05` modülü (ayrı tablo/şekil başlık puntoları + blok alıntı satır aralığı, toplam **29 alan** ve geriye dönük `localStorage` geçişi) ile paket/Worker optimizasyonları (kullanılmayan `jszip` temizliği, tembel main-thread fallback, tek turlu Worker düzeltme+ayrıştırma) tamamlandı.
+* `npm run lint` (`tsc --noEmit`: 0 hata), `npm test` (`32/32` test, `7` paket, `0` hata, `0` atlanan, `434.98ms`) ve `npm run build` (`vite build`: `3.04s`; açılış kritik yolu `570.08 kB` → `418.40 kB`, gzip `171.93 kB` → `116.77 kB`, `-55.16 kB` gzip tasarruf) doğrulandı.
+* Canlı tarayıcı (headless/görsel) UI doğrulaması sandbox ortamında Playwright/Chromium kurulu olmadığı için çalıştırılmadı; kullanıcının `npm run dev` ile manuel kontrolünü bekliyor.
 
 ---
 
@@ -28,6 +28,14 @@
   - Yalnızca `.docx` kabul edildi; `.doc` veya bozuk dosyalarda store `errorMessage` üzerinden kapatılabilir Türkçe uyarı kutuları gösterildi (0 `alert()`).
   - `MetricsComparison.tsx` ve `AuditIssueCard.tsx` `01–06` kategori başlıklarında eşitlendi; `DocumentAuditView.tsx` tüm 27 kural alanını gruplu tabloya ekledi.
   - `handleAutoFix` sonrası üretilen `fixedBlob` yeniden ayrıştırılarak (`fixedFileDetails`, `fixedDocumentText`) Rapor ve Ölçümler sekmelerinde canlı `Orijinal` / `Düzeltilmiş` geçişi sağlandı.
+
+### 4. Kayıpsız OpenXML Motoru, 05 Modül Genişletmesi & Paket/Worker Optimizasyonu
+- **05 Modülü & 29 Ölçüm Alanı (`src/types/document.ts`, `ruleCompiler.ts`, `VisualsRules.tsx`, `visualsChecker.ts`, `typographyChecker.ts`, `DocumentAuditView.tsx`, `useDocumentStore.ts`):** `tableCaptionFontSizePt`, `figureCaptionFontSizePt` ve `blockQuoteLineSpacing` ayrı kural alanları olarak eklendi; `visualsChecker` tablo/şekil başlık puntosunu birbirinden bağımsız denetliyor; `typographyChecker` blok alıntı satır aralığını (`±0.06`) kontrol ediyor; `migratePersistedRuleForm()` ile eski `captionFontSizePt` kayıtları `localStorage` üzerinden kayıpsız aktarılıyor.
+- **Kayıpsız AutoFixer & ECMA-376 Uyumluluğu (`src/core/autofixer/headerFooterHelpers.ts`, `xmlHelpers.ts`, `docxAutoFixer.ts`, `headingClassifier.ts`, `openXmlParser.ts`):**
+  - Mevcut üst/altbilgideki kurum adı/başlık/görseller korunarak karşı taraftan yalnızca `PAGE` alanı temizlenir, hedef tarafta mevcut `PAGE` hizalanır veya eklenir; `hide_on_first_page: true` durumunda ilk sayfa üst/altbilgisindeki kapak logosu korunur; kapakla ortak `rId` paylaşılıyorsa güvenli klonlama yapılır.
+  - Doğrudan bitişik net tablo/şekil başlıkları (`Tablo 1...`, `Şekil 1...`) hedef konuma (`above`/`below`) taşınır; iki tablo/şekil arasında kalan belirsiz başlıklar atlanır.
+  - `RPR_SEQUENCE` / `TBLPR_SEQUENCE` ile ECMA-376 şema sırası garanti altına alındı; `bold/italic: false` için açık `w:val="0"` (`w:bCs`/`w:iCs` dahil) yazılıyor; `footnotes.xml` ayırıcıları (`w:id <= 0`) ve boş bırakılan blok alıntı satır aralığı korunuyor; `hasPrecedingPageBreak` çoklu `<w:br>` ve boş paragraf sayfa sonlarını eşitliyor.
+- **Paket Küçültme & Tek Tur Worker (`package.json`, `vite.config.ts`, `docx.worker.ts`, `docxWorkerService.ts`, `useDocumentStore.ts`):** Kullanılmayan `jszip` kaldırıldı; `manualChunks.ooxml` temizlenip main-thread fallback dinamik `import()` ile ayrıldı (`index` açılış JS yükü `-151.68 kB` raw / `-55.16 kB` gzip azaldı); `docx.worker.ts` düzeltilmiş `.docx` üzerinde aynı turda `parseDocxFile` çalıştırarak `reparsed` veriyi tek RPC yanıtında döndürür.
 
 ---
 

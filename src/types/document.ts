@@ -340,12 +340,16 @@ export interface ManualRuleFormState {
   tableFontSizePt: number | '';
   tableVerticalBorders: '' | 'forbid' | 'allow';
   tableCaptionPosition: '' | 'above' | 'below';
+  tableCaptionFontSizePt: number | '';
   figureCaptionPosition: '' | 'above' | 'below';
-  captionFontSizePt: number | '';
+  figureCaptionFontSizePt: number | '';
   footnoteFontSizePt: number | '';
   footnoteLineSpacing: number | '';
   blockQuoteFontSizePt: number | '';
+  blockQuoteLineSpacing: number | '';
   blockQuoteLeftIndentCm: number | '';
+  /** @deprecated Legacy persisted field migrated automatically into table/figure caption sizes */
+  captionFontSizePt?: number | '';
 
   // 6. Total Word Limit Module (Toggleable)
   wordLimitEnabled: boolean;
@@ -401,11 +405,13 @@ export const EMPTY_MANUAL_RULE_FORM: ManualRuleFormState = {
   tableFontSizePt: '',
   tableVerticalBorders: '',
   tableCaptionPosition: '',
+  tableCaptionFontSizePt: '',
   figureCaptionPosition: '',
-  captionFontSizePt: '',
+  figureCaptionFontSizePt: '',
   footnoteFontSizePt: '',
   footnoteLineSpacing: '',
   blockQuoteFontSizePt: '',
+  blockQuoteLineSpacing: '',
   blockQuoteLeftIndentCm: '',
 
   wordLimitEnabled: false,

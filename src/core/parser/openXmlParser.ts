@@ -20,6 +20,7 @@ import {
   collectVisibleParagraphRuns,
   detectHeadingLevel,
   getDirectChildElement,
+  hasPrecedingPageBreak,
   isProtectedRun,
 } from './headingClassifier';
 
@@ -807,12 +808,11 @@ export async function parseDocxFile(
       }
     }
 
-    const hasPageBreak =
-      styleDefaults.pageBreakBefore ||
-      getDirectChildElement(pPr, 'w:pageBreakBefore') !== null ||
-      (idx > 0 &&
-        paragraphNodes[idx - 1]?.getElementsByTagName('w:br')[0]?.getAttribute('w:type') ===
-          'page');
+    const hasPageBreak = hasPrecedingPageBreak(
+      paragraphNodes,
+      idx,
+      styleDefaults.pageBreakBefore
+    );
 
     structuredParagraphs.push({
       text: pText,

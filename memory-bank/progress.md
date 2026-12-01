@@ -1,17 +1,17 @@
 # Progress: Formatiq
 
 ## Mevcut Durum (Current Status)
-Formatiq Studio; alt düğüm `ShadowRoot` tespiti ve yakalama aşaması `scrollIntoView` izolasyonu güçlendirilmiş `DocxDocumentViewer` (`src/features/viewer/viewerDomUtils.ts` + `viewerDomUtils.spec.ts`), `27/27` birim testi, `01–06` gruplu 27 alanlık ölçüm tablosu ve üretim derlemesiyle doğrulanmıştır. *(Not: Headless tarayıcı UI kontrolü sandbox'ta Playwright/Chromium bulunmadığından çalıştırılmamıştır; kullanıcının `npm run dev` ile manuel doğrulaması beklenmektedir.)*
+Formatiq Studio; kayıpsız üst/altbilgi korumalı ve güvenli bitişik başlık taşımalı OpenXML onarım motoru, `05` modülünde 29 alanlık tam uyum, `jszip` temizliği + tembel Worker fallback ile `%32` daha hafif ilk açılış paketi, tek turlu Worker düzeltme+ayrıştırma akışı ve **32/32** birim testiyle doğrulanmıştır. *(Not: Headless tarayıcı UI kontrolü sandbox'ta Playwright/Chromium bulunmadığından çalıştırılmamıştır; kullanıcının `npm run dev` ile manuel doğrulaması beklenmektedir.)*
 
 ---
 
 ## Ne Çalışıyor? (What Works)
 
 ### 1. Test Altyapısı ve Üretim Derlemesi
-- [x] In-memory DOCX fixture üretimi (`src/test/docxTestUtils.ts`) ve doğruluk test paketi (`src/test/accuracyImprovements.spec.ts`).
-- [x] `npm test`: **27/27 birim testi başarılı (6 paket)** (`0` hata, `0` atlanan, `367.81ms`).
+- [x] In-memory DOCX fixture üretimi (`src/test/docxTestUtils.ts`), doğruluk testleri (`accuracyImprovements.spec.ts`), viewer DOM testleri (`viewerDomUtils.spec.ts`) ve kayıpsız motor/geçiş testleri (`engineAndPerfImprovements.spec.ts`).
+- [x] `npm test`: **32/32 birim testi başarılı (7 paket)** (`0` hata, `0` atlanan, `434.98ms`).
 - [x] `npm run lint`: `tsc --noEmit` ile **0 hata**.
-- [x] `npm run build`: `copy:docxodus` (Docxodus 17.0.0, `public/docxodus/` içinde 45 doğrulanmış varlık) + Vite üretim derlemesi `3.40s` sürede **0 hata** ile tamamlandı (`DocxDocumentViewer`: `9.55 kB`, gzip `3.69 kB`).
+- [x] `npm run build`: `copy:docxodus` (Docxodus 17.0.0, `public/docxodus/` içinde 45 doğrulanmış varlık) + Vite üretim derlemesi `3.04s` sürede **0 hata** ile tamamlandı (`index`: `418.40 kB` / gzip `116.77 kB`; `ooxml`/`jszip` açılış paketinden tamamen çıkarıldı).
 
 ### 2. Marka, Modal Kontrolü, Dosya Doğrulama & `01–06` Studio Arayüzü
 - [x] `Navbar.tsx`: `public/favicon.svg` ile eşleşen lacivert gradyan logo (`from-[#1d4ed8] to-[#0f172a]`) geri getirildi ve `"Word (.docx) Biçim Denetimi"` alt başlığı kaldırıldı.

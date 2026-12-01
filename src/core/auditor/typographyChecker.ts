@@ -650,11 +650,13 @@ export function checkTypography(
     }
   }
 
-  // 8. Block Quotes (Blok Alıntılar - punto veya girinti tek başına girilse bile çalışır)
+  // 8. Block Quotes (Blok Alıntılar - punto, satır aralığı veya girinti tek başına girilse bile çalışır)
   const blockQuoteSizePt = typography?.block_quotes?.size_pt?.exact;
+  const blockQuoteLineSpacing = typography?.block_quotes?.line_spacing_value?.exact;
   const blockQuoteLeftIndent = typography?.block_quotes?.left_indent_cm?.exact;
   const hasBlockQuoteRule =
     (blockQuoteSizePt !== null && blockQuoteSizePt !== undefined) ||
+    (blockQuoteLineSpacing !== null && blockQuoteLineSpacing !== undefined) ||
     (blockQuoteLeftIndent !== null && blockQuoteLeftIndent !== undefined);
   const detectedBlockQuotes = fileInfo.blockQuotes;
   const bqCount = detectedBlockQuotes?.count ?? 0;
@@ -662,6 +664,7 @@ export function checkTypography(
   if (hasBlockQuoteRule) {
     const expectedParts: string[] = [];
     if (blockQuoteSizePt != null) expectedParts.push(`${blockQuoteSizePt} pt`);
+    if (blockQuoteLineSpacing != null) expectedParts.push(`${blockQuoteLineSpacing} satır aralığı`);
     if (blockQuoteLeftIndent != null) expectedParts.push(`${blockQuoteLeftIndent} cm girinti`);
     const expectedText = expectedParts.join(', ');
 
@@ -674,27 +677,36 @@ export function checkTypography(
         description: `Belgede girintili blok alıntı tespit edilmedi. Doğrudan alıntı kullanılması durumunda ${expectedText} kuralı geçerlidir.`,
         ruleExpected: expectedText,
         actualValue: 'Blok Alıntı Tespit Edilmedi',
-        fixInstructions: 'Metinde uzun doğrudan alıntı varsa paragraf girintisini ve puntosunu kurala göre ayarlayın.'
+        fixInstructions: 'Metinde uzun doğrudan alıntı varsa paragraf girintisini, satır aralığını ve puntosunu kurala göre ayarlayın.'
       });
     } else {
       const actualBqSize = detectedBlockQuotes?.fontSizePt ?? 12.0;
+      const actualBqSpacing = detectedBlockQuotes?.lineSpacing ?? 1.0;
       const actualBqIndent = detectedBlockQuotes?.leftIndentCm ?? 1.0;
 
       const sizeMismatch =
         blockQuoteSizePt != null && Math.abs(actualBqSize - blockQuoteSizePt) > 0.1;
+      const spacingMismatch =
+        blockQuoteLineSpacing != null && Math.abs(actualBqSpacing - blockQuoteLineSpacing) > 0.06;
       const indentMismatch =
         blockQuoteLeftIndent != null && Math.abs(actualBqIndent - blockQuoteLeftIndent) > 0.2;
 
-      if (sizeMismatch || indentMismatch) {
+      const actualParts: string[] = [];
+      if (blockQuoteSizePt != null) actualParts.push(`${actualBqSize} pt`);
+      if (blockQuoteLineSpacing != null) actualParts.push(`${actualBqSpacing} satır`);
+      if (blockQuoteLeftIndent != null) actualParts.push(`${actualBqIndent} cm`);
+      const actualText = actualParts.join(', ');
+
+      if (sizeMismatch || spacingMismatch || indentMismatch) {
         issues.push({
           id: 'blockquote_format_diff',
           category: 'visuals',
           severity: 'warning',
           title: 'Blok Alıntı Format Uyuşmazlığı',
-          description: `Blok alıntılar (${bqCount} adet) ${expectedText} ile biçimlendirilmelidir. Algılanan: ${actualBqSize} pt / ${actualBqIndent} cm.`,
+          description: `Blok alıntılar (${bqCount} adet) ${expectedText} ile biçimlendirilmelidir. Algılanan: ${actualText}.`,
           ruleExpected: expectedText,
-          actualValue: `${actualBqSize} pt, ${actualBqIndent} cm`,
-          fixInstructions: "Word'de: Alıntı paragrafının soldan girintisini ve puntosunu kurala göre ayarlayın."
+          actualValue: actualText,
+          fixInstructions: "Word'de: Alıntı paragrafının puntosunu, satır aralığını ve soldan girintisini kurala göre ayarlayın."
         });
       } else {
         issues.push({
@@ -704,7 +716,7 @@ export function checkTypography(
           title: 'Blok Alıntı Formatı Uygun',
           description: `Blok alıntılar (${bqCount} adet) ${expectedText} kurallarına uygundur.`,
           ruleExpected: expectedText,
-          actualValue: `${actualBqSize} pt, ${actualBqIndent} cm`,
+          actualValue: actualText,
           fixInstructions: 'Değişiklik gerekmiyor.'
         });
       }

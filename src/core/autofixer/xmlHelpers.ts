@@ -52,6 +52,72 @@ const PPR_SEQUENCE = [
   'w:sectPr'
 ];
 
+// Standard ECMA-376 child ordering inside <w:rPr> (CT_RPr)
+const RPR_SEQUENCE = [
+  'w:rStyle',
+  'w:rFonts',
+  'w:b',
+  'w:bCs',
+  'w:i',
+  'w:iCs',
+  'w:caps',
+  'w:smallCaps',
+  'w:strike',
+  'w:dstrike',
+  'w:outline',
+  'w:shadow',
+  'w:emboss',
+  'w:imprint',
+  'w:noProof',
+  'w:snapToGrid',
+  'w:vanish',
+  'w:webHidden',
+  'w:color',
+  'w:spacing',
+  'w:w',
+  'w:kern',
+  'w:position',
+  'w:sz',
+  'w:szCs',
+  'w:highlight',
+  'w:u',
+  'w:effect',
+  'w:bdr',
+  'w:shd',
+  'w:fitText',
+  'w:vertAlign',
+  'w:rtl',
+  'w:cs',
+  'w:em',
+  'w:lang',
+  'w:eastAsianLayout',
+  'w:specVanish',
+  'w:oMath',
+  'w:rPrChange',
+];
+
+// Standard ECMA-376 child ordering inside <w:tblPr> (CT_TblPr)
+const TBLPR_SEQUENCE = [
+  'w:tblStyle',
+  'w:tblpPr',
+  'w:tblOverlap',
+  'w:bidiVisual',
+  'w:tblStyleRowBandSize',
+  'w:tblStyleColBandSize',
+  'w:tblW',
+  'w:jc',
+  'w:tblCellSpacing',
+  'w:tblInd',
+  'w:tblBorders',
+  'w:shd',
+  'w:tblLayout',
+  'w:tblCellMar',
+  'w:tblLook',
+  'w:tblCaption',
+  'w:tblDescription',
+  'w:tblPrChange',
+];
+
 // Standard ECMA-376 child ordering inside <w:sectPr>
 const SECTPR_SEQUENCE = [
   'w:headerReference',
@@ -128,6 +194,14 @@ export function insertInPPrOrder(pPr: Element, newChild: Element): void {
   insertInOrder(pPr, newChild, PPR_SEQUENCE);
 }
 
+export function insertInRPrOrder(rPr: Element, newChild: Element): void {
+  insertInOrder(rPr, newChild, RPR_SEQUENCE);
+}
+
+export function insertInTblPrOrder(tblPr: Element, newChild: Element): void {
+  insertInOrder(tblPr, newChild, TBLPR_SEQUENCE);
+}
+
 export function insertInSectPrOrder(sectPr: Element, newChild: Element): void {
   insertInOrder(sectPr, newChild, SECTPR_SEQUENCE);
 }
@@ -145,6 +219,32 @@ export function getOrCreateChildInPPr(
   return el;
 }
 
+export function getOrCreateChildInRPr(
+  doc: Document,
+  rPr: Element,
+  tagName: string
+): Element {
+  let el = getDirectChild(rPr, tagName);
+  if (!el) {
+    el = doc.createElementNS(WORD_PROCESSING_ML_NS, tagName);
+    insertInRPrOrder(rPr, el);
+  }
+  return el;
+}
+
+export function getOrCreateChildInTblPr(
+  doc: Document,
+  tblPr: Element,
+  tagName: string
+): Element {
+  let el = getDirectChild(tblPr, tagName);
+  if (!el) {
+    el = doc.createElementNS(WORD_PROCESSING_ML_NS, tagName);
+    insertInTblPrOrder(tblPr, el);
+  }
+  return el;
+}
+
 export function getOrCreateChildInSectPr(
   doc: Document,
   sectPr: Element,
@@ -156,6 +256,21 @@ export function getOrCreateChildInSectPr(
     insertInSectPrOrder(sectPr, el);
   }
   return el;
+}
+
+/**
+ * Ensures `<w:tblPr>` is always the first child of `<w:tbl>` per ECMA-376 OpenXML schema.
+ */
+export function ensureTblPrFirst(tbl: Element, tblPr: Element): void {
+  if (tblPr.parentNode !== tbl) {
+    if (tbl.firstChild) {
+      tbl.insertBefore(tblPr, tbl.firstChild);
+    } else {
+      tbl.appendChild(tblPr);
+    }
+  } else if (tbl.firstChild !== tblPr) {
+    tbl.insertBefore(tblPr, tbl.firstChild);
+  }
 }
 
 export function ensurePPrFirst(p: Element, pPr: Element): void {

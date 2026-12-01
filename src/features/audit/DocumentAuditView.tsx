@@ -638,7 +638,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           : 'unknown',
     });
 
-    // 05 · Tablo, Şekil ve Blok Alıntı (7 alan)
+    // 05 · Tablo, Şekil ve Blok Alıntı (9 alan)
     const cat05 = CATEGORY_LABELS.visuals;
     const tableCount = details.tables?.count ?? 0;
     const figureCount = details.figures?.count ?? 0;
@@ -686,23 +686,21 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           : 'unknown',
     });
 
-    const detectedCapPt = details.tables?.captionFontSizePt ?? details.figures?.captionFontSizePt;
-    const targetCapPt =
-      compiledRules?.visual_elements?.tables?.caption_font_size_pt?.exact ??
-      compiledRules?.visual_elements?.figures?.caption_font_size_pt?.exact;
+    const detectedTblCapPt = details.tables?.captionFontSizePt;
+    const targetTblCapPt = compiledRules?.visual_elements?.tables?.caption_font_size_pt?.exact;
     rows.push({
       category: cat05,
-      label: 'Tablo / Şekil Başlık Puntosu',
+      label: 'Tablo Başlığı Puntosu',
       detected:
-        tableCount > 0 || figureCount > 0
-          ? detectedCapPt !== undefined
-            ? `${detectedCapPt} pt`
+        tableCount > 0
+          ? detectedTblCapPt !== undefined
+            ? `${detectedTblCapPt} pt`
             : 'Başlık Tespit Edilmedi'
-          : 'Tablo / Şekil Yok',
-      required: targetCapPt != null ? `${targetCapPt} pt` : 'Belirtilmedi',
+          : 'Tablo Yok',
+      required: targetTblCapPt != null ? `${targetTblCapPt} pt` : 'Belirtilmedi',
       status:
-        targetCapPt != null && (tableCount > 0 || figureCount > 0) && detectedCapPt !== undefined
-          ? Math.abs(detectedCapPt - targetCapPt) <= 0.1
+        targetTblCapPt != null && tableCount > 0 && detectedTblCapPt !== undefined
+          ? Math.abs(detectedTblCapPt - targetTblCapPt) <= 0.1
             ? 'pass'
             : 'warning'
           : 'unknown',
@@ -732,6 +730,26 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
       status:
         targetTblCap && tableCount > 0 && detectedTblCap && detectedTblCap !== 'none'
           ? detectedTblCap === targetTblCap
+            ? 'pass'
+            : 'warning'
+          : 'unknown',
+    });
+
+    const detectedFigCapPt = details.figures?.captionFontSizePt;
+    const targetFigCapPt = compiledRules?.visual_elements?.figures?.caption_font_size_pt?.exact;
+    rows.push({
+      category: cat05,
+      label: 'Şekil Başlığı Puntosu',
+      detected:
+        figureCount > 0
+          ? detectedFigCapPt !== undefined
+            ? `${detectedFigCapPt} pt`
+            : 'Başlık Tespit Edilmedi'
+          : 'Şekil Yok',
+      required: targetFigCapPt != null ? `${targetFigCapPt} pt` : 'Belirtilmedi',
+      status:
+        targetFigCapPt != null && figureCount > 0 && detectedFigCapPt !== undefined
+          ? Math.abs(detectedFigCapPt - targetFigCapPt) <= 0.1
             ? 'pass'
             : 'warning'
           : 'unknown',
@@ -781,6 +799,25 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
       status:
         targetBqPt != null && bqCount > 0
           ? Math.abs((details.blockQuotes?.fontSizePt ?? 12.0) - targetBqPt) <= 0.1
+            ? 'pass'
+            : 'warning'
+          : 'unknown',
+    });
+
+    const targetBqSpacing = compiledRules?.typography.block_quotes?.line_spacing_value?.exact;
+    rows.push({
+      category: cat05,
+      label: 'Blok Alıntı Satır Aralığı',
+      detected:
+        bqCount > 0 && details.blockQuotes?.lineSpacing !== undefined
+          ? `${details.blockQuotes.lineSpacing} satır`
+          : bqCount > 0
+          ? '—'
+          : 'Blok Alıntı Yok',
+      required: targetBqSpacing != null ? `${targetBqSpacing} satır` : 'Belirtilmedi',
+      status:
+        targetBqSpacing != null && bqCount > 0 && details.blockQuotes?.lineSpacing !== undefined
+          ? Math.abs(details.blockQuotes.lineSpacing - targetBqSpacing) <= 0.06
             ? 'pass'
             : 'warning'
           : 'unknown',

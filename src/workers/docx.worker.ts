@@ -8,6 +8,7 @@ export interface WorkerAutoFixResult {
   appliedFixes: string[];
   fixedFileName: string;
   originalFileName: string;
+  reparsed?: ExtractedDocxData;
 }
 
 export const docxWorkerApi = {
@@ -26,12 +27,21 @@ export const docxWorkerApi = {
     const result = await autoFixDocxWithRules(blob, rules, customFileName);
     const fixedArrayBuffer = await result.fixedBlob.arrayBuffer();
 
+    // Re-parse inside the same Worker turn before transferring ownership of fixedArrayBuffer
+    let reparsed: ExtractedDocxData | undefined;
+    try {
+      reparsed = await parseDocxFile(fixedArrayBuffer);
+    } catch (parseErr) {
+      console.error('[DocxWorker] Error re-parsing fixed docx:', parseErr);
+    }
+
     return Comlink.transfer(
       {
         fixedArrayBuffer,
         appliedFixes: result.appliedFixes,
         fixedFileName: result.fixedFileName,
         originalFileName: result.originalFileName,
+        reparsed,
       },
       [fixedArrayBuffer]
     );

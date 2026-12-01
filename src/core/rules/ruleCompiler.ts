@@ -105,12 +105,23 @@ export function countActiveRules(form: ManualRuleFormState): number {
 
   // Visuals & block quotes
   if (form.visualsEnabled) {
+    const resolvedTableCapPt =
+      form.tableCaptionFontSizePt !== ''
+        ? form.tableCaptionFontSizePt
+        : form.captionFontSizePt ?? '';
+    const resolvedFigureCapPt =
+      form.figureCaptionFontSizePt !== ''
+        ? form.figureCaptionFontSizePt
+        : form.captionFontSizePt ?? '';
+
     if (form.tableFontSizePt !== '') count++;
     if (form.tableVerticalBorders !== '') count++;
     if (form.tableCaptionPosition) count++;
+    if (resolvedTableCapPt !== '') count++;
     if (form.figureCaptionPosition) count++;
-    if (form.captionFontSizePt !== '') count++;
+    if (resolvedFigureCapPt !== '') count++;
     if (form.blockQuoteFontSizePt !== '') count++;
+    if (form.blockQuoteLineSpacing !== '') count++;
     if (form.blockQuoteLeftIndentCm !== '') count++;
   }
 
@@ -170,7 +181,7 @@ export function compileManualRules(form: ManualRuleFormState): DocumentRules | n
       block_quotes: form.visualsEnabled
         ? {
             size_pt: toExact(form.blockQuoteFontSizePt),
-            line_spacing_value: { exact: null },
+            line_spacing_value: toExact(form.blockQuoteLineSpacing),
             space_before_pt: { exact: null },
             space_after_pt: { exact: null },
             left_indent_cm: toExact(form.blockQuoteLeftIndentCm)
@@ -206,11 +217,20 @@ export function compileManualRules(form: ManualRuleFormState): DocumentRules | n
 
   // Optional: Visual elements
   if (form.visualsEnabled) {
+    const resolvedTableCapPt =
+      form.tableCaptionFontSizePt !== ''
+        ? form.tableCaptionFontSizePt
+        : form.captionFontSizePt ?? '';
+    const resolvedFigureCapPt =
+      form.figureCaptionFontSizePt !== ''
+        ? form.figureCaptionFontSizePt
+        : form.captionFontSizePt ?? '';
+
     rules.visual_elements = {
       tables: {
         font_size_pt: toExact(form.tableFontSizePt),
         caption_position: toAllowed(form.tableCaptionPosition),
-        caption_font_size_pt: toExact(form.captionFontSizePt),
+        caption_font_size_pt: toExact(resolvedTableCapPt),
         has_vertical_borders:
           form.tableVerticalBorders === 'forbid'
             ? { exact: false }
@@ -221,7 +241,7 @@ export function compileManualRules(form: ManualRuleFormState): DocumentRules | n
       figures: {
         font_size_pt: { exact: null },
         caption_position: toAllowed(form.figureCaptionPosition),
-        caption_font_size_pt: toExact(form.captionFontSizePt)
+        caption_font_size_pt: toExact(resolvedFigureCapPt)
       }
     };
   }

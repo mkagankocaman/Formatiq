@@ -104,35 +104,69 @@ export function checkVisualElements(
     }
   }
 
-  // 3. Caption Font Size Check (Tablo & Şekil Başlık Puntosu)
-  const expectedCaptionSize =
-    visual?.tables?.caption_font_size_pt?.exact ??
-    visual?.figures?.caption_font_size_pt?.exact;
-  const detectedCaptionSize =
-    detectedTables?.captionFontSizePt ?? detectedFigures?.captionFontSizePt;
+  // 3a. Table Caption Font Size Check (Tablo Başlık Puntosu - Bağımsız)
+  const expectedTableCaptionSize = visual?.tables?.caption_font_size_pt?.exact;
+  const detectedTableCaptionSize = detectedTables?.captionFontSizePt;
 
-  if ((tableCount > 0 || figureCount > 0) && expectedCaptionSize !== null && expectedCaptionSize !== undefined) {
-    if (detectedCaptionSize && Math.abs(detectedCaptionSize - expectedCaptionSize) > 0.1) {
+  if (tableCount > 0 && expectedTableCaptionSize !== null && expectedTableCaptionSize !== undefined) {
+    if (
+      detectedTableCaptionSize !== undefined &&
+      Math.abs(detectedTableCaptionSize - expectedTableCaptionSize) > 0.1
+    ) {
       issues.push({
-        id: 'caption_font_size_diff',
+        id: 'table_caption_font_size_diff',
         category: 'visuals',
         severity: 'warning',
-        title: 'Tablo / Şekil Başlık Yazı Boyutu Uyuşmazlığı',
-        description: `Tablo ve şekil başlıkları ${expectedCaptionSize} pt olmalıdır. Algılanan: ${detectedCaptionSize} pt.`,
-        ruleExpected: `${expectedCaptionSize} pt`,
-        actualValue: `${detectedCaptionSize} pt`,
-        location: 'Tablo ve Şekil Başlıkları',
-        fixInstructions: `Tablo ve şekil başlıklarının puntosunu ${expectedCaptionSize} pt yapın.`
+        title: 'Tablo Başlık Yazı Boyutu Uyuşmazlığı',
+        description: `Tablo başlıkları ${expectedTableCaptionSize} pt olmalıdır. Algılanan: ${detectedTableCaptionSize} pt.`,
+        ruleExpected: `${expectedTableCaptionSize} pt`,
+        actualValue: `${detectedTableCaptionSize} pt`,
+        location: 'Tablo Başlıkları',
+        fixInstructions: `Tablo başlıklarının puntosunu ${expectedTableCaptionSize} pt yapın.`
       });
-    } else if (detectedCaptionSize) {
+    } else if (detectedTableCaptionSize !== undefined) {
       issues.push({
-        id: 'caption_font_size_ok',
+        id: 'table_caption_font_size_ok',
         category: 'visuals',
         severity: 'success',
-        title: 'Tablo / Şekil Başlık Puntosu Uygun',
-        description: `Başlık puntosu (${detectedCaptionSize} pt) kuraldaki ${expectedCaptionSize} pt standardına uygundur.`,
-        ruleExpected: `${expectedCaptionSize} pt`,
-        actualValue: `${detectedCaptionSize} pt`,
+        title: 'Tablo Başlık Puntosu Uygun',
+        description: `Tablo başlık puntosu (${detectedTableCaptionSize} pt) kuraldaki ${expectedTableCaptionSize} pt standardına uygundur.`,
+        ruleExpected: `${expectedTableCaptionSize} pt`,
+        actualValue: `${detectedTableCaptionSize} pt`,
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    }
+  }
+
+  // 3b. Figure Caption Font Size Check (Şekil Başlık Puntosu - Bağımsız)
+  const expectedFigureCaptionSize = visual?.figures?.caption_font_size_pt?.exact;
+  const detectedFigureCaptionSize = detectedFigures?.captionFontSizePt;
+
+  if (figureCount > 0 && expectedFigureCaptionSize !== null && expectedFigureCaptionSize !== undefined) {
+    if (
+      detectedFigureCaptionSize !== undefined &&
+      Math.abs(detectedFigureCaptionSize - expectedFigureCaptionSize) > 0.1
+    ) {
+      issues.push({
+        id: 'figure_caption_font_size_diff',
+        category: 'visuals',
+        severity: 'warning',
+        title: 'Şekil Başlık Yazı Boyutu Uyuşmazlığı',
+        description: `Şekil başlıkları ${expectedFigureCaptionSize} pt olmalıdır. Algılanan: ${detectedFigureCaptionSize} pt.`,
+        ruleExpected: `${expectedFigureCaptionSize} pt`,
+        actualValue: `${detectedFigureCaptionSize} pt`,
+        location: 'Şekil Başlıkları',
+        fixInstructions: `Şekil başlıklarının puntosunu ${expectedFigureCaptionSize} pt yapın.`
+      });
+    } else if (detectedFigureCaptionSize !== undefined) {
+      issues.push({
+        id: 'figure_caption_font_size_ok',
+        category: 'visuals',
+        severity: 'success',
+        title: 'Şekil Başlık Puntosu Uygun',
+        description: `Şekil başlık puntosu (${detectedFigureCaptionSize} pt) kuraldaki ${expectedFigureCaptionSize} pt standardına uygundur.`,
+        ruleExpected: `${expectedFigureCaptionSize} pt`,
+        actualValue: `${detectedFigureCaptionSize} pt`,
         fixInstructions: 'Değişiklik gerekmiyor.'
       });
     }

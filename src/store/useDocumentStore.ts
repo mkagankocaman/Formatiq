@@ -11,6 +11,42 @@ import { AutoFixResult } from '../core/autofixer';
 
 export type ReportIssueFilter = 'all' | 'critical' | 'warning' | 'info' | 'success';
 
+/**
+ * Merges a persisted ruleForm snapshot over EMPTY_MANUAL_RULE_FORM and migrates legacy
+ * `captionFontSizePt` values into independent table/figure caption font size fields.
+ */
+export function migratePersistedRuleForm(
+  persisted?: Partial<ManualRuleFormState> | null
+): ManualRuleFormState {
+  if (!persisted || typeof persisted !== 'object') {
+    return EMPTY_MANUAL_RULE_FORM;
+  }
+
+  const merged: ManualRuleFormState = {
+    ...EMPTY_MANUAL_RULE_FORM,
+    ...persisted,
+    headings: {
+      level_1: { ...EMPTY_MANUAL_RULE_FORM.headings.level_1, ...(persisted.headings?.level_1 || {}) },
+      level_2: { ...EMPTY_MANUAL_RULE_FORM.headings.level_2, ...(persisted.headings?.level_2 || {}) },
+      level_3: { ...EMPTY_MANUAL_RULE_FORM.headings.level_3, ...(persisted.headings?.level_3 || {}) },
+      level_4: { ...EMPTY_MANUAL_RULE_FORM.headings.level_4, ...(persisted.headings?.level_4 || {}) },
+    },
+  };
+
+  const legacyCapSize = persisted.captionFontSizePt;
+  if (typeof legacyCapSize === 'number' && !isNaN(legacyCapSize)) {
+    if (merged.tableCaptionFontSizePt === '') {
+      merged.tableCaptionFontSizePt = legacyCapSize;
+    }
+    if (merged.figureCaptionFontSizePt === '') {
+      merged.figureCaptionFontSizePt = legacyCapSize;
+    }
+  }
+  delete merged.captionFontSizePt;
+
+  return merged;
+}
+
 export interface DocumentStoreState {
   // --- Kural Form Durumu (localStorage persist) ---
   ruleForm: ManualRuleFormState;
@@ -262,14 +298,17 @@ export const useDocumentStore = create<DocumentStoreState>()(
             fileName || 'duzeltilmis_belge.docx'
           );
 
-          let fixedDocumentText = '';
-          let fixedFileDetails: DocumentAnalysisState['fileInfo'] | null = null;
-          try {
-            const reparsed = await AuditService.parseDocx(result.fixedBlob);
-            fixedDocumentText = reparsed.text;
-            fixedFileDetails = reparsed.fileInfo;
-          } catch (parseErr) {
-            console.error('Error re-parsing fixed docx:', parseErr);
+          let fixedDocumentText = result.reparsed?.text || '';
+          let fixedFileDetails: DocumentAnalysisState['fileInfo'] | null =
+            result.reparsed?.fileInfo ?? null;
+          if (!fixedFileDetails) {
+            try {
+              const reparsed = await AuditService.parseDocx(result.fixedBlob);
+              fixedDocumentText = reparsed.text;
+              fixedFileDetails = reparsed.fileInfo;
+            } catch (parseErr) {
+              console.error('Error re-parsing fixed docx:', parseErr);
+            }
           }
 
           set({
@@ -299,6 +338,13 @@ export const useDocumentStore = create<DocumentStoreState>()(
     {
       name: 'formatiq_manual_rules_v1',
       partialize: (state) => ({ ruleForm: state.ruleForm }),
+      merge: (persistedState, currentState) => {
+        const persisted = persistedState as { ruleForm?: Partial<ManualRuleFormState> } | undefined;
+        return {
+          ...currentState,
+          ruleForm: migratePersistedRuleForm(persisted?.ruleForm),
+        };
+      },
     }
   )
 );
