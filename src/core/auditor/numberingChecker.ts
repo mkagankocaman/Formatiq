@@ -158,6 +158,32 @@ export function checkPageNumbering(
         fixInstructions: 'Değişiklik gerekmiyor.'
       });
     }
+  } else if (pageNumbering.hide_on_first_page?.exact === false) {
+    if (detectedPn?.hasNumberOnFirstPage === false) {
+      issues.push({
+        id: 'page_number_first_page_hidden_warn',
+        category: 'page_numbering',
+        severity: 'warning',
+        title: 'İlk Sayfada Sayfa Numarası Gösterilmeli',
+        description:
+          'Kural gereğince belgenin ilk sayfasında da sayfa numarası görünmelidir.',
+        ruleExpected: 'İlk Sayfada Göster',
+        actualValue: 'İlk Sayfada Gizli',
+        fixInstructions:
+          "Word'de: Üstbilgi/Altbilgi Araçları > 'İlk Sayfada Farklı' seçeneğinin işaretini kaldırın."
+      });
+    } else if (detectedPn?.hasNumberOnFirstPage === true) {
+      issues.push({
+        id: 'page_number_first_page_shown_ok',
+        category: 'page_numbering',
+        severity: 'success',
+        title: 'İlk Sayfada Sayfa Numarası Görünüyor',
+        description: 'İlk sayfada sayfa numarası gösterilmektedir.',
+        ruleExpected: 'İlk Sayfada Göster',
+        actualValue: 'İlk Sayfada Görünüyor',
+        fixInstructions: 'Değişiklik gerekmiyor.'
+      });
+    }
   }
 
   return issues;

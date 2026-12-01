@@ -1,5 +1,6 @@
 import { SafeDOMParser } from './xmlParserShim';
 import { TWIP_TO_CM, twipsToLineMultiplier } from './units';
+import { getDirectChildElement } from './headingClassifier';
 
 export interface ThemeFonts {
   major: string;
@@ -119,22 +120,45 @@ export function extractFontFromRFonts(
   return undefined;
 }
 
+interface RawLineSpacingInfo {
+  lineVal: number;
+  lineRule: string;
+}
+
+function computeLineSpacingMultiplier(
+  lineVal: number,
+  lineRule: string,
+  fontSizePt?: number
+): number {
+  if (lineRule === 'exact' || lineRule === 'atLeast') {
+    const effectivePt = fontSizePt && fontSizePt > 0 ? fontSizePt : 12;
+    const mult = Math.round((lineVal / (effectivePt * 20)) * 100) / 100;
+    return mult === 0 ? 1.0 : mult;
+  }
+  return twipsToLineMultiplier(lineVal);
+}
+
 function parseBoolElement(parent: Element, tagName: string): boolean | undefined {
-  const node = parent.getElementsByTagName(tagName)[0];
+  // Read only direct children so <w:rPrChange> / <w:pPrChange> revision history is ignored
+  const node = getDirectChildElement(parent, tagName);
   if (!node) return undefined;
   const val = node.getAttribute('w:val');
   if (val === '0' || val === 'false') return false;
   return true;
 }
 
-function parsePPrAttributes(pPr: Element | undefined): Partial<StyleInfo> {
-  if (!pPr) return {};
+function parsePPrAttributes(
+  pPr: Element | undefined | null,
+  referenceFontSizePt?: number
+): { props: Partial<StyleInfo>; rawLineSpacing?: RawLineSpacingInfo } {
+  if (!pPr) return { props: {} };
   const result: Partial<StyleInfo> = {};
+  let rawLineSpacing: RawLineSpacingInfo | undefined;
 
-  const jc = pPr.getElementsByTagName('w:jc')[0]?.getAttribute('w:val');
+  const jc = getDirectChildElement(pPr, 'w:jc')?.getAttribute('w:val');
   if (jc) result.alignment = jc;
 
-  const ind = pPr.getElementsByTagName('w:ind')[0];
+  const ind = getDirectChildElement(pPr, 'w:ind');
   if (ind) {
     const firstLineAttr = ind.getAttribute('w:firstLine');
     if (firstLineAttr !== null && firstLineAttr !== '') {
@@ -153,7 +177,7 @@ function parsePPrAttributes(pPr: Element | undefined): Partial<StyleInfo> {
     }
   }
 
-  const spacing = pPr.getElementsByTagName('w:spacing')[0];
+  const spacing = getDirectChildElement(pPr, 'w:spacing');
   if (spacing) {
     const beforeAttr = spacing.getAttribute('w:before');
     if (beforeAttr !== null && beforeAttr !== '') {
@@ -170,19 +194,21 @@ function parsePPrAttributes(pPr: Element | undefined): Partial<StyleInfo> {
       const lineVal = parseInt(lineAttr, 10);
       const lineRule = spacing.getAttribute('w:lineRule') || 'auto';
       if (!isNaN(lineVal) && lineVal > 0) {
-        result.lineSpacingMultiplier =
-          lineRule === 'exact' || lineRule === 'atLeast'
-            ? Math.round((lineVal / 240) * 100) / 100
-            : twipsToLineMultiplier(lineVal);
+        rawLineSpacing = { lineVal, lineRule };
+        result.lineSpacingMultiplier = computeLineSpacingMultiplier(
+          lineVal,
+          lineRule,
+          referenceFontSizePt
+        );
       }
     }
   }
 
-  if (pPr.getElementsByTagName('w:pageBreakBefore').length > 0) {
+  if (getDirectChildElement(pPr, 'w:pageBreakBefore')) {
     result.pageBreakBefore = parseBoolElement(pPr, 'w:pageBreakBefore');
   }
 
-  const outlineNode = pPr.getElementsByTagName('w:outlineLvl')[0];
+  const outlineNode = getDirectChildElement(pPr, 'w:outlineLvl');
   if (outlineNode) {
     const lvl = parseInt(outlineNode.getAttribute('w:val') || '', 10);
     if (!isNaN(lvl) && lvl >= 0 && lvl <= 8) {
@@ -190,7 +216,7 @@ function parsePPrAttributes(pPr: Element | undefined): Partial<StyleInfo> {
     }
   }
 
-  return result;
+  return { props: result, rawLineSpacing };
 }
 
 export function parseStylesXml(
@@ -199,6 +225,9 @@ export function parseStylesXml(
 ): StyleResolver {
   const themeFonts = parseThemeFonts(themeXmlStr);
   const styleMap: Record<string, StyleInfo> = {};
+  const styleTypes: Record<string, string> = {};
+  const styleRawLineSpacing: Record<string, RawLineSpacingInfo> = {};
+  let defaultRawLineSpacing: RawLineSpacingInfo | undefined;
 
   const defaults: DocumentDefaults = {
     defaultFont: 'Times New Roman',
@@ -217,18 +246,21 @@ export function parseStylesXml(
     const parser = new SafeDOMParser();
     const stylesDoc = parser.parseFromString(stylesXmlStr, 'text/xml');
 
-    // 1. Parse <w:docDefaults> (both rPrDefault and pPrDefault)
-    const docDefaults = stylesDoc.getElementsByTagName('w:docDefaults')[0];
+    // 1. Parse <w:docDefaults> (both rPrDefault and pPrDefault) using direct children
+    const docDefaults =
+      getDirectChildElement(stylesDoc.documentElement, 'w:docDefaults') ||
+      stylesDoc.getElementsByTagName('w:docDefaults')[0];
     if (docDefaults) {
-      const rPrDefault = docDefaults.getElementsByTagName('w:rPrDefault')[0];
+      const rPrDefault = getDirectChildElement(docDefaults, 'w:rPrDefault');
       if (rPrDefault) {
-        const defFonts = rPrDefault.getElementsByTagName('w:rFonts')[0];
+        const defRPr = getDirectChildElement(rPrDefault, 'w:rPr') || rPrDefault;
+        const defFonts = getDirectChildElement(defRPr, 'w:rFonts');
         const defFontName = extractFontFromRFonts(defFonts, themeFonts);
         if (defFontName) defaults.defaultFont = defFontName;
 
         const defSz =
-          rPrDefault.getElementsByTagName('w:sz')[0] ||
-          rPrDefault.getElementsByTagName('w:szCs')[0];
+          getDirectChildElement(defRPr, 'w:sz') ||
+          getDirectChildElement(defRPr, 'w:szCs');
         if (defSz) {
           const parsed = parseInt(defSz.getAttribute('w:val') || '24', 10);
           if (!isNaN(parsed) && parsed > 0) {
@@ -237,10 +269,14 @@ export function parseStylesXml(
         }
       }
 
-      const pPrDefault = docDefaults.getElementsByTagName('w:pPrDefault')[0];
-      const defPPr = pPrDefault?.getElementsByTagName('w:pPr')[0];
+      const pPrDefault = getDirectChildElement(docDefaults, 'w:pPrDefault');
+      const defPPr = getDirectChildElement(pPrDefault, 'w:pPr');
       if (defPPr) {
-        const pAttrs = parsePPrAttributes(defPPr);
+        const { props: pAttrs, rawLineSpacing } = parsePPrAttributes(
+          defPPr,
+          defaults.defaultFontSizePt
+        );
+        defaultRawLineSpacing = rawLineSpacing;
         if (pAttrs.alignment !== undefined) defaults.defaultAlignment = pAttrs.alignment;
         if (pAttrs.firstLineCm !== undefined) defaults.defaultFirstLineCm = pAttrs.firstLineCm;
         if (pAttrs.hangingCm !== undefined) defaults.defaultHangingCm = pAttrs.hangingCm;
@@ -253,28 +289,34 @@ export function parseStylesXml(
       }
     }
 
-    // 2. Build Style Dictionary (<w:style>)
+    // 2. Build Style Dictionary (<w:style>) reading only direct children so <w:tblStylePr> and revision nodes are ignored
     const styles = Array.from(stylesDoc.getElementsByTagName('w:style'));
     styles.forEach((s) => {
       const styleId = s.getAttribute('w:styleId') || '';
       if (!styleId) return;
 
-      const name = s.getElementsByTagName('w:name')[0]?.getAttribute('w:val') || undefined;
-      const basedOn = s.getElementsByTagName('w:basedOn')[0]?.getAttribute('w:val') || undefined;
+      const styleType = (s.getAttribute('w:type') || 'paragraph').toLowerCase();
+      // Paragraph styles take precedence over non-paragraph (table/character/numbering) styles on styleId collision
+      if (styleMap[styleId] && styleTypes[styleId] === 'paragraph' && styleType !== 'paragraph') {
+        return;
+      }
 
-      const rPr = s.getElementsByTagName('w:rPr')[0];
+      const name = getDirectChildElement(s, 'w:name')?.getAttribute('w:val') || undefined;
+      const basedOn = getDirectChildElement(s, 'w:basedOn')?.getAttribute('w:val') || undefined;
+
+      const rPr = getDirectChildElement(s, 'w:rPr');
       let fontFamily: string | undefined;
       let fontSizePt: number | undefined;
       let bold: boolean | undefined;
       let italic: boolean | undefined;
 
       if (rPr) {
-        const rf = rPr.getElementsByTagName('w:rFonts')[0];
+        const rf = getDirectChildElement(rPr, 'w:rFonts');
         fontFamily = extractFontFromRFonts(rf, themeFonts);
 
         const sz =
-          rPr.getElementsByTagName('w:sz')[0] ||
-          rPr.getElementsByTagName('w:szCs')[0];
+          getDirectChildElement(rPr, 'w:sz') ||
+          getDirectChildElement(rPr, 'w:szCs');
         if (sz) {
           const parsed = parseInt(sz.getAttribute('w:val') || '', 10);
           if (!isNaN(parsed) && parsed > 0) {
@@ -286,8 +328,18 @@ export function parseStylesXml(
         italic = parseBoolElement(rPr, 'w:i');
       }
 
-      const pPr = s.getElementsByTagName('w:pPr')[0];
-      const pPrProps = parsePPrAttributes(pPr);
+      const pPr = getDirectChildElement(s, 'w:pPr');
+      const { props: pPrProps, rawLineSpacing } = parsePPrAttributes(
+        pPr,
+        fontSizePt ?? defaults.defaultFontSizePt
+      );
+
+      styleTypes[styleId] = styleType;
+      if (rawLineSpacing) {
+        styleRawLineSpacing[styleId] = rawLineSpacing;
+      } else {
+        delete styleRawLineSpacing[styleId];
+      }
 
       styleMap[styleId] = {
         styleId,
@@ -332,10 +384,33 @@ export function parseStylesXml(
       return undefined;
     };
 
+    const resolvedFontSizePt = pick('fontSizePt') ?? defaults.defaultFontSizePt;
+
+    // Resolve exact/atLeast line spacing against the chain's resolved fontSizePt
+    let resolvedLineSpacing = defaults.defaultLineSpacingMultiplier;
+    const spacingOwner = chain.find((item) => item.lineSpacingMultiplier !== undefined);
+    if (spacingOwner) {
+      const raw = styleRawLineSpacing[spacingOwner.styleId];
+      resolvedLineSpacing =
+        raw && (raw.lineRule === 'exact' || raw.lineRule === 'atLeast')
+          ? computeLineSpacingMultiplier(raw.lineVal, raw.lineRule, resolvedFontSizePt)
+          : spacingOwner.lineSpacingMultiplier!;
+    } else if (
+      defaultRawLineSpacing &&
+      (defaultRawLineSpacing.lineRule === 'exact' ||
+        defaultRawLineSpacing.lineRule === 'atLeast')
+    ) {
+      resolvedLineSpacing = computeLineSpacingMultiplier(
+        defaultRawLineSpacing.lineVal,
+        defaultRawLineSpacing.lineRule,
+        resolvedFontSizePt
+      );
+    }
+
     const resolved: ResolvedStyleProperties = {
       name: chain[0]?.name,
       fontFamily: pick('fontFamily') ?? defaults.defaultFont,
-      fontSizePt: pick('fontSizePt') ?? defaults.defaultFontSizePt,
+      fontSizePt: resolvedFontSizePt,
       bold: pick('bold') ?? false,
       italic: pick('italic') ?? false,
       alignment: pick('alignment') ?? defaults.defaultAlignment,
@@ -344,8 +419,7 @@ export function parseStylesXml(
       leftIndentCm: pick('leftIndentCm') ?? defaults.defaultLeftIndentCm,
       spaceBeforePt: pick('spaceBeforePt') ?? defaults.defaultSpaceBeforePt,
       spaceAfterPt: pick('spaceAfterPt') ?? defaults.defaultSpaceAfterPt,
-      lineSpacingMultiplier:
-        pick('lineSpacingMultiplier') ?? defaults.defaultLineSpacingMultiplier,
+      lineSpacingMultiplier: resolvedLineSpacing,
       pageBreakBefore: pick('pageBreakBefore') ?? false,
       outlineLvl: pick('outlineLvl'),
     };

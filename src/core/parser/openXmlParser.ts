@@ -30,6 +30,19 @@ export interface ExtractedDocxData {
   fileInfo: DocumentAnalysisState['fileInfo'];
 }
 
+function resolveLineSpacingMultiplier(
+  lineVal: number,
+  lineRule: string,
+  effectiveFontSizePt: number
+): number {
+  if (lineRule === 'exact' || lineRule === 'atLeast') {
+    const pt = effectiveFontSizePt > 0 ? effectiveFontSizePt : 12;
+    const mult = Math.round((lineVal / (pt * 20)) * 100) / 100;
+    return mult === 0 ? 1.0 : mult;
+  }
+  return twipsToLineMultiplier(lineVal);
+}
+
 function getDominant<T extends string | number>(
   map: Record<string, number>,
   fallback: T
@@ -446,11 +459,21 @@ export async function parseDocxFile(
   const afterFirstPageAcc = new BodySetAccumulator();
 
   const detectedHeadings: DetectedHeadingInfo[] = [];
-  const detectedBlockQuotesList: DetectedBlockQuoteInfo[] = [];
+
+  let blockQuoteCount = 0;
+  const blockQuoteSizeWeights: Record<number, number> = {};
+  const blockQuoteLineSpacingWeights: Record<number, number> = {};
+  const blockQuoteLeftIndentWeights: Record<number, number> = {};
+  let blockQuoteItalicWeight = 0;
+  let blockQuoteNonItalicWeight = 0;
 
   const tableFontCharCount: Record<string, number> = {};
   const tableSizeCharCount: Record<number, number> = {};
-  const captionSizeCharCount: Record<number, number> = {};
+  const tableCaptionSizeCharCount: Record<number, number> = {};
+  const figureCaptionSizeCharCount: Record<number, number> = {};
+
+  const tableCaptionRegex = /^(Tablo|Çizelge|Table)\s*\d+/i;
+  const figureCaptionRegex = /^(Şekil|Sekil|Figure|Resim|Grafik)\s*\d+/i;
 
   paragraphNodes.forEach((p, idx) => {
     let parent: Node | null = p.parentNode;
@@ -518,6 +541,8 @@ export async function parseDocxFile(
     let beforePt = styleDefaults.spaceBeforePt;
     let afterPt = styleDefaults.spaceAfterPt;
     let lineSpacingMultiplier = styleDefaults.lineSpacingMultiplier;
+    let explicitLineVal: number | undefined;
+    let explicitLineRule = 'auto';
 
     const spacing = getDirectChildElement(pPr, 'w:spacing');
     if (spacing) {
@@ -538,16 +563,27 @@ export async function parseDocxFile(
         const lineVal = parseInt(lineAttr, 10);
         const lineRule = spacing.getAttribute('w:lineRule') || 'auto';
         if (!isNaN(lineVal) && lineVal > 0) {
-          lineSpacingMultiplier =
-            lineRule === 'exact' || lineRule === 'atLeast'
-              ? Math.round((lineVal / 240) * 100) / 100
-              : twipsToLineMultiplier(lineVal);
+          explicitLineVal = lineVal;
+          explicitLineRule = lineRule;
+          if (lineRule !== 'exact' && lineRule !== 'atLeast') {
+            lineSpacingMultiplier = twipsToLineMultiplier(lineVal);
+          }
         }
       }
-      if (lineSpacingMultiplier === 0) lineSpacingMultiplier = 1.0;
+      if (explicitLineVal === undefined && lineSpacingMultiplier === 0) {
+        lineSpacingMultiplier = 1.0;
+      }
     }
 
+    const isTableCaption =
+      tableCaptionRegex.test(pText) ||
+      (/tabloyaz/i.test(pStyleLower) && !figureCaptionRegex.test(pText));
+    const isFigureCaption =
+      figureCaptionRegex.test(pText) ||
+      (/resimyaz/i.test(pStyleLower) && !tableCaptionRegex.test(pText));
     const isCaption =
+      isTableCaption ||
+      isFigureCaption ||
       /^(Tablo|Çizelge|Şekil|Sekil|Table|Figure|Resim|Grafik)\s*\d+[.:\s\-–]?/i.test(pText) ||
       /caption|resimyaz|tabloyaz/i.test(pStyleLower) ||
       /caption/i.test(styleNameLower);
@@ -621,9 +657,8 @@ export async function parseDocxFile(
     const pFont = extractFontFromRFonts(pRFonts, themeFonts) || styleDefaults.fontFamily;
 
     const pSzNode = getDirectChildElement(pRPr, 'w:sz') || getDirectChildElement(pRPr, 'w:szCs');
-    const pSize = pSzNode
-      ? parseInt(pSzNode.getAttribute('w:val') || '', 10) / 2
-      : styleDefaults.fontSizePt;
+    const parsedPSz = pSzNode ? parseInt(pSzNode.getAttribute('w:val') || '', 10) : NaN;
+    const pSize = !isNaN(parsedPSz) && parsedPSz > 0 ? parsedPSz / 2 : styleDefaults.fontSizePt;
 
     const pBNode = getDirectChildElement(pRPr, 'w:b');
     const isPBold = pBNode
@@ -641,6 +676,8 @@ export async function parseDocxFile(
     const runFontWeights: Record<string, number> = {};
     let boldCharWeight = 0;
     let nonBoldCharWeight = 0;
+    let italicCharWeight = 0;
+    let nonItalicCharWeight = 0;
 
     const seenFontsInPara = new Set<string>();
     const seenSizesInPara = new Set<number>();
@@ -653,11 +690,13 @@ export async function parseDocxFile(
       }
       const trimmedRun = rText.trim();
       const charWeight = trimmedRun.length;
+      const protectedRun = isProtectedRun(r);
 
       const rPr = getDirectChildElement(r, 'w:rPr');
       let runFont = pFont;
       let runSize = pSize;
       let runBold = isPBold;
+      let runItalic = isPItalic;
 
       if (rPr) {
         const rFonts = getDirectChildElement(rPr, 'w:rFonts');
@@ -677,22 +716,30 @@ export async function parseDocxFile(
 
         const i = getDirectChildElement(rPr, 'w:i');
         if (i) {
-          isHeadingItalic = i.getAttribute('w:val') !== '0' && i.getAttribute('w:val') !== 'false';
+          runItalic = i.getAttribute('w:val') !== '0' && i.getAttribute('w:val') !== 'false';
         }
       }
 
       if (charWeight > 0) {
         runSizeWeights[runSize] = (runSizeWeights[runSize] || 0) + charWeight;
         runFontWeights[runFont] = (runFontWeights[runFont] || 0) + charWeight;
-        if (runBold) boldCharWeight += charWeight;
-        else nonBoldCharWeight += charWeight;
+        if (!protectedRun) {
+          if (runBold) boldCharWeight += charWeight;
+          else nonBoldCharWeight += charWeight;
+          if (runItalic) italicCharWeight += charWeight;
+          else nonItalicCharWeight += charWeight;
+        }
 
         if (isInsideTable) {
           tableFontCharCount[runFont] = (tableFontCharCount[runFont] || 0) + charWeight;
           tableSizeCharCount[runSize] = (tableSizeCharCount[runSize] || 0) + charWeight;
-        } else if (isCaption) {
-          captionSizeCharCount[runSize] = (captionSizeCharCount[runSize] || 0) + charWeight;
-        } else if (isTrackableBodyParagraph && !isProtectedRun(r)) {
+        } else if (isTableCaption) {
+          tableCaptionSizeCharCount[runSize] =
+            (tableCaptionSizeCharCount[runSize] || 0) + charWeight;
+        } else if (isFigureCaption) {
+          figureCaptionSizeCharCount[runSize] =
+            (figureCaptionSizeCharCount[runSize] || 0) + charWeight;
+        } else if (!isCaption && isTrackableBodyParagraph && !protectedRun) {
           const isNewFontForPara = !seenFontsInPara.has(runFont);
           seenFontsInPara.add(runFont);
           const isNewSizeForPara = !seenSizesInPara.has(runSize);
@@ -708,6 +755,38 @@ export async function parseDocxFile(
         }
       }
     });
+
+    if (boldCharWeight + nonBoldCharWeight > 0) {
+      isHeadingBold = boldCharWeight >= nonBoldCharWeight;
+    }
+    if (italicCharWeight + nonItalicCharWeight > 0) {
+      isHeadingItalic = italicCharWeight >= nonItalicCharWeight;
+    }
+
+    const dominantRunSizePt =
+      Object.keys(runSizeWeights).length > 0
+        ? getDominant<number>(runSizeWeights, pSize)
+        : pSize;
+    const dominantRunFont =
+      Object.keys(runFontWeights).length > 0
+        ? getDominant<string>(runFontWeights, pFont)
+        : pFont;
+
+    // Resolve exact/atLeast line spacing relative to the paragraph's effective font size
+    if (explicitLineVal !== undefined) {
+      const effectiveFontSizePt =
+        dominantRunSizePt > 0
+          ? dominantRunSizePt
+          : pSize > 0
+          ? pSize
+          : docDefaultFontSizePt || 12;
+      lineSpacingMultiplier = resolveLineSpacingMultiplier(
+        explicitLineVal,
+        explicitLineRule,
+        effectiveFontSizePt
+      );
+      if (lineSpacingMultiplier === 0) lineSpacingMultiplier = 1.0;
+    }
 
     if (isTrackableBodyParagraph) {
       const pWeight = Math.max(1, pText.length);
@@ -727,19 +806,6 @@ export async function parseDocxFile(
         recordBodyPara(afterFirstPageAcc);
       }
     }
-
-    if (boldCharWeight + nonBoldCharWeight > 0) {
-      isHeadingBold = boldCharWeight >= nonBoldCharWeight;
-    }
-
-    const dominantRunSizePt =
-      Object.keys(runSizeWeights).length > 0
-        ? getDominant<number>(runSizeWeights, pSize)
-        : pSize;
-    const dominantRunFont =
-      Object.keys(runFontWeights).length > 0
-        ? getDominant<string>(runFontWeights, pFont)
-        : pFont;
 
     const hasPageBreak =
       styleDefaults.pageBreakBefore ||
@@ -791,13 +857,16 @@ export async function parseDocxFile(
     }
 
     if (isBlockQuote) {
-      detectedBlockQuotesList.push({
-        count: 1,
-        fontSizePt: dominantRunSizePt,
-        lineSpacing: lineSpacingMultiplier,
-        leftIndentCm,
-        italic: isHeadingItalic,
-      });
+      const bqWeight = Math.max(1, pText.length);
+      blockQuoteCount += 1;
+      blockQuoteSizeWeights[dominantRunSizePt] =
+        (blockQuoteSizeWeights[dominantRunSizePt] || 0) + bqWeight;
+      blockQuoteLineSpacingWeights[lineSpacingMultiplier] =
+        (blockQuoteLineSpacingWeights[lineSpacingMultiplier] || 0) + bqWeight;
+      blockQuoteLeftIndentWeights[leftIndentCm] =
+        (blockQuoteLeftIndentWeights[leftIndentCm] || 0) + bqWeight;
+      if (isHeadingItalic) blockQuoteItalicWeight += bqWeight;
+      else blockQuoteNonItalicWeight += bqWeight;
     }
   });
 
@@ -842,9 +911,13 @@ export async function parseDocxFile(
     Object.keys(tableSizeCharCount).length > 0
       ? getDominant<number>(tableSizeCharCount, 10.0)
       : undefined;
-  const detectedCaptionFontSizePt =
-    Object.keys(captionSizeCharCount).length > 0
-      ? getDominant<number>(captionSizeCharCount, detectedFontSizePt)
+  const detectedTableCaptionFontSizePt =
+    Object.keys(tableCaptionSizeCharCount).length > 0
+      ? getDominant<number>(tableCaptionSizeCharCount, detectedFontSizePt)
+      : undefined;
+  const detectedFigureCaptionFontSizePt =
+    Object.keys(figureCaptionSizeCharCount).length > 0
+      ? getDominant<number>(figureCaptionSizeCharCount, detectedFontSizePt)
       : undefined;
 
   // 4. Tables & Figures Caption Position Detection via DOM Adjacency
@@ -859,9 +932,6 @@ export async function parseDocxFile(
   let tableCaptionBelowCount = 0;
   let figureCaptionAboveCount = 0;
   let figureCaptionBelowCount = 0;
-
-  const tableCaptionRegex = /^(Tablo|Çizelge|Table)\s*\d+/i;
-  const figureCaptionRegex = /^(Şekil|Sekil|Figure|Resim|Grafik)\s*\d+/i;
 
   for (let i = 0; i < bodyChildren.length; i++) {
     const child = bodyChildren[i];
@@ -968,7 +1038,7 @@ export async function parseDocxFile(
     count: tables.length,
     hasVerticalBorders,
     captionPosition: detectedTableCaptionPos,
-    captionFontSizePt: detectedCaptionFontSizePt,
+    captionFontSizePt: detectedTableCaptionFontSizePt,
     fontSizePt: detectedTableFontSizePt,
     hasSources: /Kaynak\s*:/i.test(fullText),
   };
@@ -987,7 +1057,7 @@ export async function parseDocxFile(
   const detectedFigures: DetectedFigureInfo = {
     count: figureCount,
     captionPosition: detectedFigureCaptionPos,
-    captionFontSizePt: detectedCaptionFontSizePt,
+    captionFontSizePt: detectedFigureCaptionFontSizePt,
     fontSizePt: detectedTableFontSizePt,
     hasSources: /Kaynak\s*:/i.test(fullText),
   };
@@ -1018,15 +1088,6 @@ export async function parseDocxFile(
           const fnStyleDefaults = resolveStyleProperties(fnStyleId);
 
           const sp = getDirectChildElement(pPr, 'w:spacing');
-          if (sp && sp.getAttribute('w:line')) {
-            const lineVal = parseInt(sp.getAttribute('w:line') || '240', 10);
-            const mult = twipsToLineMultiplier(lineVal);
-            if (mult > 0) fnSpacingCounts[mult] = (fnSpacingCounts[mult] || 0) + 1;
-          } else if (fnStyleDefaults.lineSpacingMultiplier) {
-            const mult = fnStyleDefaults.lineSpacingMultiplier;
-            fnSpacingCounts[mult] = (fnSpacingCounts[mult] || 0) + 1;
-          }
-
           const pRPr = getDirectChildElement(pPr, 'w:rPr');
           let pSz: number | undefined = fnStyleDefaults.fontSizePt;
           const pSzNode =
@@ -1036,6 +1097,7 @@ export async function parseDocxFile(
             if (!isNaN(parsed) && parsed > 0) pSz = parsed / 2;
           }
 
+          const paraFnSizeCounts: Record<number, number> = {};
           const fnRuns = Array.from(p.getElementsByTagName('w:r'));
           fnRuns.forEach((r) => {
             let text = '';
@@ -1063,8 +1125,23 @@ export async function parseDocxFile(
 
             if (rSz !== undefined) {
               fnSizeCounts[rSz] = (fnSizeCounts[rSz] || 0) + len;
+              paraFnSizeCounts[rSz] = (paraFnSizeCounts[rSz] || 0) + len;
             }
           });
+
+          if (sp && sp.getAttribute('w:line')) {
+            const lineVal = parseInt(sp.getAttribute('w:line') || '240', 10);
+            const lineRule = sp.getAttribute('w:lineRule') || 'auto';
+            const effectiveFnPt =
+              Object.keys(paraFnSizeCounts).length > 0
+                ? getDominant<number>(paraFnSizeCounts, pSz || 10)
+                : pSz || 10;
+            const mult = resolveLineSpacingMultiplier(lineVal, lineRule, effectiveFnPt);
+            if (mult > 0) fnSpacingCounts[mult] = (fnSpacingCounts[mult] || 0) + 1;
+          } else if (fnStyleDefaults.lineSpacingMultiplier) {
+            const mult = fnStyleDefaults.lineSpacingMultiplier;
+            fnSpacingCounts[mult] = (fnSpacingCounts[mult] || 0) + 1;
+          }
         });
       }
     }
@@ -1225,22 +1302,22 @@ export async function parseDocxFile(
   const sectionData = extractDocumentSections(structuredParagraphs, fullText);
 
   const detectedBlockQuotes: DetectedBlockQuoteInfo = {
-    count: detectedBlockQuotesList.length,
+    count: blockQuoteCount,
     fontSizePt:
-      detectedBlockQuotesList.length > 0
-        ? detectedBlockQuotesList[0].fontSizePt
+      blockQuoteCount > 0
+        ? getDominant<number>(blockQuoteSizeWeights, detectedFontSizePt)
         : undefined,
     lineSpacing:
-      detectedBlockQuotesList.length > 0
-        ? detectedBlockQuotesList[0].lineSpacing
+      blockQuoteCount > 0
+        ? getDominant<number>(blockQuoteLineSpacingWeights, detectedLineSpacing)
         : undefined,
     leftIndentCm:
-      detectedBlockQuotesList.length > 0
-        ? detectedBlockQuotesList[0].leftIndentCm
+      blockQuoteCount > 0
+        ? getDominant<number>(blockQuoteLeftIndentWeights, 1.0)
         : undefined,
     italic:
-      detectedBlockQuotesList.length > 0
-        ? detectedBlockQuotesList[0].italic
+      blockQuoteCount > 0
+        ? blockQuoteItalicWeight >= blockQuoteNonItalicWeight
         : undefined,
   };
 

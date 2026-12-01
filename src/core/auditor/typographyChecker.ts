@@ -621,7 +621,7 @@ export function checkTypography(
         footnoteSizePt != null && Math.abs(actualFnSize - footnoteSizePt) > 0.1;
       const isSpacingWrong =
         footnoteLineSpacing != null &&
-        Math.abs(actualFnSpacing - footnoteLineSpacing) > 0.08;
+        Math.abs(actualFnSpacing - footnoteLineSpacing) > 0.06;
 
       if (isSizeWrong || isSpacingWrong) {
         issues.push({
@@ -668,7 +668,7 @@ export function checkTypography(
     if (bqCount === 0) {
       issues.push({
         id: 'blockquote_none_info',
-        category: 'typography',
+        category: 'visuals',
         severity: 'info',
         title: 'Blok Alıntı Kuralı (Bilgi)',
         description: `Belgede girintili blok alıntı tespit edilmedi. Doğrudan alıntı kullanılması durumunda ${expectedText} kuralı geçerlidir.`,
@@ -688,7 +688,7 @@ export function checkTypography(
       if (sizeMismatch || indentMismatch) {
         issues.push({
           id: 'blockquote_format_diff',
-          category: 'typography',
+          category: 'visuals',
           severity: 'warning',
           title: 'Blok Alıntı Format Uyuşmazlığı',
           description: `Blok alıntılar (${bqCount} adet) ${expectedText} ile biçimlendirilmelidir. Algılanan: ${actualBqSize} pt / ${actualBqIndent} cm.`,
@@ -699,7 +699,7 @@ export function checkTypography(
       } else {
         issues.push({
           id: 'blockquote_format_ok',
-          category: 'typography',
+          category: 'visuals',
           severity: 'success',
           title: 'Blok Alıntı Formatı Uygun',
           description: `Blok alıntılar (${bqCount} adet) ${expectedText} kurallarına uygundur.`,
