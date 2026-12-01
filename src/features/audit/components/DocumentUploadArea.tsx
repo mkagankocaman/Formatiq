@@ -1,16 +1,20 @@
 import React, { useRef } from 'react';
-import { Upload, Loader2 } from 'lucide-react';
+import { Upload, Loader2, AlertCircle, X } from 'lucide-react';
 
 export interface DocumentUploadAreaProps {
   isUploading: boolean;
   onFileUpload: (file: File) => void;
   onOpenLegal?: (tab?: 'kvkk' | 'privacy' | 'terms' | 'disclaimer') => void;
+  errorMessage?: string | null;
+  onClearError?: () => void;
 }
 
 export const DocumentUploadArea: React.FC<DocumentUploadAreaProps> = ({
   isUploading,
   onFileUpload,
   onOpenLegal,
+  errorMessage,
+  onClearError,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = React.useState(false);
@@ -55,6 +59,29 @@ export const DocumentUploadArea: React.FC<DocumentUploadAreaProps> = ({
         </p>
       </div>
 
+      {/* Error Alert */}
+      {errorMessage && (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/90 dark:bg-rose-950/40 px-3.5 py-3 flex items-start gap-2.5 text-left"
+        >
+          <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+          <p className="text-[13px] text-rose-800 dark:text-rose-200 leading-relaxed flex-1">
+            {errorMessage}
+          </p>
+          {onClearError && (
+            <button
+              type="button"
+              onClick={onClearError}
+              aria-label="Uyarıyı kapat"
+              className="w-6 h-6 -mr-1 -mt-0.5 rounded inline-flex items-center justify-center text-rose-500 hover:text-rose-800 dark:text-rose-400 dark:hover:text-rose-200 hover:bg-rose-100/80 dark:hover:bg-rose-900/40 cursor-pointer shrink-0 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Dropzone */}
       <div
         onClick={() => fileInputRef.current?.click()}
@@ -71,7 +98,7 @@ export const DocumentUploadArea: React.FC<DocumentUploadAreaProps> = ({
           id="document-file-input"
           ref={fileInputRef}
           type="file"
-          accept=".docx,.DOCX,.txt,.TXT,.md,.MD"
+          accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           onChange={handleInputChange}
           className="hidden"
         />

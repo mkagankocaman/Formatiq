@@ -3,12 +3,12 @@ import { XCircle, AlertTriangle, CheckCircle2, Info, ChevronRight } from 'lucide
 import { AuditIssue } from '../../../types/document';
 
 export const CATEGORY_LABELS: Record<string, string> = {
-  margins: 'Sayfa Düzeni',
-  typography: 'Tipografi',
-  headings: 'Başlıklar',
-  page_numbering: 'Sayfa No',
-  visuals: 'Görsel & Tablo',
-  content: 'Kelime Sayısı',
+  margins: '01 · Sayfa Yapısı ve Boşluklar',
+  typography: '02 · Gövde Tipografisi ve Dipnot',
+  headings: '03 · Başlık Formatları (H1–H4)',
+  page_numbering: '04 · Sayfa Numaralandırma',
+  visuals: '05 · Tablo, Şekil ve Blok Alıntı',
+  content: '06 · Kelime Sınırı',
 };
 
 export interface AuditIssueCardProps {

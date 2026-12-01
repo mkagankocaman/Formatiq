@@ -9,6 +9,8 @@ import {
   RefreshCw,
   Wrench,
   ChevronDown,
+  AlertCircle,
+  X,
 } from 'lucide-react';
 import { useDocumentStore } from '../../store/useDocumentStore';
 import { compileManualRules, countActiveRules } from '../../core/rules/ruleCompiler';
@@ -16,15 +18,25 @@ import {
   DocumentRules,
   DocumentAnalysisState,
   AuditReportResult,
+  DetectedHeadingInfo,
+  HeadingLevelDetail,
+  RuleExactMinMax,
 } from '../../types/document';
 import { AuditService } from '../../services/auditService';
-import { normalizeAlignment } from '../../core/auditor/ruleNormalizer';
+import {
+  evaluateNumericRule,
+  isPageNumStyleAllowed,
+  normalizeAlignment,
+  normalizeCaptionPosition,
+  normalizeCaseRule,
+} from '../../core/auditor/ruleNormalizer';
 import {
   DocumentUploadArea,
   AuditTabsNav,
   AuditIssuesList,
   MetricsComparison,
   ComparisonMetricRow,
+  CATEGORY_LABELS,
 } from './components';
 
 const DocxDocumentViewer = lazy(() => import('../viewer/DocxDocumentViewer'));
@@ -50,6 +62,13 @@ const ALIGN_LABELS: Record<string, string> = {
   right: 'Sağa Hizala',
 };
 
+const CASE_LABELS: Record<string, string> = {
+  uppercase: 'TÜMÜ BÜYÜK',
+  title_case: 'Baş Harfler Büyük',
+  lowercase: 'küçük harf',
+  mixed: 'Karma',
+};
+
 const PN_POS_LABELS: Record<string, string> = {
   bottom_center: 'Alt Orta',
   bottom_right: 'Alt Sağ',
@@ -64,6 +83,181 @@ const PN_STYLE_LABELS: Record<string, string> = {
   roman_lowercase: 'Küçük Roma (i, ii, iii)',
   roman_uppercase: 'Büyük Roma (I, II, III)',
 };
+
+function buildNumericMetricRow(
+  category: string,
+  label: string,
+  detectedVal: number | undefined,
+  rule: RuleExactMinMax<number> | undefined | null,
+  unit: string,
+  tolerance: number,
+  mismatchStatus: 'fail' | 'warning' = 'fail',
+  outlierValues?: Array<{ value: number }>
+): ComparisonMetricRow {
+  const evalRes = evaluateNumericRule(detectedVal, rule, unit, tolerance);
+  const hasOutlier = Boolean(
+    evalRes.isSpecified &&
+      evalRes.mode === 'exact' &&
+      rule?.exact != null &&
+      outlierValues?.some((item) => Math.abs(item.value - rule.exact!) > tolerance)
+  );
+
+  let status: ComparisonMetricRow['status'] = 'unknown';
+  if (evalRes.isSpecified) {
+    if (detectedVal === undefined || !evalRes.isMatch) {
+      status = evalRes.mode === 'exact' ? mismatchStatus : 'warning';
+    } else if (hasOutlier) {
+      status = 'warning';
+    } else {
+      status = 'pass';
+    }
+  }
+
+  return {
+    category,
+    label,
+    detected:
+      detectedVal !== undefined
+        ? hasOutlier
+          ? `${detectedVal} ${unit} (+ farklı değer)`
+          : `${detectedVal} ${unit}`
+        : '—',
+    required: evalRes.isSpecified ? evalRes.expectedText : 'Belirtilmedi',
+    status,
+  };
+}
+
+function hasHeadingRule(rule?: HeadingLevelDetail): boolean {
+  if (!rule) return false;
+  return Boolean(
+    rule.size_pt?.exact != null ||
+      rule.bold?.exact != null ||
+      rule.italic?.exact != null ||
+      (rule.case?.allowed && rule.case.allowed.length > 0) ||
+      (rule.alignment?.allowed && rule.alignment.allowed.length > 0) ||
+      rule.space_before_pt?.exact != null ||
+      rule.space_after_pt?.exact != null ||
+      rule.page_break_before?.exact != null
+  );
+}
+
+function buildHeadingLevelRow(
+  category: string,
+  level: 1 | 2 | 3 | 4,
+  levelHeadings: DetectedHeadingInfo[],
+  hRule: HeadingLevelDetail | undefined
+): ComparisonMetricRow {
+  const label = `${level}. Düzey Başlık (H${level})`;
+
+  let detected = '0 adet (Tespit Edilmedi)';
+  if (levelHeadings.length > 0) {
+    const first = levelHeadings[0];
+    const parts: string[] = [`${levelHeadings.length} adet`];
+    if (first.fontSizePt !== undefined) {
+      const sameSize = levelHeadings.every(
+        (h) => h.fontSizePt === undefined || Math.abs(h.fontSizePt - first.fontSizePt!) <= 0.1
+      );
+      parts.push(sameSize ? `${first.fontSizePt} pt` : `${first.fontSizePt} pt (karma)`);
+    }
+    if (first.bold !== undefined) parts.push(first.bold ? 'Kalın' : 'Normal');
+    if (first.italic) parts.push('İtalik');
+    if (first.alignment) parts.push(ALIGN_LABELS[first.alignment] || first.alignment);
+    if (first.caseType) parts.push(CASE_LABELS[first.caseType] || first.caseType);
+    if (first.pageBreakBefore) parts.push('Yeni Sayfa');
+    detected = parts.join(' · ');
+  }
+
+  const ruleActive = hasHeadingRule(hRule);
+  if (!ruleActive || !hRule) {
+    return {
+      category,
+      label,
+      detected,
+      required: 'Belirtilmedi',
+      status: 'unknown',
+    };
+  }
+
+  const reqParts: string[] = [];
+  if (hRule.size_pt?.exact != null) reqParts.push(`${hRule.size_pt.exact} pt`);
+  if (hRule.bold?.exact != null) reqParts.push(hRule.bold.exact ? 'Kalın' : 'Normal');
+  if (hRule.italic?.exact != null) reqParts.push(hRule.italic.exact ? 'İtalik' : 'Düz');
+  if (hRule.alignment?.allowed?.[0]) {
+    const normA = normalizeAlignment(hRule.alignment.allowed[0]);
+    reqParts.push((normA && ALIGN_LABELS[normA]) || hRule.alignment.allowed[0]);
+  }
+  if (hRule.case?.allowed?.[0]) {
+    const normC = normalizeCaseRule(hRule.case.allowed[0]);
+    reqParts.push((normC && CASE_LABELS[normC]) || hRule.case.allowed[0]);
+  }
+  if (hRule.space_before_pt?.exact != null) reqParts.push(`Önce: ${hRule.space_before_pt.exact} pt`);
+  if (hRule.space_after_pt?.exact != null) reqParts.push(`Sonra: ${hRule.space_after_pt.exact} pt`);
+  if (hRule.page_break_before?.exact != null) {
+    reqParts.push(hRule.page_break_before.exact ? 'Yeni Sayfa' : 'Aynı Sayfa');
+  }
+
+  if (levelHeadings.length === 0) {
+    return {
+      category,
+      label,
+      detected,
+      required: reqParts.join(' · '),
+      status: level === 1 ? 'warning' : 'unknown',
+    };
+  }
+
+  const allowedCases = (hRule.case?.allowed || [])
+    .map((c) => normalizeCaseRule(c))
+    .filter((c): c is NonNullable<typeof c> => Boolean(c));
+  const targetAlign = hRule.alignment?.allowed?.[0]
+    ? normalizeAlignment(hRule.alignment.allowed[0])
+    : undefined;
+
+  const hasCoreError =
+    (allowedCases.length > 0 &&
+      levelHeadings.some((h) => h.caseType && !allowedCases.includes(h.caseType as any))) ||
+    (hRule.bold?.exact != null &&
+      levelHeadings.some((h) => h.bold !== undefined && h.bold !== hRule.bold!.exact)) ||
+    (hRule.italic?.exact != null &&
+      levelHeadings.some((h) => h.italic !== undefined && h.italic !== hRule.italic!.exact)) ||
+    (hRule.size_pt?.exact != null &&
+      levelHeadings.some(
+        (h) => h.fontSizePt !== undefined && Math.abs(h.fontSizePt - hRule.size_pt.exact!) > 0.1
+      ));
+
+  const hasLayoutWarning =
+    (targetAlign !== undefined &&
+      levelHeadings.some((h) => h.alignment && normalizeAlignment(h.alignment) !== targetAlign)) ||
+    (hRule.space_before_pt?.exact != null &&
+      levelHeadings.some(
+        (h) =>
+          h.spaceBeforePt !== undefined &&
+          Math.abs(h.spaceBeforePt - hRule.space_before_pt!.exact!) > 1.0
+      )) ||
+    (hRule.space_after_pt?.exact != null &&
+      levelHeadings.some(
+        (h) =>
+          h.spaceAfterPt !== undefined &&
+          Math.abs(h.spaceAfterPt - hRule.space_after_pt!.exact!) > 1.0
+      )) ||
+    (hRule.page_break_before?.exact === true &&
+      levelHeadings.some((h, idx) => idx > 0 && h.pageBreakBefore === false));
+
+  let status: ComparisonMetricRow['status'] = 'pass';
+  if (hasCoreError) {
+    status = level === 1 ? 'fail' : 'warning';
+  } else if (hasLayoutWarning) {
+    status = 'warning';
+  }
+
+  return {
+    category,
+    label,
+    detected,
+    required: reqParts.join(' · '),
+    status,
+  };
+}
 
 export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
   onOpenLegal,
@@ -85,6 +279,30 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     setPreviewMode('single');
   }, [store.docxSource]);
 
+  // Idle pre-warm DocxDocumentViewer chunk once a document is loaded
+  useEffect(() => {
+    if (!store.docxSource || typeof window === 'undefined') return;
+
+    const preloadViewer = () => {
+      void import('../viewer/DocxDocumentViewer');
+    };
+
+    const win = window as Window & {
+      requestIdleCallback?: (cb: IdleRequestCallback, options?: IdleRequestOptions) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+
+    if (typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(preloadViewer, { timeout: 1500 });
+      return () => {
+        win.cancelIdleCallback?.(idleId);
+      };
+    }
+
+    const timerId = globalThis.setTimeout(preloadViewer, 800);
+    return () => globalThis.clearTimeout(timerId);
+  }, [store.docxSource]);
+
   // Mount preview once the user visits the preview tab and keep it alive across tab changes
   useEffect(() => {
     if (store.activeMainTab === 'preview' && store.docxSource) {
@@ -92,12 +310,19 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     }
   }, [store.activeMainTab, store.docxSource]);
 
+  const isViewingFixed =
+    Boolean(store.fixedDocxBlob && store.fixedFileDetails) &&
+    store.activeDocVersion === 'fixed';
+
+  const activeFileDetails = isViewingFixed ? store.fixedFileDetails : store.fileDetails;
+  const activeDocumentText = isViewingFixed ? store.fixedDocumentText : store.documentText;
+
   const analysisState: DocumentAnalysisState = useMemo(() => {
     return {
-      fileInfo: store.fileDetails || { name: 'belge.docx' },
-      extractedText: store.documentText,
+      fileInfo: activeFileDetails || { name: store.fileName || 'belge.docx' },
+      extractedText: activeDocumentText,
     };
-  }, [store.fileDetails, store.documentText]);
+  }, [activeFileDetails, activeDocumentText, store.fileName]);
 
   const auditReport: AuditReportResult = useMemo(() => {
     if (!hasFile || !compiledRules) {
@@ -111,14 +336,16 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
   }, [analysisState, compiledRules, hasFile]);
 
   const comparisonMetrics: ComparisonMetricRow[] = useMemo(() => {
-    if (!store.fileDetails) return [];
+    if (!activeFileDetails) return [];
     const rows: ComparisonMetricRow[] = [];
-    const details = store.fileDetails;
+    const details = activeFileDetails;
     const mRule = compiledRules?.page_setup.margins_mm;
 
+    // 01 · Sayfa Yapısı ve Boşluklar (10 alan)
+    const cat01 = CATEGORY_LABELS.margins;
     const targetPaper = compiledRules?.page_setup.paper_size.allowed?.[0];
     rows.push({
-      category: 'Sayfa Düzeni',
+      category: cat01,
       label: 'Kağıt Boyutu',
       detected: details.detectedPaperSize || 'A4',
       required: targetPaper || 'Belirtilmedi',
@@ -131,7 +358,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
 
     const targetOrient = compiledRules?.page_setup.orientation.allowed?.[0];
     rows.push({
-      category: 'Sayfa Düzeni',
+      category: cat01,
       label: 'Yönlendirme',
       detected: details.detectedOrientation === 'landscape' ? 'Yatay' : 'Dikey',
       required: targetOrient ? (targetOrient === 'landscape' ? 'Yatay' : 'Dikey') : 'Belirtilmedi',
@@ -142,34 +369,28 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
         : 'unknown',
     });
 
-    const marginEntries: Array<{
-      label: string;
-      val: number | undefined;
-      target: number | null | undefined;
-      tol: number;
-    }> = [
-      { label: 'Sol Kenar Boşluğu', val: details.detectedMarginsMm?.left, target: mRule?.left.exact, tol: 0.5 },
-      { label: 'Sağ Kenar Boşluğu', val: details.detectedMarginsMm?.right, target: mRule?.right.exact, tol: 0.5 },
-      { label: 'Üst Kenar Boşluğu', val: details.detectedMarginsMm?.top, target: mRule?.top.exact, tol: 0.5 },
-      { label: 'Alt Kenar Boşluğu', val: details.detectedMarginsMm?.bottom, target: mRule?.bottom.exact, tol: 0.5 },
-      { label: 'Cilt Payı (Gutter)', val: details.detectedMarginsMm?.gutter, target: mRule?.gutter.exact, tol: 1.0 },
-    ];
+    rows.push(
+      buildNumericMetricRow(cat01, 'Sol Kenar Boşluğu', details.detectedMarginsMm?.left, mRule?.left, 'mm', 0.5, 'fail'),
+      buildNumericMetricRow(cat01, 'Sağ Kenar Boşluğu', details.detectedMarginsMm?.right, mRule?.right, 'mm', 0.5, 'fail'),
+      buildNumericMetricRow(cat01, 'Üst Kenar Boşluğu', details.detectedMarginsMm?.top, mRule?.top, 'mm', 0.5, 'fail'),
+      buildNumericMetricRow(cat01, 'Alt Kenar Boşluğu', details.detectedMarginsMm?.bottom, mRule?.bottom, 'mm', 0.5, 'fail'),
+      buildNumericMetricRow(cat01, 'Cilt Payı (Gutter)', details.detectedMarginsMm?.gutter ?? 0, mRule?.gutter, 'mm', 1.0, 'warning'),
+      buildNumericMetricRow(cat01, 'Üstbilgi Mesafesi', details.detectedMarginsMm?.header, mRule?.header, 'mm', 3.0, 'warning'),
+      buildNumericMetricRow(cat01, 'Altbilgi Mesafesi', details.detectedMarginsMm?.footer, mRule?.footer, 'mm', 3.0, 'warning')
+    );
 
-    marginEntries.forEach(({ label, val, target, tol }) => {
-      rows.push({
-        category: 'Sayfa Düzeni',
-        label,
-        detected: val !== undefined ? `${val} mm` : '—',
-        required: target != null ? `${target} mm` : 'Belirtilmedi',
-        status:
-          target != null && val !== undefined
-            ? Math.abs(val - target) <= tol
-              ? 'pass'
-              : 'fail'
-            : 'unknown',
-      });
+    rows.push({
+      category: cat01,
+      label: 'İlk Sayfa (Kapak) Koruması',
+      detected: details.typographyConsistency?.hasDistinctFirstPage
+        ? 'Farklı Kapak / İlk Sayfa Var'
+        : 'Tek Tip İlk Sayfa',
+      required: store.ruleForm.protectFirstPage ? 'Korunuyor (Aktif)' : 'Koruma Kapalı',
+      status: store.ruleForm.protectFirstPage ? 'pass' : 'unknown',
     });
 
+    // 02 · Gövde Tipografisi ve Dipnot (9 alan)
+    const cat02 = CATEGORY_LABELS.typography;
     const consistency = details.typographyConsistency;
     const dist =
       consistency &&
@@ -192,7 +413,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     );
     const allFontNames = dist?.fontFamilies.map((f) => f.value) || [detectedFont];
     rows.push({
-      category: 'Tipografi',
+      category: cat02,
       label: 'Yazı Tipi Ailesi',
       detected:
         allFontNames.length > 1
@@ -209,121 +430,387 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           : 'unknown',
     });
 
-    const targetSize = compiledRules?.typography.body_text.size_pt.exact;
-    const detectedSize = details.detectedFontSizePt;
-    const hasOutlierSize = Boolean(
-      targetSize != null && dist?.fontSizesPt.some((s) => Math.abs(s.value - targetSize) > 0.1)
+    rows.push(
+      buildNumericMetricRow(
+        cat02,
+        'Gövde Yazı Boyutu',
+        details.detectedFontSizePt,
+        compiledRules?.typography.body_text.size_pt,
+        'pt',
+        0.1,
+        'fail',
+        dist?.fontSizesPt
+      ),
+      buildNumericMetricRow(
+        cat02,
+        'Satır Aralığı',
+        details.detectedLineSpacing,
+        compiledRules?.typography.body_text.line_spacing_value,
+        'satır',
+        0.06,
+        'fail',
+        dist?.lineSpacings
+      ),
+      buildNumericMetricRow(
+        cat02,
+        'Paragraf Öncesi Boşluk',
+        details.detectedSpaceBeforePt,
+        compiledRules?.typography.body_text.space_before_pt,
+        'pt',
+        1.0,
+        'warning',
+        dist?.spaceBeforePts
+      ),
+      buildNumericMetricRow(
+        cat02,
+        'Paragraf Sonrası Boşluk',
+        details.detectedSpaceAfterPt,
+        compiledRules?.typography.body_text.space_after_pt,
+        'pt',
+        1.0,
+        'warning',
+        dist?.spaceAfterPts
+      ),
+      buildNumericMetricRow(
+        cat02,
+        'İlk Satır Girintisi',
+        details.detectedFirstLineIndentCm,
+        compiledRules?.typography.body_text.first_line_indent_cm,
+        'cm',
+        0.15,
+        'warning',
+        dist?.firstLineIndentsCm
+      )
+    );
+
+    const targetAlign = compiledRules?.typography.body_text.alignment.allowed?.[0];
+    const detectedAlign = details.detectedAlignment || 'both';
+    const normTargetAlign = targetAlign ? normalizeAlignment(targetAlign) : undefined;
+    const hasOutlierAlign = Boolean(
+      normTargetAlign &&
+        dist?.alignments.some((a) => normalizeAlignment(a.value) !== normTargetAlign)
     );
     rows.push({
-      category: 'Tipografi',
-      label: 'Gövde Yazı Boyutu',
-      detected: detectedSize !== undefined ? `${detectedSize} pt` : '—',
-      required: targetSize != null ? `${targetSize} pt` : 'Belirtilmedi',
-      status:
-        targetSize != null && detectedSize !== undefined
-          ? Math.abs(detectedSize - targetSize) > 0.1
-            ? 'fail'
-            : hasOutlierSize
+      category: cat02,
+      label: 'Paragraf Hizalaması',
+      detected:
+        hasOutlierAlign
+          ? `${ALIGN_LABELS[detectedAlign] || detectedAlign} (+ farklı hizalama)`
+          : ALIGN_LABELS[detectedAlign] || detectedAlign,
+      required: targetAlign ? ALIGN_LABELS[targetAlign] || targetAlign : 'Belirtilmedi',
+      status: targetAlign
+        ? normalizeAlignment(detectedAlign) === normTargetAlign
+          ? hasOutlierAlign
             ? 'warning'
             : 'pass'
-          : 'unknown',
+          : 'warning'
+        : 'unknown',
     });
 
-    const targetSpacing = compiledRules?.typography.body_text.line_spacing_value.exact;
-    const detectedSpacing = details.detectedLineSpacing;
+    const fnCount = details.footnotes?.count ?? 0;
+    const targetFnSize = compiledRules?.typography.footnotes?.size_pt?.exact;
     rows.push({
-      category: 'Tipografi',
-      label: 'Satır Aralığı',
-      detected: detectedSpacing !== undefined ? `${detectedSpacing} satır` : '—',
-      required: targetSpacing != null ? `${targetSpacing} satır` : 'Belirtilmedi',
+      category: cat02,
+      label: 'Dipnot Yazı Boyutu',
+      detected:
+        fnCount > 0 && details.footnotes?.fontSizePt !== undefined
+          ? `${details.footnotes.fontSizePt} pt (${fnCount} dipnot)`
+          : fnCount > 0
+          ? `— (${fnCount} dipnot)`
+          : 'Dipnot Yok',
+      required: targetFnSize != null ? `${targetFnSize} pt` : 'Belirtilmedi',
       status:
-        targetSpacing != null && detectedSpacing !== undefined
-          ? Math.abs(detectedSpacing - targetSpacing) <= 0.06
-            ? 'pass'
-            : 'fail'
-          : 'unknown',
-    });
-
-    const targetIndent = compiledRules?.typography.body_text.first_line_indent_cm.exact;
-    const detectedIndent = details.detectedFirstLineIndentCm;
-    rows.push({
-      category: 'Tipografi',
-      label: 'İlk Satır Girintisi',
-      detected: detectedIndent !== undefined ? `${detectedIndent} cm` : '—',
-      required: targetIndent != null ? `${targetIndent} cm` : 'Belirtilmedi',
-      status:
-        targetIndent != null && detectedIndent !== undefined
-          ? Math.abs(detectedIndent - targetIndent) <= 0.15
+        targetFnSize != null && fnCount > 0
+          ? Math.abs((details.footnotes?.fontSizePt ?? 10.0) - targetFnSize) <= 0.1
             ? 'pass'
             : 'warning'
           : 'unknown',
     });
 
-    const targetAlign = compiledRules?.typography.body_text.alignment.allowed?.[0];
-    const detectedAlign = details.detectedAlignment || 'both';
+    const targetFnSpacing = compiledRules?.typography.footnotes?.line_spacing_value?.exact;
     rows.push({
-      category: 'Tipografi',
-      label: 'Paragraf Hizalaması',
-      detected: ALIGN_LABELS[detectedAlign] || detectedAlign,
-      required: targetAlign ? ALIGN_LABELS[targetAlign] || targetAlign : 'Belirtilmedi',
-      status: targetAlign
-        ? normalizeAlignment(detectedAlign) === normalizeAlignment(targetAlign)
+      category: cat02,
+      label: 'Dipnot Satır Aralığı',
+      detected:
+        fnCount > 0 && details.footnotes?.lineSpacing !== undefined
+          ? `${details.footnotes.lineSpacing} satır`
+          : fnCount > 0
+          ? '—'
+          : 'Dipnot Yok',
+      required: targetFnSpacing != null ? `${targetFnSpacing} satır` : 'Belirtilmedi',
+      status:
+        targetFnSpacing != null && fnCount > 0
+          ? Math.abs((details.footnotes?.lineSpacing ?? 1.0) - targetFnSpacing) <= 0.08
+            ? 'pass'
+            : 'warning'
+          : 'unknown',
+    });
+
+    // 03 · Başlık Formatları (H1–H4)
+    const cat03 = CATEGORY_LABELS.headings;
+    const allHeadings = details.headings || [];
+    ([1, 2, 3, 4] as const).forEach((lvl) => {
+      const levelKey = `level_${lvl}` as keyof NonNullable<DocumentRules['heading_system']>['levels'];
+      rows.push(
+        buildHeadingLevelRow(
+          cat03,
+          lvl,
+          allHeadings.filter((h) => h.level === lvl),
+          compiledRules?.heading_system?.levels?.[levelKey]
+        )
+      );
+    });
+
+    // 04 · Sayfa Numaralandırma (3 alan)
+    const cat04 = CATEGORY_LABELS.page_numbering;
+    const pn = details.pageNumbering;
+    const targetPnPos = compiledRules?.page_numbering?.position.allowed?.[0];
+    rows.push({
+      category: cat04,
+      label: 'Sayfa Numarası Konumu',
+      detected: pn?.position ? PN_POS_LABELS[pn.position] || pn.position : 'Tespit Edilmedi',
+      required: targetPnPos ? PN_POS_LABELS[targetPnPos] || targetPnPos : 'Belirtilmedi',
+      status: targetPnPos
+        ? pn?.position && targetPnPos.toLowerCase().includes(pn.position.toLowerCase())
           ? 'pass'
           : 'warning'
         : 'unknown',
     });
 
+    const allowedPnStyles = compiledRules?.page_numbering?.style?.allowed;
+    const targetPnStyle = allowedPnStyles?.[0];
     rows.push({
-      category: 'Yapısal Öğeler',
-      label: 'Tespit Edilen Başlıklar',
-      detected: `${details.headings?.length ?? 0} adet başlık`,
-      required: compiledRules?.heading_system ? 'H1–H4 Kurallı' : 'Belirtilmedi',
-      status: compiledRules?.heading_system ? 'pass' : 'unknown',
-    });
-
-    const pn = details.pageNumbering;
-    const targetPnPos = compiledRules?.page_numbering?.position.allowed?.[0];
-    rows.push({
-      category: 'Sayfa Numaralandırma',
-      label: 'Sayfa Numarası Konumu & Stili',
-      detected: pn?.position
-        ? `${PN_POS_LABELS[pn.position] || pn.position} · ${PN_STYLE_LABELS[pn.style || ''] || pn.style || '—'}`
-        : 'Tespit Edilmedi',
-      required: targetPnPos ? PN_POS_LABELS[targetPnPos] || targetPnPos : 'Belirtilmedi',
-      status: targetPnPos ? (pn?.position === targetPnPos ? 'pass' : 'warning') : 'unknown',
-    });
-
-    if ((details.tables?.count ?? 0) > 0) {
-      const forbidVertical = compiledRules?.visual_elements?.tables.has_vertical_borders?.exact === false;
-      rows.push({
-        category: 'Tablolar',
-        label: `Tablo Kenarlıkları (${details.tables?.count} tablo)`,
-        detected: details.tables?.hasVerticalBorders ? 'Dikey Çizgiler Var' : 'Dikey Çizgisiz',
-        required: forbidVertical ? 'Dikey Çizgisiz (APA)' : 'Belirtilmedi',
-        status: forbidVertical
-          ? details.tables?.hasVerticalBorders
-            ? 'warning'
-            : 'pass'
+      category: cat04,
+      label: 'Sayfa Numarası Biçimi',
+      detected: pn?.style ? PN_STYLE_LABELS[pn.style] || pn.style : 'Tespit Edilmedi',
+      required: targetPnStyle ? PN_STYLE_LABELS[targetPnStyle] || targetPnStyle : 'Belirtilmedi',
+      status:
+        allowedPnStyles && allowedPnStyles.length > 0
+          ? pn?.style && isPageNumStyleAllowed(pn.style, allowedPnStyles)
+            ? 'pass'
+            : 'warning'
           : 'unknown',
-      });
-    }
+    });
 
+    const hideFirstRule = compiledRules?.page_numbering?.hide_on_first_page?.exact;
+    rows.push({
+      category: cat04,
+      label: 'İlk Sayfada Görünürlük',
+      detected:
+        pn?.hasNumberOnFirstPage === true
+          ? 'İlk Sayfada Görünüyor'
+          : pn?.hasNumberOnFirstPage === false
+          ? 'İlk Sayfada Gizli'
+          : 'Tespit Edilmedi',
+      required:
+        hideFirstRule === true
+          ? 'İlk Sayfada Gizle'
+          : hideFirstRule === false
+          ? 'İlk Sayfada Göster'
+          : 'Belirtilmedi',
+      status:
+        hideFirstRule === true
+          ? pn?.hasNumberOnFirstPage === false
+            ? 'pass'
+            : pn?.hasNumberOnFirstPage === true
+            ? 'warning'
+            : 'unknown'
+          : hideFirstRule === false
+          ? pn?.hasNumberOnFirstPage === true
+            ? 'pass'
+            : pn?.hasNumberOnFirstPage === false
+            ? 'warning'
+            : 'unknown'
+          : 'unknown',
+    });
+
+    // 05 · Tablo, Şekil ve Blok Alıntı (7 alan)
+    const cat05 = CATEGORY_LABELS.visuals;
+    const tableCount = details.tables?.count ?? 0;
+    const figureCount = details.figures?.count ?? 0;
+
+    const vbRule = compiledRules?.visual_elements?.tables?.has_vertical_borders?.exact;
+    rows.push({
+      category: cat05,
+      label: 'Tablo Dikey Kenarlıkları',
+      detected:
+        tableCount > 0
+          ? details.tables?.hasVerticalBorders
+            ? `Dikey Çizgiler Var (${tableCount} tablo)`
+            : `Dikey Çizgisiz (${tableCount} tablo)`
+          : 'Tablo Yok',
+      required:
+        vbRule === false
+          ? 'Dikey Çizgisiz (APA)'
+          : vbRule === true
+          ? 'Tam Kenarlıklı (Dikey Çizgili)'
+          : 'Belirtilmedi',
+      status:
+        vbRule != null && tableCount > 0
+          ? (vbRule === false ? !details.tables?.hasVerticalBorders : Boolean(details.tables?.hasVerticalBorders))
+            ? 'pass'
+            : 'warning'
+          : 'unknown',
+    });
+
+    const targetTablePt = compiledRules?.visual_elements?.tables?.font_size_pt?.exact;
+    rows.push({
+      category: cat05,
+      label: 'Tablo İçi Yazı Boyutu',
+      detected:
+        tableCount > 0 && details.tables?.fontSizePt !== undefined
+          ? `${details.tables.fontSizePt} pt`
+          : tableCount > 0
+          ? '—'
+          : 'Tablo Yok',
+      required: targetTablePt != null ? `${targetTablePt} pt` : 'Belirtilmedi',
+      status:
+        targetTablePt != null && tableCount > 0 && details.tables?.fontSizePt !== undefined
+          ? Math.abs(details.tables.fontSizePt - targetTablePt) <= 0.1
+            ? 'pass'
+            : 'warning'
+          : 'unknown',
+    });
+
+    const detectedCapPt = details.tables?.captionFontSizePt ?? details.figures?.captionFontSizePt;
+    const targetCapPt =
+      compiledRules?.visual_elements?.tables?.caption_font_size_pt?.exact ??
+      compiledRules?.visual_elements?.figures?.caption_font_size_pt?.exact;
+    rows.push({
+      category: cat05,
+      label: 'Tablo / Şekil Başlık Puntosu',
+      detected:
+        tableCount > 0 || figureCount > 0
+          ? detectedCapPt !== undefined
+            ? `${detectedCapPt} pt`
+            : 'Başlık Tespit Edilmedi'
+          : 'Tablo / Şekil Yok',
+      required: targetCapPt != null ? `${targetCapPt} pt` : 'Belirtilmedi',
+      status:
+        targetCapPt != null && (tableCount > 0 || figureCount > 0) && detectedCapPt !== undefined
+          ? Math.abs(detectedCapPt - targetCapPt) <= 0.1
+            ? 'pass'
+            : 'warning'
+          : 'unknown',
+    });
+
+    const targetTblCap = normalizeCaptionPosition(
+      compiledRules?.visual_elements?.tables?.caption_position?.allowed?.[0]
+    );
+    const detectedTblCap = details.tables?.captionPosition;
+    rows.push({
+      category: cat05,
+      label: 'Tablo Başlığı Konumu',
+      detected:
+        tableCount === 0
+          ? 'Tablo Yok'
+          : detectedTblCap === 'above'
+          ? 'Tablonun Üstünde'
+          : detectedTblCap === 'below'
+          ? 'Tablonun Altında'
+          : 'Başlık Tespit Edilmedi',
+      required:
+        targetTblCap === 'above'
+          ? 'Tablonun Üstünde'
+          : targetTblCap === 'below'
+          ? 'Tablonun Altında'
+          : 'Belirtilmedi',
+      status:
+        targetTblCap && tableCount > 0 && detectedTblCap && detectedTblCap !== 'none'
+          ? detectedTblCap === targetTblCap
+            ? 'pass'
+            : 'warning'
+          : 'unknown',
+    });
+
+    const targetFigCap = normalizeCaptionPosition(
+      compiledRules?.visual_elements?.figures?.caption_position?.allowed?.[0]
+    );
+    const detectedFigCap = details.figures?.captionPosition;
+    rows.push({
+      category: cat05,
+      label: 'Şekil Başlığı Konumu',
+      detected:
+        figureCount === 0
+          ? 'Şekil Yok'
+          : detectedFigCap === 'above'
+          ? 'Şeklin Üstünde'
+          : detectedFigCap === 'below'
+          ? 'Şeklin Altında'
+          : 'Başlık Tespit Edilmedi',
+      required:
+        targetFigCap === 'above'
+          ? 'Şeklin Üstünde'
+          : targetFigCap === 'below'
+          ? 'Şeklin Altında'
+          : 'Belirtilmedi',
+      status:
+        targetFigCap && figureCount > 0 && detectedFigCap && detectedFigCap !== 'none'
+          ? detectedFigCap === targetFigCap
+            ? 'pass'
+            : 'warning'
+          : 'unknown',
+    });
+
+    const bqCount = details.blockQuotes?.count ?? 0;
+    const targetBqPt = compiledRules?.typography.block_quotes?.size_pt?.exact;
+    rows.push({
+      category: cat05,
+      label: 'Blok Alıntı Yazı Boyutu',
+      detected:
+        bqCount > 0 && details.blockQuotes?.fontSizePt !== undefined
+          ? `${details.blockQuotes.fontSizePt} pt (${bqCount} alıntı)`
+          : bqCount > 0
+          ? `— (${bqCount} alıntı)`
+          : 'Blok Alıntı Yok',
+      required: targetBqPt != null ? `${targetBqPt} pt` : 'Belirtilmedi',
+      status:
+        targetBqPt != null && bqCount > 0
+          ? Math.abs((details.blockQuotes?.fontSizePt ?? 12.0) - targetBqPt) <= 0.1
+            ? 'pass'
+            : 'warning'
+          : 'unknown',
+    });
+
+    const targetBqIndent = compiledRules?.typography.block_quotes?.left_indent_cm?.exact;
+    rows.push({
+      category: cat05,
+      label: 'Blok Alıntı Sol Girintisi',
+      detected:
+        bqCount > 0 && details.blockQuotes?.leftIndentCm !== undefined
+          ? `${details.blockQuotes.leftIndentCm} cm`
+          : bqCount > 0
+          ? '—'
+          : 'Blok Alıntı Yok',
+      required: targetBqIndent != null ? `${targetBqIndent} cm` : 'Belirtilmedi',
+      status:
+        targetBqIndent != null && bqCount > 0
+          ? Math.abs((details.blockQuotes?.leftIndentCm ?? 1.0) - targetBqIndent) <= 0.2
+            ? 'pass'
+            : 'warning'
+          : 'unknown',
+    });
+
+    // 06 · Kelime Sınırı (1 alan)
+    const cat06 = CATEGORY_LABELS.content;
     const totalWords = details.totalWordCount ?? 0;
     const minW = compiledRules?.content_constraints?.total_words.min ?? 0;
     const maxW = compiledRules?.content_constraints?.total_words.max ?? Infinity;
     const hasWordRule = Boolean(compiledRules?.content_constraints && (minW > 0 || maxW < Infinity));
     rows.push({
-      category: 'İçerik',
+      category: cat06,
       label: 'Toplam Kelime Sayısı',
-      detected: `${totalWords} kelime`,
+      detected: `${totalWords.toLocaleString('tr-TR')} kelime`,
       required: hasWordRule
-        ? `${minW > 0 ? `Min: ${minW}` : ''} ${maxW < Infinity ? `Max: ${maxW}` : ''}`.trim()
+        ? `${minW > 0 ? `Min: ${minW.toLocaleString('tr-TR')}` : ''} ${
+            maxW < Infinity ? `Max: ${maxW.toLocaleString('tr-TR')}` : ''
+          }`.trim()
         : 'Belirtilmedi',
-      status: hasWordRule ? (totalWords >= minW && totalWords <= maxW ? 'pass' : 'fail') : 'unknown',
+      status: hasWordRule ? (totalWords >= minW && totalWords <= maxW ? 'pass' : 'warning') : 'unknown',
     });
 
     return rows;
-  }, [store.fileDetails, compiledRules]);
+  }, [activeFileDetails, compiledRules, store.ruleForm.protectFirstPage]);
 
   const handleDownloadFixedDocx = () => {
     if (!store.fixedDocxBlob) return;
@@ -339,10 +826,11 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
 
   const triggerAutoFix = async () => {
     if (!compiledRules) return;
+    store.clearError();
     try {
       await store.handleAutoFix(compiledRules);
-    } catch (err: any) {
-      alert(err?.message || 'Otomatik düzeltme sırasında bir hata oluştu.');
+    } catch {
+      // Error state is stored in useDocumentStore.errorMessage and rendered inline
     }
   };
 
@@ -353,9 +841,32 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           isUploading={store.isUploading}
           onFileUpload={store.handleFileUpload}
           onOpenLegal={onOpenLegal}
+          errorMessage={store.errorMessage}
+          onClearError={store.clearError}
         />
       ) : (
         <div className="space-y-3.5">
+          {/* Uygulama içi Hata Uyarısı */}
+          {store.errorMessage && (
+            <div
+              role="alert"
+              className="rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/90 dark:bg-rose-950/40 px-3.5 py-3 flex items-start gap-2.5"
+            >
+              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+              <p className="text-[13px] text-rose-800 dark:text-rose-200 leading-relaxed flex-1">
+                {store.errorMessage}
+              </p>
+              <button
+                type="button"
+                onClick={store.clearError}
+                aria-label="Uyarıyı kapat"
+                className="w-6 h-6 -mr-1 -mt-0.5 rounded inline-flex items-center justify-center text-rose-500 hover:text-rose-800 dark:text-rose-400 dark:hover:text-rose-200 hover:bg-rose-100/80 dark:hover:bg-rose-900/40 cursor-pointer shrink-0 transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           {/* Mobil Odaklı Kompakt Belge & Düzeltme Kartı */}
           <div className="bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 sm:px-4 space-y-3 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-3">
             <div className="flex items-start sm:items-center justify-between gap-2.5 min-w-0">
@@ -368,6 +879,11 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                     <h3 className="font-semibold text-sm text-zinc-900 dark:text-zinc-100 truncate max-w-[200px] xs:max-w-xs sm:max-w-sm">
                       {store.fileName || 'Belge.docx'}
                     </h3>
+                    {isViewingFixed && (
+                      <span className="text-[11px] font-medium px-1.5 py-0.2 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-900/60">
+                        Düzeltilmiş Sürüm
+                      </span>
+                    )}
                     {store.isFixStale && (
                       <span className="text-[11px] font-medium px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-900/60">
                         Kurallar değişti
@@ -375,8 +891,8 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                     )}
                   </div>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate">
-                    {store.fileDetails
-                      ? `${store.fileDetails.totalWordCount ?? 0} kelime · ${store.fileDetails.detectedFontFamily} ${store.fileDetails.detectedFontSizePt} pt · ${activeRuleCount} kural`
+                    {activeFileDetails
+                      ? `${activeFileDetails.totalWordCount ?? 0} kelime · ${activeFileDetails.detectedFontFamily} ${activeFileDetails.detectedFontSizePt} pt · ${activeRuleCount} kural`
                       : `${activeRuleCount} kural devrede`}
                   </p>
                 </div>
@@ -504,6 +1020,62 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
             auditReport={auditReport}
           />
 
+          {/* Canlı Orijinal ↔ Düzeltilmiş Geçiş Çubuğu (Rapor, Ölçümler ve Önizleme için ortak) */}
+          {store.fixedDocxBlob && (
+            <div className="flex items-center justify-between gap-2 bg-white dark:bg-zinc-950 p-2 rounded-lg border border-zinc-200 dark:border-zinc-800">
+              <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-900 p-0.5 rounded-md flex-1 sm:flex-none">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (store.activeMainTab === 'preview') setPreviewMode('single');
+                    store.setActiveDocVersion('original');
+                  }}
+                  className={`flex-1 sm:flex-none h-9 px-3 rounded text-[13px] font-medium transition-colors cursor-pointer ${
+                    (store.activeMainTab !== 'preview' || previewMode === 'single') &&
+                    store.activeDocVersion === 'original'
+                      ? 'bg-white text-zinc-900 shadow-2xs dark:bg-zinc-800 dark:text-zinc-100'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  Orijinal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (store.activeMainTab === 'preview') setPreviewMode('single');
+                    store.setActiveDocVersion('fixed');
+                  }}
+                  className={`flex-1 sm:flex-none h-9 px-3 rounded text-[13px] font-medium transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                    (store.activeMainTab !== 'preview' || previewMode === 'single') &&
+                    store.activeDocVersion === 'fixed'
+                      ? 'bg-white text-zinc-900 shadow-2xs dark:bg-zinc-800 dark:text-zinc-100'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  <span>Düzeltilmiş</span>
+                  {store.fixedFileDetails && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  )}
+                </button>
+              </div>
+
+              {store.activeMainTab === 'preview' && (
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode((prev) => (prev === 'single' ? 'split' : 'single'))}
+                  className={`h-9 px-3 rounded-md border text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+                    previewMode === 'split'
+                      ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
+                      : 'border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-900'
+                  }`}
+                >
+                  <Columns className="w-4 h-4" />
+                  <span>{previewMode === 'split' ? 'Tek Ekran' : 'Karşılaştır'}</span>
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Sekme 1: Denetim Raporu */}
           {store.activeMainTab === 'report' && (
             <AuditIssuesList
@@ -525,54 +1097,6 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
               className={store.activeMainTab === 'preview' ? 'block space-y-3' : 'hidden'}
               aria-hidden={store.activeMainTab !== 'preview'}
             >
-              {store.fixedDocxBlob && (
-                <div className="flex items-center justify-between gap-2 bg-white dark:bg-zinc-950 p-2 rounded-lg border border-zinc-200 dark:border-zinc-800">
-                  <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-900 p-0.5 rounded-md flex-1 sm:flex-none">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPreviewMode('single');
-                        store.setActiveDocVersion('original');
-                      }}
-                      className={`flex-1 sm:flex-none h-9 px-3 rounded text-[13px] font-medium transition-colors cursor-pointer ${
-                        previewMode === 'single' && store.activeDocVersion === 'original'
-                          ? 'bg-white text-zinc-900 shadow-2xs dark:bg-zinc-800 dark:text-zinc-100'
-                          : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                      }`}
-                    >
-                      Orijinal
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPreviewMode('single');
-                        store.setActiveDocVersion('fixed');
-                      }}
-                      className={`flex-1 sm:flex-none h-9 px-3 rounded text-[13px] font-medium transition-colors cursor-pointer ${
-                        previewMode === 'single' && store.activeDocVersion === 'fixed'
-                          ? 'bg-white text-zinc-900 shadow-2xs dark:bg-zinc-800 dark:text-zinc-100'
-                          : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                      }`}
-                    >
-                      Düzeltilmiş
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setPreviewMode((prev) => (prev === 'single' ? 'split' : 'single'))}
-                    className={`h-9 px-3 rounded-md border text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
-                      previewMode === 'split'
-                        ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
-                        : 'border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-900'
-                    }`}
-                  >
-                    <Columns className="w-4 h-4" />
-                    <span>{previewMode === 'split' ? 'Tek Ekran' : 'Karşılaştır'}</span>
-                  </button>
-                </div>
-              )}
-
               <Suspense fallback={<PreviewLoadingFallback />}>
                 {/* Mobilde alt alta, masaüstünde yan yana karşılaştırma */}
                 {previewMode === 'split' && store.fixedDocxBlob ? (

@@ -1,29 +1,41 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Shield } from 'lucide-react';
 import { LEGAL_DOCUMENTS, LegalDocument } from '../../data/legalDocuments';
 import { Button } from '../../components/ui/Button';
 import { LegalTabsNav, LegalDocViewer } from './components';
 
+export type LegalDocId = 'kvkk' | 'privacy' | 'terms' | 'disclaimer';
+
 export interface LegalModalProps {
   isOpen: boolean;
   onClose: () => void;
-  defaultDocId?: 'kvkk' | 'privacy' | 'terms' | 'disclaimer';
-  initialTab?: 'kvkk' | 'privacy' | 'terms' | 'disclaimer';
+  activeDocId?: LegalDocId;
+  onSelectDocId?: (docId: LegalDocId) => void;
+  defaultDocId?: LegalDocId;
+  initialTab?: LegalDocId;
 }
 
 export const LegalModal: React.FC<LegalModalProps> = ({
   isOpen,
   onClose,
+  activeDocId,
+  onSelectDocId,
   defaultDocId,
   initialTab,
 }) => {
-  const resolvedTab = defaultDocId || initialTab || 'kvkk';
-  const [activeTab, setActiveTab] = useState<string>(resolvedTab);
+  const [uncontrolledTab, setUncontrolledTab] = useState<LegalDocId>(
+    defaultDocId || initialTab || 'kvkk'
+  );
+  const activeTab: LegalDocId = activeDocId ?? uncontrolledTab;
 
-  useEffect(() => {
-    setActiveTab(resolvedTab);
-  }, [resolvedTab, isOpen]);
+  const handleTabChange = (nextId: string) => {
+    const docId = nextId as LegalDocId;
+    onSelectDocId?.(docId);
+    if (activeDocId === undefined) {
+      setUncontrolledTab(docId);
+    }
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -79,7 +91,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({
         </div>
 
         {/* Tabs */}
-        <LegalTabsNav activeTab={activeTab} onTabChange={setActiveTab} />
+        <LegalTabsNav activeTab={activeTab} onTabChange={handleTabChange} />
 
         {/* Content */}
         <div className="p-4 sm:p-5 overflow-y-auto overscroll-y-contain flex-1">

@@ -17,17 +17,12 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenLegal }) => {
       <div className="px-3.5 sm:px-5 w-full h-full flex items-center justify-between gap-2.5">
         {/* Sol: Yalın Marka */}
         <div className="flex items-center gap-2.5 select-none min-w-0">
-          <div className="w-8 h-8 rounded-md bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-md bg-gradient-to-tr from-[#1d4ed8] to-[#0f172a] text-white shadow-xs flex items-center justify-center shrink-0">
             <FileCheck2 className="w-4 h-4" />
           </div>
-          <div className="flex items-baseline gap-2 min-w-0">
-            <span className="font-semibold text-[15px] tracking-tight text-zinc-900 dark:text-zinc-100">
-              Formatiq
-            </span>
-            <span className="text-xs text-zinc-400 dark:text-zinc-500 hidden md:inline truncate">
-              Word (.docx) Biçim Denetimi
-            </span>
-          </div>
+          <span className="font-semibold text-[15px] tracking-tight text-zinc-900 dark:text-zinc-100 truncate">
+            Formatiq
+          </span>
         </div>
 
         {/* Sağ: Tekil Mobil Kurallar Butonu + İkon Gizlilik + Yazısız Tema Seçici */}

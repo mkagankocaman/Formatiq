@@ -27,6 +27,7 @@ export interface DocumentStoreState {
   fileDetails: DocumentAnalysisState['fileInfo'] | null;
   isUploading: boolean;
   docxSource: File | Blob | string | null;
+  errorMessage: string | null;
 
   // --- Görünüm ve Sekme Navigasyonu ---
   activeMainTab: 'report' | 'metrics' | 'preview';
@@ -37,6 +38,8 @@ export interface DocumentStoreState {
   // --- Otomatik Düzeltme (Auto-Fix) Durumu ---
   isFixing: boolean;
   fixedDocxBlob: Blob | null;
+  fixedDocumentText: string;
+  fixedFileDetails: DocumentAnalysisState['fileInfo'] | null;
   appliedFixes: string[];
   fixedFileName: string;
   activeDocVersion: 'original' | 'fixed';
@@ -44,6 +47,7 @@ export interface DocumentStoreState {
   isFixStale: boolean;
 
   // --- Setters ---
+  clearError: () => void;
   setDocumentText: (text: string) => void;
   setFileName: (name: string) => void;
   setFileDetails: (details: DocumentAnalysisState['fileInfo'] | null) => void;
@@ -96,6 +100,7 @@ export const useDocumentStore = create<DocumentStoreState>()(
       fileDetails: null,
       isUploading: false,
       docxSource: null,
+      errorMessage: null,
 
       activeMainTab: 'report',
       activeFilter: 'all',
@@ -104,11 +109,15 @@ export const useDocumentStore = create<DocumentStoreState>()(
 
       isFixing: false,
       fixedDocxBlob: null,
+      fixedDocumentText: '',
+      fixedFileDetails: null,
       appliedFixes: [],
       fixedFileName: '',
       activeDocVersion: 'original',
       showAppliedFixesList: true,
       isFixStale: false,
+
+      clearError: () => set({ errorMessage: null }),
 
       setDocumentText: (documentText) => set({ documentText }),
       setFileName: (fileName) => set({ fileName }),
@@ -141,7 +150,10 @@ export const useDocumentStore = create<DocumentStoreState>()(
           fileDetails: null,
           isUploading: false,
           docxSource: null,
+          errorMessage: null,
           fixedDocxBlob: null,
+          fixedDocumentText: '',
+          fixedFileDetails: null,
           appliedFixes: [],
           fixedFileName: '',
           activeDocVersion: 'original',
@@ -150,41 +162,73 @@ export const useDocumentStore = create<DocumentStoreState>()(
 
       handleFileUpload: async (file: File) => {
         if (!file) return;
-        set({ isUploading: true, fileName: file.name });
+        set({ isUploading: true, errorMessage: null });
         try {
+          const isLegacyDoc =
+            /\.doc$/i.test(file.name) || file.type === 'application/msword';
           const isDocx =
             /\.docx$/i.test(file.name) ||
             file.type ===
               'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
-          if (isDocx) {
-            set({ docxSource: file });
-            const extracted = await AuditService.parseDocx(file);
+          if (!isDocx) {
+            const formatError = isLegacyDoc
+              ? 'Eski Word (.doc) biçimi desteklenmiyor. Lütfen belgenizi Word’de "Farklı Kaydet > Word Belgesi (.docx)" olarak kaydedip tekrar yükleyin.'
+              : 'Geçersiz dosya biçimi. Yalnızca Microsoft Word (.docx) belgeleri desteklenmektedir.';
             set({
-              documentText: extracted.text,
-              fileDetails: extracted.fileInfo,
-              fixedDocxBlob: null,
-              appliedFixes: [],
-              fixedFileName: '',
-              activeDocVersion: 'original',
-              isFixStale: false,
-            });
-          } else {
-            const text = await file.text();
-            set({
-              documentText: text,
+              documentText: '',
+              fileName: '',
               fileDetails: null,
               docxSource: null,
               fixedDocxBlob: null,
+              fixedDocumentText: '',
+              fixedFileDetails: null,
               appliedFixes: [],
               fixedFileName: '',
               activeDocVersion: 'original',
               isFixStale: false,
+              errorMessage: formatError,
             });
+            return;
           }
+
+          const extracted = await AuditService.parseDocx(file);
+          set({
+            fileName: file.name,
+            docxSource: file,
+            documentText: extracted.text,
+            fileDetails: extracted.fileInfo,
+            fixedDocxBlob: null,
+            fixedDocumentText: '',
+            fixedFileDetails: null,
+            appliedFixes: [],
+            fixedFileName: '',
+            activeDocVersion: 'original',
+            isFixStale: false,
+            errorMessage: null,
+          });
         } catch (err: any) {
           console.error('Error reading uploaded file:', err);
-          set({ docxSource: file });
+          const rawMsg = err?.message ? String(err.message) : '';
+          const isCorruptOrEncrypted = /encrypt|password|corrupt|zip|central directory|end of data/i.test(
+            rawMsg
+          );
+          set({
+            documentText: '',
+            fileName: '',
+            fileDetails: null,
+            docxSource: null,
+            fixedDocxBlob: null,
+            fixedDocumentText: '',
+            fixedFileDetails: null,
+            appliedFixes: [],
+            fixedFileName: '',
+            activeDocVersion: 'original',
+            isFixStale: false,
+            errorMessage: isCorruptOrEncrypted
+              ? 'Belge okunamadı. Dosya bozuk, parola korumalı (şifreli) veya geçerli bir .docx dosyası değil.'
+              : `Belge ayrıştırılamadı: ${rawMsg || 'Dosya bozuk veya şifreli olabilir.'}`,
+          });
         } finally {
           set({ isUploading: false });
         }
@@ -193,13 +237,17 @@ export const useDocumentStore = create<DocumentStoreState>()(
       handleAutoFix: async (rules: DocumentRules) => {
         const { docxSource, fileName } = get();
         if (!rules) {
-          throw new Error('Aktif bir kural kümesi bulunamadı.');
+          const err = new Error('Aktif bir kural kümesi bulunamadı.');
+          set({ errorMessage: err.message });
+          throw err;
         }
         if (!docxSource) {
-          throw new Error('Düzeltilecek geçerli bir Word belgesi bulunamadı.');
+          const err = new Error('Düzeltilecek geçerli bir Word belgesi bulunamadı.');
+          set({ errorMessage: err.message });
+          throw err;
         }
 
-        set({ isFixing: true });
+        set({ isFixing: true, errorMessage: null });
         try {
           let targetInput: any = docxSource;
           if (typeof docxSource === 'string') {
@@ -214,16 +262,35 @@ export const useDocumentStore = create<DocumentStoreState>()(
             fileName || 'duzeltilmis_belge.docx'
           );
 
+          let fixedDocumentText = '';
+          let fixedFileDetails: DocumentAnalysisState['fileInfo'] | null = null;
+          try {
+            const reparsed = await AuditService.parseDocx(result.fixedBlob);
+            fixedDocumentText = reparsed.text;
+            fixedFileDetails = reparsed.fileInfo;
+          } catch (parseErr) {
+            console.error('Error re-parsing fixed docx:', parseErr);
+          }
+
           set({
             fixedDocxBlob: result.fixedBlob,
+            fixedDocumentText,
+            fixedFileDetails,
             appliedFixes: result.appliedFixes,
             fixedFileName: result.fixedFileName,
             activeDocVersion: 'fixed',
             showAppliedFixesList: true,
             isFixStale: false,
+            errorMessage: null,
           });
 
           return result;
+        } catch (err: any) {
+          set({
+            errorMessage:
+              err?.message || 'Otomatik düzeltme sırasında beklenmeyen bir hata oluştu.',
+          });
+          throw err;
         } finally {
           set({ isFixing: false });
         }

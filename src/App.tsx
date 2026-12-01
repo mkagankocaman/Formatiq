@@ -100,7 +100,8 @@ export default function App() {
       <LegalModal
         isOpen={isLegalModalOpen}
         onClose={() => setIsLegalModalOpen(false)}
-        defaultDocId={activeLegalDocId}
+        activeDocId={activeLegalDocId}
+        onSelectDocId={setActiveLegalDocId}
       />
     </div>
   );
