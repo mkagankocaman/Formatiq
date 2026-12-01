@@ -1,7 +1,7 @@
 # Progress: Formatiq
 
 ## Mevcut Durum (Current Status)
-Formatiq Studio; paylaşımlı tekil Worker `DocxPreviewProvider` + dinamik tek sayfa yükseklikli ve dış scroll kilitli `DocxDocumentViewer` önizleyicisi, 6 yeni OpenXML algılama/denetim doğruluk iyileştirmesi (`24/24` test), `01–06` gruplu 27 alanlık ölçüm tablosu, düzeltme sonrası canlı `Orijinal` / `Düzeltilmiş` denetim geçişi, lacivert marka ikonu ve `.docx` doğrulama akışıyla derlenmiş ve doğrulanmıştır. *(Not: Headless tarayıcı UI kontrolü sandbox'ta Playwright/Chromium bulunmadığından çalıştırılmamıştır; kullanıcının `npm run dev` ile manuel doğrulaması beklenmektedir.)*
+Formatiq Studio; alt düğüm `ShadowRoot` tespiti ve yakalama aşaması `scrollIntoView` izolasyonu güçlendirilmiş `DocxDocumentViewer` (`src/features/viewer/viewerDomUtils.ts` + `viewerDomUtils.spec.ts`), `27/27` birim testi, `01–06` gruplu 27 alanlık ölçüm tablosu ve üretim derlemesiyle doğrulanmıştır. *(Not: Headless tarayıcı UI kontrolü sandbox'ta Playwright/Chromium bulunmadığından çalıştırılmamıştır; kullanıcının `npm run dev` ile manuel doğrulaması beklenmektedir.)*
 
 ---
 
@@ -9,16 +9,9 @@ Formatiq Studio; paylaşımlı tekil Worker `DocxPreviewProvider` + dinamik tek 
 
 ### 1. Test Altyapısı ve Üretim Derlemesi
 - [x] In-memory DOCX fixture üretimi (`src/test/docxTestUtils.ts`) ve doğruluk test paketi (`src/test/accuracyImprovements.spec.ts`).
-- [x] `npm test`: **24/24 birim testi başarılı across 5 suites** (`0` hata, `0` atlanan, `530.51ms`).
+- [x] `npm test`: **27/27 birim testi başarılı (6 paket)** (`0` hata, `0` atlanan, `367.81ms`).
 - [x] `npm run lint`: `tsc --noEmit` ile **0 hata**.
-- [x] `npm run build`: `copy:docxodus` (Docxodus 17.0.0, `public/docxodus/` içinde 45 doğrulanmış varlık) + Vite üretim derlemesi `4.77s` sürede **0 hata** ile tamamlandı:
-  - `dist/assets/index-CoGWFIrB.js`: `471.22 kB` (`gzip: 134.45 kB`)
-  - `dist/assets/DocxPreviewProvider-DKVDC2Gb.js`: `430.03 kB` (`gzip: 125.44 kB`)
-  - `dist/assets/DocxDocumentViewer-BR2FoZVn.js`: `8.71 kB` (`gzip: 3.50 kB`)
-  - `dist/assets/ooxml-BkdnJ5Rr.js`: `98.86 kB` (`gzip: 37.48 kB`)
-  - `dist/assets/motion-D5iXEkfm.js`: `96.80 kB` (`gzip: 32.32 kB`)
-  - `dist/assets/docx.worker-BCgEUNW4.js`: `161.66 kB` / `dist/assets/docxodus.worker-B2YKyXok.js`: `20.48 kB`
-  - `dist/assets/index-D6-iOYM4.css`: `58.78 kB` (`gzip: 10.06 kB`) / `dist/assets/DocxDocumentViewer-DrdPkSIT.css`: `36.87 kB` (`gzip: 7.98 kB`)
+- [x] `npm run build`: `copy:docxodus` (Docxodus 17.0.0, `public/docxodus/` içinde 45 doğrulanmış varlık) + Vite üretim derlemesi `3.40s` sürede **0 hata** ile tamamlandı (`DocxDocumentViewer`: `9.55 kB`, gzip `3.69 kB`).
 
 ### 2. Marka, Modal Kontrolü, Dosya Doğrulama & `01–06` Studio Arayüzü
 - [x] `Navbar.tsx`: `public/favicon.svg` ile eşleşen lacivert gradyan logo (`from-[#1d4ed8] to-[#0f172a]`) geri getirildi ve `"Word (.docx) Biçim Denetimi"` alt başlığı kaldırıldı.

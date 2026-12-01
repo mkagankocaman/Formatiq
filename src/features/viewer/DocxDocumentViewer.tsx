@@ -6,6 +6,12 @@ import {
   HasSharedDocxodusProviderContext,
   resolveDocxodusWasmBasePath,
 } from './DocxPreviewProvider';
+import {
+  SCROLL_TARGET_SELECTOR,
+  findFirstPageElement,
+  getPaginatedShadowRoot,
+  patchElementScrollIntoView,
+} from './viewerDomUtils';
 
 const DOCX_MIME =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -42,21 +48,6 @@ function estimateFallbackViewerHeight(containerWidth: number, toolbarHeight = DE
   }
   const pageWidth = Math.max(240, containerWidth - 32);
   return Math.max(MIN_VIEWER_HEIGHT, Math.round(pageWidth * A4_ASPECT_RATIO + toolbarHeight + 32));
-}
-
-function getPaginatedShadowRoot(root: HTMLElement | null): ShadowRoot | null {
-  if (!root) return null;
-  const paginatedHost = root.querySelector('.rdv-paginated-document');
-  return paginatedHost?.shadowRoot ?? null;
-}
-
-function findFirstPageElement(root: HTMLElement | null): HTMLElement | null {
-  if (!root) return null;
-  const shadow = getPaginatedShadowRoot(root);
-  return (
-    (shadow?.querySelector('[data-page-number="1"]') as HTMLElement | null) ??
-    (root.querySelector('[data-page-number="1"]') as HTMLElement | null)
-  );
 }
 
 function localizeToolbarControls(root: HTMLElement | null): void {
@@ -101,70 +92,6 @@ function resolveVisualPageHeight(pageEl: HTMLElement): number {
   return rectHeight;
 }
 
-function patchElementScrollIntoView(
-  el: HTMLElement,
-  getPagesContainer: () => HTMLElement | null,
-  patchedSet: WeakSet<Element>
-): void {
-  if (patchedSet.has(el)) return;
-  patchedSet.add(el);
-
-  // Override native Element.scrollIntoView so page jumps and footnote links scroll ONLY .rdv-pages,
-  // preventing the outer <main class="overflow-y-auto"> or window from jumping on first click.
-  el.scrollIntoView = function patchedScrollIntoView(
-    arg?: boolean | ScrollIntoViewOptions
-  ): void {
-    const pagesEl = getPagesContainer();
-    if (!pagesEl || pagesEl.clientHeight <= 0) return;
-
-    const behavior: ScrollBehavior =
-      typeof arg === 'object' && arg !== null && arg.behavior
-        ? arg.behavior
-        : 'smooth';
-
-    if (el.getAttribute('data-page-number') === '1' && (typeof arg !== 'object' || !arg?.block || arg.block === 'start')) {
-      pagesEl.scrollTo({ top: 0, behavior });
-      return;
-    }
-
-    const pagesRect = pagesEl.getBoundingClientRect();
-    const elRect = el.getBoundingClientRect();
-    const elTopInPages = pagesEl.scrollTop + (elRect.top - pagesRect.top);
-    const block: ScrollLogicalPosition =
-      arg === false
-        ? 'end'
-        : typeof arg === 'object' && arg !== null && arg.block
-        ? arg.block
-        : 'start';
-
-    const pagesPaddingTop = parseFloat(getComputedStyle(pagesEl).paddingTop || '0') || 0;
-    const topInset = Math.max(pagesPaddingTop, 12);
-
-    let nextTop = elTopInPages - topInset;
-    if (block === 'center') {
-      nextTop = elTopInPages - Math.max(0, (pagesEl.clientHeight - elRect.height) / 2);
-    } else if (block === 'end') {
-      nextTop = elTopInPages - Math.max(0, pagesEl.clientHeight - elRect.height);
-    } else if (block === 'nearest') {
-      const viewTop = pagesEl.scrollTop;
-      const viewBottom = viewTop + pagesEl.clientHeight;
-      const elBottomInPages = elTopInPages + elRect.height;
-      if (elTopInPages >= viewTop && elBottomInPages <= viewBottom) {
-        return;
-      }
-      nextTop =
-        elTopInPages < viewTop
-          ? elTopInPages - topInset
-          : elBottomInPages - pagesEl.clientHeight;
-    }
-
-    pagesEl.scrollTo({
-      top: Math.max(0, nextTop),
-      behavior,
-    });
-  };
-}
-
 export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
   fileOrUrlOrBuffer,
   fileName = 'Belge.docx',
@@ -179,6 +106,8 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
   const page1Ref = useRef<HTMLElement | null>(null);
   const observedShadowRootRef = useRef<ShadowRoot | null>(null);
   const shadowObserverRef = useRef<MutationObserver | null>(null);
+  const shadowClickCleanupRef = useRef<(() => void) | null>(null);
+  const syncDomEnhancementsRef = useRef<() => void>(() => {});
   const pageResizeObserverRef = useRef<ResizeObserver | null>(null);
   const patchedElementsRef = useRef<WeakSet<Element>>(new WeakSet());
   const savedScrollTopRef = useRef(0);
@@ -317,20 +246,46 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
 
     for (const searchRoot of searchRoots) {
       searchRoot
-        .querySelectorAll<HTMLElement>(
-          '[data-page-number], .rdv-paginated-document [id], .rdv-paginated-document [name], #pagination-container [id], #pagination-container [name], #pagination-container [data-source-anchor-id]'
-        )
+        .querySelectorAll<HTMLElement>(SCROLL_TARGET_SELECTOR)
         .forEach((el) => {
           patchElementScrollIntoView(el, getPagesContainer, patchedElementsRef.current);
         });
     }
   }, [getPagesContainer]);
 
+  const attachShadowObserverIfReady = useCallback(() => {
+    const root = wrapperRef.current;
+    if (!root) return;
+
+    const shadow = getPaginatedShadowRoot(root);
+    if (shadow && shadow !== observedShadowRootRef.current) {
+      shadowObserverRef.current?.disconnect();
+      shadowClickCleanupRef.current?.();
+      observedShadowRootRef.current = shadow;
+
+      const shadowObserver = new MutationObserver(() => {
+        syncDomEnhancementsRef.current();
+      });
+      shadowObserver.observe(shadow, { childList: true, subtree: true });
+      shadowObserverRef.current = shadowObserver;
+
+      // Patch footnote/anchor targets synchronously before PaginatedDocument's bubble handler scrolls them
+      const handleShadowClick = () => {
+        patchScrollTargets();
+      };
+      shadow.addEventListener('click', handleShadowClick, true);
+      shadowClickCleanupRef.current = () => {
+        shadow.removeEventListener('click', handleShadowClick, true);
+      };
+    }
+  }, [patchScrollTargets]);
+
   const syncDomEnhancements = useCallback(() => {
     const root = wrapperRef.current;
     if (!root) return;
 
     localizeToolbarControls(root);
+    attachShadowObserverIfReady();
     patchScrollTargets();
 
     const page1 = findFirstPageElement(root);
@@ -347,29 +302,30 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     }
 
     measureSinglePageHeight();
-  }, [measureSinglePageHeight, patchScrollTargets]);
+  }, [attachShadowObserverIfReady, measureSinglePageHeight, patchScrollTargets]);
+
+  useEffect(() => {
+    syncDomEnhancementsRef.current = syncDomEnhancements;
+  }, [syncDomEnhancements]);
 
   // Observe both light DOM (.rdv-toolbar, .rdv-pages, .rdv-paginated-document) and
-  // PaginatedDocument's open shadowRoot where [data-page-number] elements are mounted.
+  // PaginatedDocument's nested open shadowRoot where [data-page-number] elements are mounted.
   useEffect(() => {
     const root = wrapperRef.current;
     if (!root) return;
 
-    const attachShadowObserverIfReady = () => {
-      const shadow = getPaginatedShadowRoot(root);
-      if (shadow && shadow !== observedShadowRootRef.current) {
-        shadowObserverRef.current?.disconnect();
-        observedShadowRootRef.current = shadow;
-        const shadowObserver = new MutationObserver(() => {
-          syncDomEnhancements();
-        });
-        shadowObserver.observe(shadow, { childList: true, subtree: true });
-        shadowObserverRef.current = shadowObserver;
-      }
+    // Capture-phase hook ensures scrollIntoView patches exist before React's bubble handlers fire
+    const syncScrollTargetsBeforeAction = () => {
+      attachShadowObserverIfReady();
+      patchScrollTargets();
     };
 
+    root.addEventListener('pointerdown', syncScrollTargetsBeforeAction, true);
+    root.addEventListener('click', syncScrollTargetsBeforeAction, true);
+    root.addEventListener('change', syncScrollTargetsBeforeAction, true);
+    root.addEventListener('keydown', syncScrollTargetsBeforeAction, true);
+
     syncDomEnhancements();
-    attachShadowObserverIfReady();
 
     const rootObserver = new MutationObserver(() => {
       attachShadowObserverIfReady();
@@ -386,16 +342,22 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     }
 
     return () => {
+      root.removeEventListener('pointerdown', syncScrollTargetsBeforeAction, true);
+      root.removeEventListener('click', syncScrollTargetsBeforeAction, true);
+      root.removeEventListener('change', syncScrollTargetsBeforeAction, true);
+      root.removeEventListener('keydown', syncScrollTargetsBeforeAction, true);
       rootObserver.disconnect();
       shadowObserverRef.current?.disconnect();
       shadowObserverRef.current = null;
+      shadowClickCleanupRef.current?.();
+      shadowClickCleanupRef.current = null;
       observedShadowRootRef.current = null;
       pageResizeObserverRef.current?.disconnect();
       pageResizeObserverRef.current = null;
       page1Ref.current = null;
       containerObserver?.disconnect();
     };
-  }, [measureSinglePageHeight, syncDomEnhancements]);
+  }, [attachShadowObserverIfReady, measureSinglePageHeight, patchScrollTargets, syncDomEnhancements]);
 
   // Preserve .rdv-pages scroll offset across keep-alive tab switches and re-measure when visible
   useEffect(() => {

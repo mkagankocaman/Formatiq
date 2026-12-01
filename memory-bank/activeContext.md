@@ -1,8 +1,8 @@
 # Active Context: Formatiq
 
 ## Mevcut Odak (Current Focus)
-* Önizleme ergonomisi, tekil paylaşımlı WASM Worker (`DocxPreviewProvider` + `warmDocxodusRuntime`), OpenXML algılama doğruluğu, `01–06` kategori ve 27 alanlık ölçüm hizalaması, düzeltme sonrası canlı `Orijinal`/`Düzeltilmiş` denetim geçişi, marka ikonu restorasyonu, senkron `LegalModal` kontrolü ve `.docx` dosya doğrulama güncellemeleri tamamlandı.
-* `npm run lint` (`tsc --noEmit`: 0 hata), `npm test` (`24/24` test, `5` paket, `0` hata, `0` atlanan, `530.51ms`) ve `npm run build` (`vite build`: `4.77s`, `index` `471.22 kB` / gzip `134.45 kB`, `DocxPreviewProvider` `430.03 kB` / gzip `125.44 kB`, `DocxDocumentViewer` `8.71 kB` / gzip `3.50 kB`) doğrulandı.
+* `react-docxodus-viewer` içindeki `PaginatedDocument` bileşeninin `.rdv-paginated-document` altındaki iç çocuk `<div>` üzerinde asenkron oluşturduğu `ShadowRoot` nedeniyle çalışmayan sayfa içi `scrollIntoView` izolasyonu (`src/features/viewer/viewerDomUtils.ts`, `DocxDocumentViewer.tsx`) düzeltildi ve yakalama aşaması (capture-phase) dinleyicileriyle yarış durumu giderildi.
+* `npm run lint` (`tsc --noEmit`: 0 hata), `npm test` (`27/27` test, `6` paket, `0` hata, `0` atlanan, `367.81ms`) ve `npm run build` (`vite build`: `3.40s`, `DocxDocumentViewer` `9.55 kB` / gzip `3.69 kB`) doğrulandı.
 * Canlı tarayıcı (headless/görsel) UI doğrulaması sandbox ortamında Playwright/Chromium kurulu olmadığı için çalıştırılmadı; kullanıcının `npm run dev` ile manuel görsel kontrolünü bekliyor.
 
 ---
@@ -15,7 +15,7 @@
 
 ### 2. Paylaşımlı `DocxPreviewProvider`, Tam Tek Sayfa Yüksekliği & İç Scroll Kilidi
 - **Paylaşımlı Tekil Worker & Ön-Isıtma (`src/features/viewer/DocxPreviewProvider.tsx`, `src/features/viewer/index.ts`, `src/features/audit/DocumentAuditView.tsx`):** `DocxPreviewProvider` (`HasSharedDocxodusProviderContext` + `resolveDocxodusWasmBasePath()` + `warmDocxodusRuntime()`) eklendi; `DocumentAuditView.tsx` içinde `React.lazy()` + `<Suspense>` ile `Orijinal` ve `Düzeltilmiş` önizleyicileri tek WASM Worker altında birleştirildi ve belge yüklendiğinde `requestIdleCallback` / `setTimeout` ile arka planda ön-ısıtma eklendi.
-- **Dinamik Tek Sayfa Yüksekliği & Dış Scroll Kilidi (`src/features/viewer/DocxDocumentViewer.tsx`, `src/index.css`):** Sabit `72dvh` sınırı (`--rdv-max-height: none`) kaldırılarak `[data-page-number="1"]` yüksekliği (shadowRoot/light DOM) + `.rdv-toolbar` + `.rdv-pages` dolgusu dinamik ölçüldü; `[data-page-number]` ve iç bağlantıların `scrollIntoView` metodu yamalanarak kaydırma yalnızca `.rdv-pages` içine kilitlendi (ilk ileri/geri tıklamada dış `<main>` kayması engellendi).
+- **Dinamik Tek Sayfa Yüksekliği & Dış Scroll Kilidi (`src/features/viewer/DocxDocumentViewer.tsx`, `src/features/viewer/viewerDomUtils.ts`, `src/index.css`):** `getPaginatedShadowRoot()` `.rdv-paginated-document` altındaki tüm düğümlerde gerçek açık `shadowRoot`'u bulacak şekilde güncellendi; `findFirstPageElement()` `[inert]` sahneleme kopyalarını atlayacak şekilde sertleştirildi ve `wrapperRef` ile `shadowRoot` üzerinde `pointerdown`/`click`/`change`/`keydown` capture dinleyicileri eklenerek ileri/geri ok tuşları ve `#` bağlantılarının yalnızca `.rdv-pages` içinde kaydırma yapması garanti altına alındı.
 - **Tam Ekran, Sade Bar & Türkçe Yerelleştirme:** `showSettingsButton={false}`, `showUploadButton={false}`, `showRevisionsTab={false}`, `fitMode="page-width"` ayarlandı; `Tam Ekran` (`Maximize2`/`Minimize2`, `ESC`, `100dvh`) eklendi ve araç çubuğu ipuçları Türkçeleştirildi.
 
 ### 3. OpenXML Algılama Doğruluğu, `01–06` Tutarlılık & Canlı Düzeltilmiş Denetim
