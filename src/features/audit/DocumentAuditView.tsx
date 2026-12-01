@@ -39,6 +39,7 @@ import {
   CATEGORY_LABELS,
 } from './components';
 
+const DocxPreviewProvider = lazy(() => import('../viewer/DocxPreviewProvider'));
 const DocxDocumentViewer = lazy(() => import('../viewer/DocxDocumentViewer'));
 
 const PreviewLoadingFallback: React.FC = () => (
@@ -279,12 +280,21 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     setPreviewMode('single');
   }, [store.docxSource]);
 
-  // Idle pre-warm DocxDocumentViewer chunk once a document is loaded
+  // Idle pre-warm DocxPreviewProvider, DocxDocumentViewer, and WASM runtime bootstrap once a document is loaded
   useEffect(() => {
     if (!store.docxSource || typeof window === 'undefined') return;
+    let cancelled = false;
 
     const preloadViewer = () => {
-      void import('../viewer/DocxDocumentViewer');
+      void import('../viewer/DocxPreviewProvider')
+        .then((mod) => {
+          if (!cancelled) {
+            return mod.warmDocxodusRuntime?.();
+          }
+          return undefined;
+        })
+        .catch(() => {});
+      void import('../viewer/DocxDocumentViewer').catch(() => {});
     };
 
     const win = window as Window & {
@@ -295,12 +305,16 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     if (typeof win.requestIdleCallback === 'function') {
       const idleId = win.requestIdleCallback(preloadViewer, { timeout: 1500 });
       return () => {
+        cancelled = true;
         win.cancelIdleCallback?.(idleId);
       };
     }
 
     const timerId = globalThis.setTimeout(preloadViewer, 800);
-    return () => globalThis.clearTimeout(timerId);
+    return () => {
+      cancelled = true;
+      globalThis.clearTimeout(timerId);
+    };
   }, [store.docxSource]);
 
   // Mount preview once the user visits the preview tab and keep it alive across tab changes
@@ -834,6 +848,14 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     }
   };
 
+  const isSplitPreview = previewMode === 'split' && Boolean(store.fixedDocxBlob);
+  const isPreviewTabActive = store.activeMainTab === 'preview';
+  const isOriginalSlotVisible =
+    isSplitPreview || !store.fixedDocxBlob || store.activeDocVersion === 'original';
+  const isFixedSlotVisible =
+    Boolean(store.fixedDocxBlob) &&
+    (isSplitPreview || store.activeDocVersion === 'fixed');
+
   return (
     <div className="flex-1 px-3.5 py-3.5 sm:px-6 lg:px-8 space-y-4 max-w-5xl mx-auto w-full">
       {!hasFile ? (
@@ -1091,77 +1113,62 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
             <MetricsComparison metrics={comparisonMetrics} />
           )}
 
-          {/* Sekme 3: Belge Önizleme (React.lazy + Keep-Alive) */}
+          {/* Sekme 3: Belge Önizleme (React.lazy + Keep-Alive + Tek Paylaşılan WASM Worker) */}
           {hasOpenedPreview && store.docxSource && (
             <div
-              className={store.activeMainTab === 'preview' ? 'block space-y-3' : 'hidden'}
-              aria-hidden={store.activeMainTab !== 'preview'}
+              className={isPreviewTabActive ? 'block space-y-3' : 'hidden'}
+              aria-hidden={!isPreviewTabActive}
             >
               <Suspense fallback={<PreviewLoadingFallback />}>
-                {/* Mobilde alt alta, masaüstünde yan yana karşılaştırma */}
-                {previewMode === 'split' && store.fixedDocxBlob ? (
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400 px-1">
-                        Orijinal Belge
-                      </div>
-                      <DocxDocumentViewer
-                        fileOrUrlOrBuffer={store.docxSource}
-                        fileName={store.fileName || 'Orijinal.docx'}
-                        isActive={store.activeMainTab === 'preview' && previewMode === 'split'}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400 px-1">
-                        Düzeltilmiş Belge
-                      </div>
-                      <DocxDocumentViewer
-                        fileOrUrlOrBuffer={store.fixedDocxBlob}
-                        fileName={store.fixedFileName || 'Duzeltilmis.docx'}
-                        onDownloadDocx={handleDownloadFixedDocx}
-                        isActive={store.activeMainTab === 'preview' && previewMode === 'split'}
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    {/* Orijinal ve Düzeltilmiş örnekleri ayrı DOM yuvalarında kalıcı tut */}
+                <DocxPreviewProvider>
+                  {/* Mobilde alt alta, masaüstünde yan yana karşılaştırma; Orijinal ve Düzeltilmiş örnekleri kalıcı tut */}
+                  <div className={isSplitPreview ? 'grid grid-cols-1 lg:grid-cols-2 gap-4' : 'space-y-0'}>
                     <div
                       className={
-                        !store.fixedDocxBlob || store.activeDocVersion === 'original'
-                          ? 'block'
+                        isOriginalSlotVisible
+                          ? isSplitPreview
+                            ? 'space-y-1.5 min-w-0'
+                            : 'block'
                           : 'hidden'
                       }
                     >
+                      {isSplitPreview && (
+                        <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400 px-1">
+                          Orijinal Belge
+                        </div>
+                      )}
                       <DocxDocumentViewer
                         fileOrUrlOrBuffer={store.docxSource}
                         fileName={store.fileName || 'Belge.docx'}
-                        isActive={
-                          store.activeMainTab === 'preview' &&
-                          previewMode === 'single' &&
-                          (!store.fixedDocxBlob || store.activeDocVersion === 'original')
-                        }
+                        isActive={isPreviewTabActive && isOriginalSlotVisible}
                       />
                     </div>
 
                     {store.fixedDocxBlob && (
                       <div
-                        className={store.activeDocVersion === 'fixed' ? 'block' : 'hidden'}
+                        className={
+                          isFixedSlotVisible
+                            ? isSplitPreview
+                              ? 'space-y-1.5 min-w-0'
+                              : 'block'
+                            : 'hidden'
+                        }
                       >
+                        {isSplitPreview && (
+                          <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400 px-1">
+                            Düzeltilmiş Belge
+                          </div>
+                        )}
                         <DocxDocumentViewer
                           fileOrUrlOrBuffer={store.fixedDocxBlob}
                           fileName={store.fixedFileName || 'Duzeltilmis.docx'}
                           onDownloadDocx={handleDownloadFixedDocx}
-                          isActive={
-                            store.activeMainTab === 'preview' &&
-                            previewMode === 'single' &&
-                            store.activeDocVersion === 'fixed'
-                          }
+                          isActive={isPreviewTabActive && isFixedSlotVisible}
                         />
                       </div>
                     )}
-                  </>
-                )}
+                  </div>
+                </DocxPreviewProvider>
               </Suspense>
             </div>
           )}

@@ -1,30 +1,38 @@
 # Active Context: Formatiq
 
 ## Mevcut Odak (Current Focus)
-* Tamamen mobil odaklı (mobile-first) boyut/konumlandırma dönüşümü, mükerrer `"Kurallar"` butonlarının temizlenmesi, elle yazılmış önizleme kabuğunun silinip hazır **`react-docxodus-viewer`** (`<DocumentViewer />`, `react-docxodus-viewer/viewer`) paketine geçilmesi ve `React.lazy` ile ana JS paketinin ~454 kB (`gzip: ~129 kB`) seviyesine hafifletilmesi tamamlandı.
-* `npm run lint` (`tsc --noEmit`), `npm test` (16/16 test) ve `npm run build` (`vite build`) 0 hata ile doğrulandı; canlı tarayıcı görsel testi kullanıcıya bırakıldı.
+* Önizleme ergonomisi, tekil paylaşımlı WASM Worker (`DocxPreviewProvider` + `warmDocxodusRuntime`), OpenXML algılama doğruluğu, `01–06` kategori ve 27 alanlık ölçüm hizalaması, düzeltme sonrası canlı `Orijinal`/`Düzeltilmiş` denetim geçişi, marka ikonu restorasyonu, senkron `LegalModal` kontrolü ve `.docx` dosya doğrulama güncellemeleri tamamlandı.
+* `npm run lint` (`tsc --noEmit`: 0 hata), `npm test` (`24/24` test, `5` paket, `0` hata, `0` atlanan, `530.51ms`) ve `npm run build` (`vite build`: `4.77s`, `index` `471.22 kB` / gzip `134.45 kB`, `DocxPreviewProvider` `430.03 kB` / gzip `125.44 kB`, `DocxDocumentViewer` `8.71 kB` / gzip `3.50 kB`) doğrulandı.
+* Canlı tarayıcı (headless/görsel) UI doğrulaması sandbox ortamında Playwright/Chromium kurulu olmadığı için çalıştırılmadı; kullanıcının `npm run dev` ile manuel görsel kontrolünü bekliyor.
 
 ---
 
 ## Son Değişiklikler ve Geliştirmeler (Recent Changes)
 
-### 1. Hazır `react-docxodus-viewer` Entegrasyonu & Sayfalama Düzeltmesi
-- **Özel Kabuğun Silinmesi:** `@extend-ai/react-docx` bağımlılığı ve elle yazılmış 415 satırlık `src/components/extend/docx-viewer.tsx` kabuğu tamamen kaldırıldı.
-- **Hazır Bileşen (`src/features/viewer/DocxDocumentViewer.tsx`):** `react-docxodus-viewer/viewer` paketinden `<DocumentViewer />` ve `<DocxodusProvider />` doğrudan bağlandı. Sayfa ileri/geri ve sayfa numarasına atlama işlemleri artık kütüphanenin kendi yerleşik `[data-page-number]` motoruyla çalışıyor; indirme aksiyonu `toolbarActions` aracılığıyla yerleşik araç çubuğuna eklendi.
-- **Tembel Yükleme & Statik WASM:** `DocxDocumentViewer`, `DocumentAuditView.tsx` içinde `React.lazy()` + `<Suspense>` ile ayrıldı (`DocxDocumentViewer` chunk'ı: `431.34 kB` / `gzip: 125.96 kB`, yalnızca **Önizleme** açıldığında yüklenir). `package.json` `predev`/`prebuild` betikleriyle `rdv-copy-runtime public/docxodus` çalıştırılıyor ve `public/docxodus/` `.gitignore` içine alındı.
-- **Keep-Alive + Beyaz Kağıt:** `hasOpenedPreview` ve `.rdv-pages` kaydırma pozisyonu koruma mantığı korundu; `src/index.css` içinde `.formatiq-docxodus-host` ile araç çubuğu `zinc` açık/koyu temaya uyarlanırken kâğıt yüzeyi `color-scheme: light` ile sabitlendi.
+### 1. Marka İkonu, Sade Üst Bar & Senkron Yasal Modal
+- **Lacivert Logo & Sade Başlık (`src/components/layout/Navbar.tsx`):** Sol üst logo kutusu `public/favicon.svg` ile uyumlu `bg-gradient-to-tr from-[#1d4ed8] to-[#0f172a] text-white shadow-xs` görünümüne döndürüldü; `"Formatiq"` yanındaki `"Word (.docx) Biçim Denetimi"` alt başlığı kaldırıldı.
+- **Sıfır Kare Yasal Sekme Geçişi (`src/features/legal/LegalModal.tsx`, `src/App.tsx`):** `LegalModal` içindeki `useEffect` sekme senkronizasyonu kaldırılarak `activeDocId` ve `onSelectDocId` doğrudan `App.tsx` tarafından senkron kontrol edildi; Gizlilik / Kullanım Koşulları / Yasal Uyarı açılışındaki 1 karelik `KVKK` sıçraması giderildi.
 
-### 2. %100 Mobil Odaklı (Mobile-First) Arayüz & Ergonomi
-- **Tekil Kurallar Butonu & Üst Bar (`Navbar.tsx`, `ThemeToggle.tsx`):** Üst bar `h-14`, mobil `"Kurallar"` butonu `h-10`, Gizlilik ikonu `w-10 h-10`, Tema seçici `h-10` ve açılır menü satırları `min-h-11` yapıldı. Belge kartı ve boş kural durumundaki mükerrer `"Kurallar"` butonları kaldırıldı.
-- **Mobil Kural Formları (`RuleBuilderPanel.tsx`, `SwitchToggle.tsx`, tüm kural formları):** Tüm `<input>` ve `<select>` elemanları **`h-11 px-3 text-base`** (`44px` yükseklik, `16px` font — iOS otomatik yakınlaştırma engeli) boyutuna çekildi; sıkışan 3 sütunlu sayı ızgaraları `grid-cols-2 sm:grid-cols-3` oldu; `SwitchToggle` büyütüldü (`h-6 w-11`); mobil alt barda `env(safe-area-inset-bottom)` destekli `h-11` `"Belgeye Dön"` butonu eklendi.
-- **Mobil Çalışma Alanı (`DocumentAuditView.tsx`, `AuditTabsNav.tsx`, `AuditIssuesList.tsx`, `AuditIssueCard.tsx`, `MetricsComparison.tsx`, `DocumentUploadArea.tsx`):** `AuditTabsNav` ekran genişliğini kaplayan 3 eşit sütuna (`grid-cols-3`, `h-11`) çevrildi; belge kartında ana aksiyon tam genişlikli (`w-full h-11`) hale getirildi; hata rozetleri mobilde alta kırılacak (`flex-wrap break-all`) şekilde düzenlendi; `Ölçümler` yatay kaydırılabilir tablo olarak korundu ve `Karşılaştır` modu mobilde alt alta iki önizleyici (`grid-cols-1 lg:grid-cols-2`) olarak ayarlandı.
+### 2. Paylaşımlı `DocxPreviewProvider`, Tam Tek Sayfa Yüksekliği & İç Scroll Kilidi
+- **Paylaşımlı Tekil Worker & Ön-Isıtma (`src/features/viewer/DocxPreviewProvider.tsx`, `src/features/viewer/index.ts`, `src/features/audit/DocumentAuditView.tsx`):** `DocxPreviewProvider` (`HasSharedDocxodusProviderContext` + `resolveDocxodusWasmBasePath()` + `warmDocxodusRuntime()`) eklendi; `DocumentAuditView.tsx` içinde `React.lazy()` + `<Suspense>` ile `Orijinal` ve `Düzeltilmiş` önizleyicileri tek WASM Worker altında birleştirildi ve belge yüklendiğinde `requestIdleCallback` / `setTimeout` ile arka planda ön-ısıtma eklendi.
+- **Dinamik Tek Sayfa Yüksekliği & Dış Scroll Kilidi (`src/features/viewer/DocxDocumentViewer.tsx`, `src/index.css`):** Sabit `72dvh` sınırı (`--rdv-max-height: none`) kaldırılarak `[data-page-number="1"]` yüksekliği (shadowRoot/light DOM) + `.rdv-toolbar` + `.rdv-pages` dolgusu dinamik ölçüldü; `[data-page-number]` ve iç bağlantıların `scrollIntoView` metodu yamalanarak kaydırma yalnızca `.rdv-pages` içine kilitlendi (ilk ileri/geri tıklamada dış `<main>` kayması engellendi).
+- **Tam Ekran, Sade Bar & Türkçe Yerelleştirme:** `showSettingsButton={false}`, `showUploadButton={false}`, `showRevisionsTab={false}`, `fitMode="page-width"` ayarlandı; `Tam Ekran` (`Maximize2`/`Minimize2`, `ESC`, `100dvh`) eklendi ve araç çubuğu ipuçları Türkçeleştirildi.
 
-### 3. Çekirdek OpenXML Algılama ve Tam Kapsamlı AutoFixer
-- Ortak başlık/run sınıflandırıcı (`headingClassifier.ts`), paragraf tutarlılığı (`openXmlParser.ts`, `typographyChecker.ts`) ve `docxAutoFixer.ts` 16/16 testle korundu.
+### 3. OpenXML Algılama Doğruluğu, `01–06` Tutarlılık & Canlı Düzeltilmiş Denetim
+- **Parser & Auditor İyileştirmeleri (`src/core/parser/styleResolver.ts`, `openXmlParser.ts`, `src/core/auditor/numberingChecker.ts`, `typographyChecker.ts`, `src/test/accuracyImprovements.spec.ts`):**
+  - `styleResolver.ts`: `getDirectChildElement` ile `<w:tblStylePr>`, `<w:pPrChange>` ve `<w:rPrChange>` sızıntıları izole edildi; `styleId` çakışmasında paragraf stiline öncelik verildi.
+  - `openXmlParser.ts`: `exact`/`atLeast` satır aralığı `effectiveFontSizePt * 20` ile hesaplandı; başlık italik tespiti `italicCharWeight`/`nonItalicCharWeight` ağırlıklandırmasına geçirildi; tablo/şekil başlık puntoları (`tableCaptionSizeCharCount` vs `figureCaptionSizeCharCount`) ayrıldı; blok alıntılarda ilk öğe yerine tüm blok alıntıların baskın değerleri hesaplandı.
+  - `numberingChecker.ts` & `typographyChecker.ts`: `hide_on_first_page.exact === false` için ilk sayfa görünürlük denetimi (`page_number_first_page_hidden_warn` / `page_number_first_page_shown_ok`) eklendi; blok alıntı maddeleri `'visuals'` kategorisine alındı ve dipnot `lineSpacing` toleransı (`0.06`) hizalandı.
+  - `accuracyImprovements.spec.ts` ile 8 yeni doğruluk testi eklendi (toplam `24/24` test, `5` paket).
+- **`.docx` Doğrulama, Uygulama İçi Uyarı & Canlı Sonuçlar (`src/store/useDocumentStore.ts`, `DocumentUploadArea.tsx`, `AuditIssueCard.tsx`, `MetricsComparison.tsx`, `DocumentAuditView.tsx`):**
+  - Yalnızca `.docx` kabul edildi; `.doc` veya bozuk dosyalarda store `errorMessage` üzerinden kapatılabilir Türkçe uyarı kutuları gösterildi (0 `alert()`).
+  - `MetricsComparison.tsx` ve `AuditIssueCard.tsx` `01–06` kategori başlıklarında eşitlendi; `DocumentAuditView.tsx` tüm 27 kural alanını gruplu tabloya ekledi.
+  - `handleAutoFix` sonrası üretilen `fixedBlob` yeniden ayrıştırılarak (`fixedFileDetails`, `fixedDocumentText`) Rapor ve Ölçümler sekmelerinde canlı `Orijinal` / `Düzeltilmiş` geçişi sağlandı.
 
 ---
 
 ## Aktif Kararlar ve İlkeler
-1. **Tam Doğrulama (Round-Trip Verification):** AutoFixer sonrası üretilen `.docx` belgesi tekrar `parseDocxFile` + `runDocumentAuditEngine` ile denetlendiğinde 0 kritik ve 0 uyarı vermelidir.
-2. **Önce Mobil & Hafiflik:** Dokunma hedefleri minimum `40–44px`, form fontları `16px` tutulur; ağır önizleyici bağımlılıkları `React.lazy` ile ana paketten ayrı tutulur.
+1. **Tam Doğrulama (Round-Trip Verification):** AutoFixer sonrası üretilen `.docx` belgesi `AuditService.parseDocx` + `computeAuditReport` ile yeniden değerlendirilip kullanıcıya canlı `Düzeltilmiş` sekmesinde gösterilir.
+2. **Önce Mobil, Tekil Worker & Hafiflik:** Ağır WASM önizleyici modülleri `React.lazy` ile ayrılır ve tüm önizleme slotları tek bir `<DocxPreviewProvider>` Worker'ı paylaşır.
 3. **Kağıt Doğruluğu:** Word önizleme kâğıdı arayüz temasından bağımsız olarak daima beyaz A4 kalır.
+4. **Görsel Tarayıcı Doğrulaması:** Sandbox ortamında headless browser bulunmadığı için son görsel doğrulama kullanıcının yerel `npm run dev` oturumuna bırakılmıştır.
