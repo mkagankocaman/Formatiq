@@ -71,6 +71,8 @@ html.theme-transitioning [class*="text-"] {
 .formatiq-docxodus-host .rdv-viewer {
   --rdv-border-radius: 8px;
   --rdv-background: #f4f4f5;
+  --rdv-min-height: 320px;
+  --rdv-max-height: none;
   --rdv-shadow: none;
   --rdv-page-gap: 14px;
   --rdv-toolbar-bg: #fafafa;
@@ -113,6 +115,17 @@ html.theme-transitioning [class*="text-"] {
 .formatiq-docxodus-host .rdv-paginated-document,
 .formatiq-docxodus-host .rdv-paginated-document [data-page-number] {
   color-scheme: light;
+}
+
+/* Fullscreen viewer fills 100dvh viewport without outer border or corner rounding */
+.formatiq-docxodus-host.formatiq-docxodus-fullscreen .rdv-viewer {
+  --rdv-border-radius: 0px;
+  --rdv-height: 100%;
+  --rdv-min-height: 100%;
+  --rdv-max-height: none;
+  height: 100% !important;
+  width: 100%;
+  border: none;
 }
 
 @media (max-width: 640px) {
