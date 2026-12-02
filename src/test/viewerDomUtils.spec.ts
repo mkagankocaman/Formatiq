@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computePageAnchoredScrollTarget,
+  computeZoomPreviewTransform,
   ensureShadowZoomLayoutStyle,
   findAnchorPageElement,
   findFirstPageElement,
@@ -369,5 +370,88 @@ describe('viewerDomUtils', () => {
     });
 
     assert.deepEqual(zoomOutClamped, { scrollLeft: 0, scrollTop: 0 });
+  });
+
+  it('computeZoomPreviewTransform pins center, centers zoomed-out sheets, preserves multi-page cursor, and clamps edges', () => {
+    // 1. Center zoom-in 100% -> 120% inside 840x1140 viewport
+    const centerIn = computeZoomPreviewTransform({
+      scaleRatio: 1.2,
+      contentWidth: 840,
+      contentHeight: 1140,
+      clientWidth: 840,
+      clientHeight: 1140,
+      baseScrollLeft: 0,
+      baseScrollTop: 0,
+      localFocalX: 420,
+      localFocalY: 570,
+      targetViewX: 420,
+      targetViewY: 570,
+    });
+    assert.deepEqual(centerIn, { tx: -84, ty: -114, scale: 1.2 });
+
+    // 2. Zoom-out 100% -> 80% on single page fitting viewport (centers X, pins top Y=0)
+    const zoomOutSingle = computeZoomPreviewTransform({
+      scaleRatio: 0.8,
+      contentWidth: 840,
+      contentHeight: 1140,
+      clientWidth: 840,
+      clientHeight: 1140,
+      baseScrollLeft: 0,
+      baseScrollTop: 0,
+      localFocalX: 420,
+      localFocalY: 570,
+      targetViewX: 420,
+      targetViewY: 570,
+    });
+    assert.deepEqual(zoomOutSingle, { tx: 84, ty: 0, scale: 0.8 });
+
+    // 3. Multi-page cursor zoom 100% -> 130% on Page 3 with baseScrollTop=2400
+    const multiPageCursor = computeZoomPreviewTransform({
+      scaleRatio: 1.3,
+      contentWidth: 840,
+      contentHeight: 5000,
+      clientWidth: 840,
+      clientHeight: 900,
+      baseScrollLeft: 0,
+      baseScrollTop: 2400,
+      localFocalX: 200,
+      localFocalY: 2700, // baseScrollTop (2400) + targetViewY (300)
+      targetViewX: 200,
+      targetViewY: 300,
+    });
+    // tx = 0 + 200 - 200 * 1.3 = -60
+    // ty = 2400 + 300 - 2700 * 1.3 = 2700 - 3510 = -810
+    assert.deepEqual(multiPageCursor, { tx: -60, ty: -810, scale: 1.3 });
+
+    // 4. Edge clamping near top-left and bottom-right boundaries
+    const topLeftClamp = computeZoomPreviewTransform({
+      scaleRatio: 1.5,
+      contentWidth: 840,
+      contentHeight: 1140,
+      clientWidth: 840,
+      clientHeight: 1140,
+      baseScrollLeft: 0,
+      baseScrollTop: 0,
+      localFocalX: 10,
+      localFocalY: 10,
+      targetViewX: 20, // +5px overshoot past left/top edge if unclamped
+      targetViewY: 20,
+    });
+    assert.deepEqual(topLeftClamp, { tx: 0, ty: 0, scale: 1.5 });
+
+    const bottomRightClamp = computeZoomPreviewTransform({
+      scaleRatio: 1.5,
+      contentWidth: 840,
+      contentHeight: 1140,
+      clientWidth: 840,
+      clientHeight: 1140,
+      baseScrollLeft: 0,
+      baseScrollTop: 0,
+      localFocalX: 830,
+      localFocalY: 1130,
+      targetViewX: 810, // minTx = 840 - 1260 = -420, minTy = 1140 - 1710 = -570
+      targetViewY: 1110,
+    });
+    assert.deepEqual(bottomRightClamp, { tx: -420, ty: -570, scale: 1.5 });
   });
 });

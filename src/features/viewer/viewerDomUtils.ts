@@ -120,6 +120,56 @@ export function computePageAnchoredScrollTarget(input: PageAnchoredScrollInput):
   };
 }
 
+export interface PreviewTransformInput {
+  scaleRatio: number;
+  contentWidth: number;
+  contentHeight: number;
+  clientWidth: number;
+  clientHeight: number;
+  baseScrollLeft: number;
+  baseScrollTop: number;
+  localFocalX: number;
+  localFocalY: number;
+  targetViewX: number;
+  targetViewY: number;
+}
+
+/**
+ * Compute GPU compositor `translate3d(tx, ty, 0) scale(r)` (`transform-origin: 0 0`)
+ * clamped to the post-commit scrollable/centered bounds so settling to crisp `style.zoom`
+ * produces zero visual jump.
+ */
+export function computeZoomPreviewTransform(input: PreviewTransformInput): {
+  tx: number;
+  ty: number;
+  scale: number;
+} {
+  const r = input.scaleRatio;
+  const scaledW = input.contentWidth * r;
+  const scaledH = input.contentHeight * r;
+
+  let tx = input.baseScrollLeft + input.targetViewX - input.localFocalX * r;
+  let ty = input.baseScrollTop + input.targetViewY - input.localFocalY * r;
+
+  if (scaledW <= input.clientWidth) {
+    tx = input.baseScrollLeft + (input.clientWidth - scaledW) / 2;
+  } else {
+    const minTx = input.baseScrollLeft + input.clientWidth - scaledW;
+    const maxTx = input.baseScrollLeft;
+    tx = Math.min(maxTx, Math.max(minTx, tx));
+  }
+
+  if (scaledH <= input.clientHeight) {
+    ty = input.baseScrollTop;
+  } else {
+    const minTy = input.baseScrollTop + input.clientHeight - scaledH;
+    const maxTy = input.baseScrollTop;
+    ty = Math.min(maxTy, Math.max(minTy, ty));
+  }
+
+  return { tx, ty, scale: r };
+}
+
 /**
  * Locate the open ShadowRoot created by react-docxodus-viewer's PaginatedDocument.
  * PaginatedDocument mounts an inner wrapper div inside `.rdv-paginated-document`

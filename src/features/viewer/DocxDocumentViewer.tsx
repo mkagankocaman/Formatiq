@@ -33,6 +33,8 @@ const MIN_VIEWER_HEIGHT = 360;
 const MIN_PAGES_VERTICAL_PADDING = 28;
 const PAGE_GAP_PX = 14;
 
+const MemoizedPaginatedDocument = React.memo(PaginatedDocument);
+
 export interface DocxDocumentViewerProps {
   fileOrUrlOrBuffer: File | Blob | string | ArrayBuffer;
   fileName?: string;
@@ -183,6 +185,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
 
   const {
     zoomPercent,
+    committedZoomPercent,
     effectiveScale,
     minZoomPercent,
     maxZoomPercent,
@@ -198,6 +201,8 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
 
   const zoomPercentRef = useRef(zoomPercent);
   zoomPercentRef.current = zoomPercent;
+  const committedZoomPercentRef = useRef(committedZoomPercent);
+  committedZoomPercentRef.current = committedZoomPercent;
 
   // Estimate locked 1-page panel height strictly at 100% (fitScale)
   const estimatedOnePageHeight = useMemo(() => {
@@ -355,12 +360,17 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
     return () => window.clearTimeout(timer);
   }, [isPaginatedReady]);
 
-  // Measure actual 1-page height ONLY when zoomPercent === 100% so outer panel
-  // height stays strictly locked while the user zooms in or out.
+  // Measure actual 1-page height ONLY when both visual & committed zoom are 100%
+  // so outer panel height stays strictly locked while the user zooms in or out.
   const measureSinglePageHeight = useCallback(() => {
     const root = wrapperRef.current;
     if (!root || !isActive || isFullscreen) return;
-    if (Math.abs(zoomPercentRef.current - DEFAULT_ZOOM_PERCENT) >= 0.5) return;
+    if (
+      Math.abs(zoomPercentRef.current - DEFAULT_ZOOM_PERCENT) >= 0.5 ||
+      Math.abs(committedZoomPercentRef.current - DEFAULT_ZOOM_PERCENT) >= 0.5
+    ) {
+      return;
+    }
 
     const toolbarEl = root.querySelector('.formatiq-viewer-toolbar') as HTMLElement | null;
     const toolbarHeight = toolbarEl
@@ -704,10 +714,11 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
         !isPaginatedReadyRef.current || nextTotal !== totalPagesRef.current;
 
       if (!isInitialOrRepaginated) {
-        // Skip heavy DOM scans during 60fps zoom scale updates (DOM nodes are unchanged)
+        // Skip heavy DOM scans during zoom settle updates (DOM nodes are unchanged)
         if (
           measuredHeightRef.current === null &&
-          Math.abs(zoomPercentRef.current - DEFAULT_ZOOM_PERCENT) < 0.5
+          Math.abs(zoomPercentRef.current - DEFAULT_ZOOM_PERCENT) < 0.5 &&
+          Math.abs(committedZoomPercentRef.current - DEFAULT_ZOOM_PERCENT) < 0.5
         ) {
           measureSinglePageHeight();
         }
@@ -758,6 +769,10 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
       handleGoToPage(currentPage + 1);
     }
   }, [currentPage, handleGoToPage, totalPages]);
+
+  const handlePaginationError = useCallback((err: Error) => {
+    setConversionError(err.message || 'Sayfa düzeni oluşturulamadı.');
+  }, []);
 
   const activeError =
     loadError ||
@@ -835,7 +850,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
             style={{ scrollBehavior: 'auto' }}
           >
             {html && (
-              <PaginatedDocument
+              <MemoizedPaginatedDocument
                 html={html}
                 scale={effectiveScale}
                 showPageNumbers={true}
@@ -845,9 +860,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
                 className="rdv-paginated-document"
                 onPaginationComplete={handlePaginationComplete}
                 onPageVisible={handlePageVisible}
-                onError={(err) =>
-                  setConversionError(err.message || 'Sayfa düzeni oluşturulamadı.')
-                }
+                onError={handlePaginationError}
               />
             )}
           </div>

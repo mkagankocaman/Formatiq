@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   computePageAnchoredScrollTarget,
+  computeZoomPreviewTransform,
   findAnchorPageElement,
 } from './viewerDomUtils';
 
@@ -12,6 +13,8 @@ export const ZOOM_STEP_PERCENT = 20;
 const MIN_EFFECTIVE_SCALE = 0.25;
 const MAX_EFFECTIVE_SCALE = 2.5;
 const ZOOM_ANIMATION_MS = 160;
+const WHEEL_GLIDE_MS = 110;
+const WHEEL_SETTLE_MS = 140;
 
 export interface FocalPoint {
   clientX: number;
@@ -49,10 +52,30 @@ interface ContainerFocalAnchor {
 
 type FocalAnchor = PageFocalAnchor | ContainerFocalAnchor;
 
+interface PreviewSession {
+  layerEl: HTMLElement;
+  committedScale: number;
+  baseScrollLeft: number;
+  baseScrollTop: number;
+  contentWidth: number;
+  contentHeight: number;
+  layerLeft0: number;
+  layerTop0: number;
+  localFocalX: number;
+  localFocalY: number;
+  targetViewX: number;
+  targetViewY: number;
+  isViewportCenter: boolean;
+  lastTx: number;
+  lastTy: number;
+  lastRatio: number;
+  anchor: FocalAnchor;
+}
+
 interface PinchState {
   startDistance: number;
   startPercent: number;
-  anchor: FocalAnchor;
+  session: PreviewSession;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -129,12 +152,12 @@ function captureFocalAnchor(
 }
 
 /**
- * 60fps focal-point zoom controller with:
- * - Relative `zoomPercent` (`50%`–`250%`, `100%` = Fit Page Width)
- * - 160ms `requestAnimationFrame` `easeOutCubic` interpolation
- * - Synchronous post-scale scroll anchoring in `useLayoutEffect` (zero frame drift)
- * - Desktop `Ctrl/Cmd + Wheel` cursor-anchored zoom
- * - Mobile two-finger pinch-to-zoom anchored at pinch midpoint
+ * 60fps Two-Phase GPU focal-point zoom controller:
+ * - Phase 1 (Motion): Keeps `<PaginatedDocument scale>` frozen and animates GPU-composited
+ *   `translate3d(...) scale(...)` directly on `.rdv-paginated-document` with zero DOM reflow.
+ * - Phase 2 (Settle): Once motion finishes, commits `committedZoomPercent` a single time
+ *   and atomically clears GPU transform + locks scroll to the exact `[data-page-number]` rect
+ *   inside `useLayoutEffect` on the same paint frame.
  */
 export function useSmoothZoom({
   fitScale,
@@ -142,17 +165,34 @@ export function useSmoothZoom({
   enabled = true,
 }: UseSmoothZoomOptions) {
   const [zoomPercent, setZoomPercent] = useState<number>(DEFAULT_ZOOM_PERCENT);
+  const [committedZoomPercent, setCommittedZoomPercent] = useState<number>(DEFAULT_ZOOM_PERCENT);
 
   const fitScaleRef = useRef(fitScale);
   fitScaleRef.current = fitScale;
 
-  const currentZoomRef = useRef<number>(DEFAULT_ZOOM_PERCENT);
+  const visualZoomRef = useRef<number>(DEFAULT_ZOOM_PERCENT);
   const targetZoomRef = useRef<number>(DEFAULT_ZOOM_PERCENT);
+  const committedZoomRef = useRef<number>(DEFAULT_ZOOM_PERCENT);
+  const displayZoomRef = useRef<number>(DEFAULT_ZOOM_PERCENT);
+
   const rafIdRef = useRef<number | null>(null);
+  const wheelCommitTimerRef = useRef<number | null>(null);
+  const wheelIdleReadyRef = useRef<boolean>(false);
+  const isProgrammaticScrollRef = useRef<boolean>(false);
+
+  const previewSessionRef = useRef<PreviewSession | null>(null);
   const pendingFocalRef = useRef<FocalAnchor | null>(null);
   const pinchStateRef = useRef<PinchState | null>(null);
 
-  const effectiveScale = computeEffectiveScale(fitScale, zoomPercent);
+  const effectiveScale = computeEffectiveScale(fitScale, committedZoomPercent);
+
+  const updateDisplayZoom = useCallback((nextVal: number) => {
+    const rounded = clamp(Math.round(nextVal), MIN_ZOOM_PERCENT, MAX_ZOOM_PERCENT);
+    if (displayZoomRef.current !== rounded) {
+      displayZoomRef.current = rounded;
+      setZoomPercent(rounded);
+    }
+  }, []);
 
   const cancelAnimation = useCallback(() => {
     if (rafIdRef.current !== null) {
@@ -161,113 +201,325 @@ export function useSmoothZoom({
     }
   }, []);
 
-  // Cleanup animation frame on unmount
-  useEffect(() => cancelAnimation, [cancelAnimation]);
+  const cancelWheelCommitTimer = useCallback(() => {
+    if (wheelCommitTimerRef.current !== null) {
+      window.clearTimeout(wheelCommitTimerRef.current);
+      wheelCommitTimerRef.current = null;
+    }
+    wheelIdleReadyRef.current = false;
+  }, []);
 
-  // Apply focal-point scroll correction synchronously after PaginatedDocument
-  // commits its `useLayoutEffect` CSS zoom/transform update on the same paint frame.
-  useLayoutEffect(() => {
-    const anchor = pendingFocalRef.current;
-    if (!anchor || !pagesEl) return;
-    pendingFocalRef.current = null;
+  const clearPreviewTransform = useCallback((explicitLayer?: HTMLElement | null) => {
+    const targetLayer = explicitLayer ?? previewSessionRef.current?.layerEl;
+    if (targetLayer) {
+      targetLayer.style.removeProperty('transform');
+      targetLayer.style.removeProperty('transform-origin');
+      targetLayer.style.removeProperty('will-change');
+    }
+    previewSessionRef.current = null;
+  }, []);
 
-    if (anchor.kind === 'page' && anchor.pageEl.isConnected) {
-      const pageRect = anchor.pageEl.getBoundingClientRect();
-      if (pageRect.width > 0 && pageRect.height > 0) {
-        const pagesRect = pagesEl.getBoundingClientRect();
-        const targetViewX = anchor.isViewportCenter ? pagesEl.clientWidth / 2 : anchor.viewX;
-        const targetViewY = anchor.isViewportCenter ? pagesEl.clientHeight / 2 : anchor.viewY;
+  const ensurePreviewSession = useCallback(
+    (focalPoint?: FocalPoint): PreviewSession | null => {
+      if (!pagesEl || pagesEl.clientWidth <= 0 || pagesEl.clientHeight <= 0) {
+        return null;
+      }
 
-        const { scrollLeft, scrollTop } = computePageAnchoredScrollTarget({
-          pageRectLeft: pageRect.left,
-          pageRectTop: pageRect.top,
-          pageRectWidth: pageRect.width,
-          pageRectHeight: pageRect.height,
-          normX: anchor.normX,
-          normY: anchor.normY,
-          pagesRectLeft: pagesRect.left,
-          pagesRectTop: pagesRect.top,
-          targetViewX,
-          targetViewY,
-          currentScrollLeft: pagesEl.scrollLeft,
-          currentScrollTop: pagesEl.scrollTop,
-          scrollWidth: pagesEl.scrollWidth,
-          clientWidth: pagesEl.clientWidth,
-          scrollHeight: pagesEl.scrollHeight,
-          clientHeight: pagesEl.clientHeight,
-        });
+      const layerEl = pagesEl.querySelector('.rdv-paginated-document') as HTMLElement | null;
+      if (!layerEl) return null;
 
-        pagesEl.scrollLeft = scrollLeft;
-        pagesEl.scrollTop = scrollTop;
+      const pagesRect = pagesEl.getBoundingClientRect();
+      const isViewportCenter = !focalPoint;
+      const viewX = isViewportCenter
+        ? pagesEl.clientWidth / 2
+        : clamp(focalPoint.clientX - pagesRect.left, 0, pagesEl.clientWidth);
+      const viewY = isViewportCenter
+        ? pagesEl.clientHeight / 2
+        : clamp(focalPoint.clientY - pagesRect.top, 0, pagesEl.clientHeight);
+
+      const existing = previewSessionRef.current;
+      if (existing && existing.layerEl === layerEl && layerEl.isConnected) {
+        existing.localFocalX =
+          (pagesRect.left + viewX - existing.layerLeft0 - existing.lastTx) / existing.lastRatio;
+        existing.localFocalY =
+          (pagesRect.top + viewY - existing.layerTop0 - existing.lastTy) / existing.lastRatio;
+        existing.targetViewX = viewX;
+        existing.targetViewY = viewY;
+        existing.isViewportCenter = isViewportCenter;
+        const updatedAnchor = captureFocalAnchor(pagesEl, existing.committedScale, focalPoint);
+        if (updatedAnchor) {
+          existing.anchor = updatedAnchor;
+        }
+        return existing;
+      }
+
+      clearPreviewTransform();
+
+      const committedScale = computeEffectiveScale(fitScaleRef.current, committedZoomRef.current);
+      const anchor = captureFocalAnchor(pagesEl, committedScale, focalPoint);
+      if (!anchor) return null;
+
+      const layerRect = layerEl.getBoundingClientRect();
+      const session: PreviewSession = {
+        layerEl,
+        committedScale,
+        baseScrollLeft: pagesEl.scrollLeft,
+        baseScrollTop: pagesEl.scrollTop,
+        contentWidth: Math.max(pagesEl.clientWidth, pagesEl.scrollWidth),
+        contentHeight: Math.max(pagesEl.clientHeight, pagesEl.scrollHeight),
+        layerLeft0: layerRect.left,
+        layerTop0: layerRect.top,
+        localFocalX: pagesRect.left + viewX - layerRect.left,
+        localFocalY: pagesRect.top + viewY - layerRect.top,
+        targetViewX: viewX,
+        targetViewY: viewY,
+        isViewportCenter,
+        lastTx: 0,
+        lastTy: 0,
+        lastRatio: 1,
+        anchor,
+      };
+      previewSessionRef.current = session;
+      return session;
+    },
+    [clearPreviewTransform, pagesEl]
+  );
+
+  const applyPreviewZoom = useCallback(
+    (session: PreviewSession, visualPercent: number) => {
+      if (!pagesEl) return;
+      const visualScale = computeEffectiveScale(fitScaleRef.current, visualPercent);
+      const ratio = visualScale / session.committedScale;
+
+      const targetViewX = session.isViewportCenter ? pagesEl.clientWidth / 2 : session.targetViewX;
+      const targetViewY = session.isViewportCenter ? pagesEl.clientHeight / 2 : session.targetViewY;
+
+      const { tx, ty, scale } = computeZoomPreviewTransform({
+        scaleRatio: ratio,
+        contentWidth: session.contentWidth,
+        contentHeight: session.contentHeight,
+        clientWidth: pagesEl.clientWidth,
+        clientHeight: pagesEl.clientHeight,
+        baseScrollLeft: session.baseScrollLeft,
+        baseScrollTop: session.baseScrollTop,
+        localFocalX: session.localFocalX,
+        localFocalY: session.localFocalY,
+        targetViewX,
+        targetViewY,
+      });
+
+      session.lastTx = tx;
+      session.lastTy = ty;
+      session.lastRatio = scale;
+
+      session.layerEl.style.transformOrigin = '0 0';
+      session.layerEl.style.willChange = 'transform';
+      session.layerEl.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${scale})`;
+    },
+    [pagesEl]
+  );
+
+  const commitPreviewZoom = useCallback(
+    (finalPercent: number) => {
+      cancelWheelCommitTimer();
+
+      const clamped = clamp(finalPercent, MIN_ZOOM_PERCENT, MAX_ZOOM_PERCENT);
+      const prevScale = computeEffectiveScale(fitScaleRef.current, committedZoomRef.current);
+      const nextScale = computeEffectiveScale(fitScaleRef.current, clamped);
+
+      visualZoomRef.current = clamped;
+      targetZoomRef.current = clamped;
+      updateDisplayZoom(clamped);
+
+      // Zero-delta effectiveScale means useLayoutEffect will not run; clear GPU preview now
+      if (Math.abs(nextScale - prevScale) < 1e-5) {
+        clearPreviewTransform();
+        pendingFocalRef.current = null;
+        committedZoomRef.current = clamped;
+        setCommittedZoomPercent(clamped);
         return;
       }
+
+      if (previewSessionRef.current) {
+        pendingFocalRef.current = previewSessionRef.current.anchor;
+      }
+
+      committedZoomRef.current = clamped;
+      setCommittedZoomPercent(clamped);
+    },
+    [cancelWheelCommitTimer, clearPreviewTransform, updateDisplayZoom]
+  );
+
+  // Flush pending preview cleanly if zoom is disabled mid-gesture (e.g. tab switch)
+  useEffect(() => {
+    if (!enabled && previewSessionRef.current) {
+      cancelAnimation();
+      cancelWheelCommitTimer();
+      pinchStateRef.current = null;
+      commitPreviewZoom(visualZoomRef.current);
+    }
+  }, [cancelAnimation, cancelWheelCommitTimer, commitPreviewZoom, enabled]);
+
+  // Cleanup active GPU preview & timers on unmount or container swap
+  useEffect(() => {
+    return () => {
+      cancelAnimation();
+      cancelWheelCommitTimer();
+      pinchStateRef.current = null;
+      if (previewSessionRef.current) {
+        clearPreviewTransform();
+      }
+    };
+  }, [cancelAnimation, cancelWheelCommitTimer, clearPreviewTransform, pagesEl]);
+
+  // Atomically clear GPU preview transform and lock scroll to exact post-zoom page rect
+  useLayoutEffect(() => {
+    const anchor = pendingFocalRef.current;
+    pendingFocalRef.current = null;
+
+    if (!pagesEl) {
+      clearPreviewTransform();
+      return;
     }
 
-    if (anchor.kind === 'container') {
-      const ratio = effectiveScale / anchor.startScale;
-      const targetViewX = anchor.isViewportCenter ? pagesEl.clientWidth / 2 : anchor.viewX;
-      const targetViewY = anchor.isViewportCenter ? pagesEl.clientHeight / 2 : anchor.viewY;
-      const nextScrollLeft =
-        pagesEl.scrollWidth / 2 + anchor.offsetFromCenterX * ratio - targetViewX;
-      const nextScrollTop = anchor.anchorY * effectiveScale - targetViewY;
+    // Must clear GPU transform BEFORE reading getBoundingClientRect()
+    clearPreviewTransform();
 
-      const maxScrollLeft = Math.max(0, pagesEl.scrollWidth - pagesEl.clientWidth);
-      const maxScrollTop = Math.max(0, pagesEl.scrollHeight - pagesEl.clientHeight);
+    if (!anchor) return;
 
-      pagesEl.scrollLeft = clamp(nextScrollLeft, 0, maxScrollLeft);
-      pagesEl.scrollTop = clamp(nextScrollTop, 0, maxScrollTop);
+    isProgrammaticScrollRef.current = true;
+    try {
+      if (anchor.kind === 'page' && anchor.pageEl.isConnected) {
+        const pageRect = anchor.pageEl.getBoundingClientRect();
+        if (pageRect.width > 0 && pageRect.height > 0) {
+          const pagesRect = pagesEl.getBoundingClientRect();
+          const targetViewX = anchor.isViewportCenter ? pagesEl.clientWidth / 2 : anchor.viewX;
+          const targetViewY = anchor.isViewportCenter ? pagesEl.clientHeight / 2 : anchor.viewY;
+
+          const { scrollLeft, scrollTop } = computePageAnchoredScrollTarget({
+            pageRectLeft: pageRect.left,
+            pageRectTop: pageRect.top,
+            pageRectWidth: pageRect.width,
+            pageRectHeight: pageRect.height,
+            normX: anchor.normX,
+            normY: anchor.normY,
+            pagesRectLeft: pagesRect.left,
+            pagesRectTop: pagesRect.top,
+            targetViewX,
+            targetViewY,
+            currentScrollLeft: pagesEl.scrollLeft,
+            currentScrollTop: pagesEl.scrollTop,
+            scrollWidth: pagesEl.scrollWidth,
+            clientWidth: pagesEl.clientWidth,
+            scrollHeight: pagesEl.scrollHeight,
+            clientHeight: pagesEl.clientHeight,
+          });
+
+          pagesEl.scrollLeft = scrollLeft;
+          pagesEl.scrollTop = scrollTop;
+          return;
+        }
+      }
+
+      if (anchor.kind === 'container') {
+        const ratio = effectiveScale / anchor.startScale;
+        const targetViewX = anchor.isViewportCenter ? pagesEl.clientWidth / 2 : anchor.viewX;
+        const targetViewY = anchor.isViewportCenter ? pagesEl.clientHeight / 2 : anchor.viewY;
+        const nextScrollLeft =
+          pagesEl.scrollWidth / 2 + anchor.offsetFromCenterX * ratio - targetViewX;
+        const nextScrollTop = anchor.anchorY * effectiveScale - targetViewY;
+
+        const maxScrollLeft = Math.max(0, pagesEl.scrollWidth - pagesEl.clientWidth);
+        const maxScrollTop = Math.max(0, pagesEl.scrollHeight - pagesEl.clientHeight);
+
+        pagesEl.scrollLeft = clamp(nextScrollLeft, 0, maxScrollLeft);
+        pagesEl.scrollTop = clamp(nextScrollTop, 0, maxScrollTop);
+      }
+    } finally {
+      isProgrammaticScrollRef.current = false;
     }
-  }, [effectiveScale, pagesEl]);
+  }, [clearPreviewTransform, effectiveScale, pagesEl]);
 
   const animateZoomTo = useCallback(
-    (nextPercent: number, focalPoint?: FocalPoint) => {
+    (
+      nextPercent: number,
+      focalPoint?: FocalPoint,
+      durationMs: number = ZOOM_ANIMATION_MS,
+      commitOnComplete: boolean = true
+    ) => {
       cancelAnimation();
+      if (commitOnComplete) {
+        cancelWheelCommitTimer();
+      }
 
       const clampedTarget = clamp(nextPercent, MIN_ZOOM_PERCENT, MAX_ZOOM_PERCENT);
       targetZoomRef.current = clampedTarget;
+      updateDisplayZoom(clampedTarget);
 
-      const startPercent = currentZoomRef.current;
+      const startPercent = visualZoomRef.current;
       if (Math.abs(clampedTarget - startPercent) < 0.05) {
-        currentZoomRef.current = clampedTarget;
-        setZoomPercent(clampedTarget);
+        visualZoomRef.current = clampedTarget;
+        if (commitOnComplete || wheelIdleReadyRef.current) {
+          commitPreviewZoom(clampedTarget);
+        }
         return;
       }
 
-      const startScale = computeEffectiveScale(fitScaleRef.current, startPercent);
-      const anchor = captureFocalAnchor(pagesEl, startScale, focalPoint);
-
       if (prefersReducedMotion()) {
-        pendingFocalRef.current = anchor;
-        currentZoomRef.current = clampedTarget;
-        setZoomPercent(clampedTarget);
+        clearPreviewTransform();
+        const startScale = computeEffectiveScale(fitScaleRef.current, committedZoomRef.current);
+        pendingFocalRef.current = captureFocalAnchor(pagesEl, startScale, focalPoint);
+        visualZoomRef.current = clampedTarget;
+        committedZoomRef.current = clampedTarget;
+        setCommittedZoomPercent(clampedTarget);
+        return;
+      }
+
+      const session = ensurePreviewSession(focalPoint);
+      if (!session) {
+        visualZoomRef.current = clampedTarget;
+        committedZoomRef.current = clampedTarget;
+        setCommittedZoomPercent(clampedTarget);
         return;
       }
 
       const startTime = performance.now();
+      const safeDuration = Math.max(16, durationMs);
 
       const step = (now: number) => {
         const elapsed = now - startTime;
-        const progress = clamp(elapsed / ZOOM_ANIMATION_MS, 0, 1);
+        const progress = clamp(elapsed / safeDuration, 0, 1);
         const eased = easeOutCubic(progress);
         const nextVal =
           progress >= 1
             ? clampedTarget
             : startPercent + (clampedTarget - startPercent) * eased;
 
-        pendingFocalRef.current = anchor;
-        currentZoomRef.current = nextVal;
-        setZoomPercent(nextVal);
+        visualZoomRef.current = nextVal;
+        applyPreviewZoom(session, nextVal);
 
         if (progress < 1) {
           rafIdRef.current = requestAnimationFrame(step);
         } else {
           rafIdRef.current = null;
+          if (commitOnComplete || wheelIdleReadyRef.current) {
+            commitPreviewZoom(clampedTarget);
+          }
         }
       };
 
       rafIdRef.current = requestAnimationFrame(step);
     },
-    [cancelAnimation, pagesEl]
+    [
+      applyPreviewZoom,
+      cancelAnimation,
+      cancelWheelCommitTimer,
+      clearPreviewTransform,
+      commitPreviewZoom,
+      ensurePreviewSession,
+      pagesEl,
+      updateDisplayZoom,
+    ]
   );
 
   const zoomIn = useCallback(() => {
@@ -287,16 +539,23 @@ export function useSmoothZoom({
   const setZoomImmediate = useCallback(
     (nextPercent: number) => {
       cancelAnimation();
+      cancelWheelCommitTimer();
+      clearPreviewTransform();
+      pinchStateRef.current = null;
       pendingFocalRef.current = null;
+
       const clamped = clamp(nextPercent, MIN_ZOOM_PERCENT, MAX_ZOOM_PERCENT);
-      currentZoomRef.current = clamped;
+      visualZoomRef.current = clamped;
       targetZoomRef.current = clamped;
-      setZoomPercent(clamped);
+      committedZoomRef.current = clamped;
+      displayZoomRef.current = Math.round(clamped);
+      setZoomPercent(Math.round(clamped));
+      setCommittedZoomPercent(clamped);
     },
-    [cancelAnimation]
+    [cancelAnimation, cancelWheelCommitTimer, clearPreviewTransform]
   );
 
-  // Desktop Ctrl/Cmd + Wheel & Mobile two-finger pinch-to-zoom listeners
+  // Desktop Ctrl/Cmd + Wheel, Mobile Pinch-to-Zoom, and Scroll-Interrupt Settle
   useEffect(() => {
     if (!pagesEl || !enabled) return;
 
@@ -304,28 +563,49 @@ export function useSmoothZoom({
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
 
-      cancelAnimation();
-      const startPercent = currentZoomRef.current;
+      const prevTarget = targetZoomRef.current;
       const clampedDelta = clamp(e.deltaY, -120, 120);
-      const nextPercent = clamp(
-        startPercent * Math.exp(-clampedDelta * 0.0025),
+      const nextTarget = clamp(
+        prevTarget * Math.exp(-clampedDelta * 0.0025),
         MIN_ZOOM_PERCENT,
         MAX_ZOOM_PERCENT
       );
-      if (Math.abs(nextPercent - startPercent) < 0.01) {
+
+      if (
+        Math.abs(nextTarget - prevTarget) < 0.01 &&
+        Math.abs(nextTarget - visualZoomRef.current) < 0.01
+      ) {
         return;
       }
 
-      const startScale = computeEffectiveScale(fitScaleRef.current, startPercent);
-      const anchor = captureFocalAnchor(pagesEl, startScale, {
-        clientX: e.clientX,
-        clientY: e.clientY,
-      });
+      if (wheelCommitTimerRef.current !== null) {
+        window.clearTimeout(wheelCommitTimerRef.current);
+      }
+      wheelIdleReadyRef.current = false;
 
-      pendingFocalRef.current = anchor;
-      currentZoomRef.current = nextPercent;
-      targetZoomRef.current = nextPercent;
-      setZoomPercent(nextPercent);
+      animateZoomTo(
+        nextTarget,
+        { clientX: e.clientX, clientY: e.clientY },
+        WHEEL_GLIDE_MS,
+        false
+      );
+
+      wheelCommitTimerRef.current = window.setTimeout(() => {
+        wheelCommitTimerRef.current = null;
+        wheelIdleReadyRef.current = true;
+        if (rafIdRef.current === null) {
+          commitPreviewZoom(targetZoomRef.current);
+        }
+      }, WHEEL_SETTLE_MS);
+    };
+
+    const handleScroll = () => {
+      if (isProgrammaticScrollRef.current) return;
+      if (!previewSessionRef.current || pinchStateRef.current) return;
+
+      cancelAnimation();
+      cancelWheelCommitTimer();
+      commitPreviewZoom(visualZoomRef.current);
     };
 
     const getTouchDistanceAndMidpoint = (t1: Touch, t2: Touch) => {
@@ -340,7 +620,10 @@ export function useSmoothZoom({
 
     const handleTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 2) {
-        pinchStateRef.current = null;
+        if (pinchStateRef.current) {
+          pinchStateRef.current = null;
+          commitPreviewZoom(visualZoomRef.current);
+        }
         return;
       }
 
@@ -351,15 +634,15 @@ export function useSmoothZoom({
       if (distance < 8) return;
 
       cancelAnimation();
-      const startPercent = currentZoomRef.current;
-      const startScale = computeEffectiveScale(fitScaleRef.current, startPercent);
-      const anchor = captureFocalAnchor(pagesEl, startScale, { clientX, clientY });
-      if (!anchor) return;
+      cancelWheelCommitTimer();
+
+      const session = ensurePreviewSession({ clientX, clientY });
+      if (!session) return;
 
       pinchStateRef.current = {
         startDistance: distance,
-        startPercent,
-        anchor,
+        startPercent: visualZoomRef.current,
+        session,
       };
     };
 
@@ -379,32 +662,39 @@ export function useSmoothZoom({
         MIN_ZOOM_PERCENT,
         MAX_ZOOM_PERCENT
       );
-      if (Math.abs(nextPercent - currentZoomRef.current) < 0.01) {
+      if (Math.abs(nextPercent - visualZoomRef.current) < 0.01) {
         return;
       }
 
-      const rect = pagesEl.getBoundingClientRect();
-      const curViewX = clamp(clientX - rect.left, 0, pagesEl.clientWidth);
-      const curViewY = clamp(clientY - rect.top, 0, pagesEl.clientHeight);
+      const pagesRect = pagesEl.getBoundingClientRect();
+      const curViewX = clamp(clientX - pagesRect.left, 0, pagesEl.clientWidth);
+      const curViewY = clamp(clientY - pagesRect.top, 0, pagesEl.clientHeight);
 
-      pendingFocalRef.current = {
-        ...pinch.anchor,
+      pinch.session.targetViewX = curViewX;
+      pinch.session.targetViewY = curViewY;
+      pinch.session.isViewportCenter = false;
+      pinch.session.anchor = {
+        ...pinch.session.anchor,
         viewX: curViewX,
         viewY: curViewY,
         isViewportCenter: false,
       };
-      currentZoomRef.current = nextPercent;
+
+      visualZoomRef.current = nextPercent;
       targetZoomRef.current = nextPercent;
-      setZoomPercent(nextPercent);
+      applyPreviewZoom(pinch.session, nextPercent);
+      updateDisplayZoom(nextPercent);
     };
 
     const handleTouchEnd = (e: TouchEvent) => {
-      if (e.touches.length < 2) {
+      if (e.touches.length < 2 && pinchStateRef.current) {
         pinchStateRef.current = null;
+        commitPreviewZoom(visualZoomRef.current);
       }
     };
 
     pagesEl.addEventListener('wheel', handleWheel, { passive: false });
+    pagesEl.addEventListener('scroll', handleScroll, { passive: true });
     pagesEl.addEventListener('touchstart', handleTouchStart, { passive: true });
     pagesEl.addEventListener('touchmove', handleTouchMove, { passive: false });
     pagesEl.addEventListener('touchend', handleTouchEnd, { passive: true });
@@ -412,16 +702,28 @@ export function useSmoothZoom({
 
     return () => {
       pagesEl.removeEventListener('wheel', handleWheel);
+      pagesEl.removeEventListener('scroll', handleScroll);
       pagesEl.removeEventListener('touchstart', handleTouchStart);
       pagesEl.removeEventListener('touchmove', handleTouchMove);
       pagesEl.removeEventListener('touchend', handleTouchEnd);
       pagesEl.removeEventListener('touchcancel', handleTouchEnd);
       pinchStateRef.current = null;
     };
-  }, [cancelAnimation, enabled, pagesEl]);
+  }, [
+    animateZoomTo,
+    applyPreviewZoom,
+    cancelAnimation,
+    cancelWheelCommitTimer,
+    commitPreviewZoom,
+    enabled,
+    ensurePreviewSession,
+    pagesEl,
+    updateDisplayZoom,
+  ]);
 
   return {
     zoomPercent,
+    committedZoomPercent,
     effectiveScale,
     minZoomPercent: MIN_ZOOM_PERCENT,
     maxZoomPercent: MAX_ZOOM_PERCENT,
