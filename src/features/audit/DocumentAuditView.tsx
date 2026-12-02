@@ -43,9 +43,9 @@ const DocxPreviewProvider = lazy(() => import('../viewer/DocxPreviewProvider'));
 const DocxDocumentViewer = lazy(() => import('../viewer/DocxDocumentViewer'));
 
 const PreviewLoadingFallback: React.FC = () => (
-  <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 h-[60dvh] min-h-[380px] flex flex-col items-center justify-center gap-2.5 p-6">
-    <Loader2 className="w-5 h-5 animate-spin text-zinc-700 dark:text-zinc-300" />
-    <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+  <div className="rounded-lg border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#111620] h-[60dvh] min-h-[380px] flex flex-col items-center justify-center gap-2.5 p-6">
+    <Loader2 className="w-5 h-5 animate-spin text-[#1E3A5F] dark:text-[#7BA3D6]" />
+    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
       Önizleme motoru yükleniyor...
     </span>
   </div>
@@ -280,12 +280,13 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     setPreviewMode('single');
   }, [store.docxSource]);
 
-  // Idle pre-warm DocxPreviewProvider, DocxDocumentViewer, and WASM runtime bootstrap once a document is loaded
+  // Immediately pre-warm DocxPreviewProvider, DocxDocumentViewer, and WASM runtime on next frame once a document is loaded
   useEffect(() => {
     if (!store.docxSource || typeof window === 'undefined') return;
     let cancelled = false;
 
     const preloadViewer = () => {
+      if (cancelled) return;
       void import('../viewer/DocxPreviewProvider')
         .then((mod) => {
           if (!cancelled) {
@@ -297,23 +298,17 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
       void import('../viewer/DocxDocumentViewer').catch(() => {});
     };
 
-    const win = window as Window & {
-      requestIdleCallback?: (cb: IdleRequestCallback, options?: IdleRequestOptions) => number;
-      cancelIdleCallback?: (handle: number) => void;
-    };
-
-    if (typeof win.requestIdleCallback === 'function') {
-      const idleId = win.requestIdleCallback(preloadViewer, { timeout: 1500 });
+    if (typeof window.requestAnimationFrame === 'function') {
+      const rafId = window.requestAnimationFrame(preloadViewer);
       return () => {
         cancelled = true;
-        win.cancelIdleCallback?.(idleId);
+        window.cancelAnimationFrame?.(rafId);
       };
     }
 
-    const timerId = globalThis.setTimeout(preloadViewer, 800);
+    preloadViewer();
     return () => {
       cancelled = true;
-      globalThis.clearTimeout(timerId);
     };
   }, [store.docxSource]);
 
@@ -898,6 +893,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
       {!hasFile ? (
         <DocumentUploadArea
           isUploading={store.isUploading}
+          uploadPhase={store.uploadPhase}
           onFileUpload={store.handleFileUpload}
           onOpenLegal={onOpenLegal}
           errorMessage={store.errorMessage}
@@ -927,15 +923,15 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           )}
 
           {/* Mobil Odaklı Kompakt Belge & Düzeltme Kartı */}
-          <div className="bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 sm:px-4 space-y-3 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-3">
+          <div className="bg-white dark:bg-[#111620] border border-slate-200/90 dark:border-[#232D3F] rounded-lg p-3.5 sm:px-4 space-y-3 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-3">
             <div className="flex items-start sm:items-center justify-between gap-2.5 min-w-0">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-md border bg-[#1E3A5F]/[0.07] text-[#1E3A5F] border-[#1E3A5F]/15 dark:bg-[#284B7A]/20 dark:text-[#9FC0E6] dark:border-[#3A6396]/40 flex items-center justify-center shrink-0">
                   <FileText className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="font-semibold text-sm text-zinc-900 dark:text-zinc-100 truncate max-w-[200px] xs:max-w-xs sm:max-w-sm">
+                    <h3 className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate max-w-[200px] xs:max-w-xs sm:max-w-sm">
                       {store.fileName || 'Belge.docx'}
                     </h3>
                     {isViewingFixed && (
@@ -949,7 +945,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 truncate">
                     {activeFileDetails
                       ? `${activeFileDetails.totalWordCount ?? 0} kelime · ${activeFileDetails.detectedFontFamily} ${activeFileDetails.detectedFontSizePt} pt · ${activeRuleCount} kural`
                       : `${activeRuleCount} kural devrede`}
@@ -961,7 +957,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
               <button
                 type="button"
                 onClick={store.resetDocument}
-                className="sm:hidden w-10 h-10 -mr-1 -mt-1 rounded-md text-zinc-500 hover:text-rose-600 hover:bg-rose-50 dark:text-zinc-400 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                className="sm:hidden w-10 h-10 -mr-1 -mt-1 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-400 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                 title="Farklı bir belge yükle"
                 aria-label="Farklı bir belge yükle"
               >
@@ -975,12 +971,12 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                   type="button"
                   onClick={triggerAutoFix}
                   disabled={store.isFixing || !compiledRules || activeRuleCount === 0}
-                  className="w-full sm:w-auto h-11 sm:h-9 px-4 rounded-md bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-900 text-sm sm:text-xs font-semibold sm:font-medium inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+                  className="w-full sm:w-auto h-11 sm:h-9 px-4 rounded-md bg-[#1E3A5F] hover:bg-[#162C49] text-white dark:bg-[#284B7A] dark:hover:bg-[#315A91] dark:text-white text-sm sm:text-xs font-semibold sm:font-medium inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
                 >
                   {store.isFixing ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Düzeltiliyor...</span>
+                      <span>Belge işleniyor...</span>
                     </>
                   ) : (
                     <>
@@ -998,10 +994,10 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                           type="button"
                           onClick={triggerAutoFix}
                           disabled={store.isFixing}
-                          className="flex-1 sm:flex-none h-10 sm:h-9 px-3 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-[13px] sm:text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                          className="flex-1 sm:flex-none h-10 sm:h-9 px-3 rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#161D2B] text-slate-700 dark:text-slate-200 hover:bg-[#F3F5F8] dark:hover:bg-[#1E2738] text-[13px] sm:text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                         >
                           <RefreshCw className={`w-3.5 h-3.5 ${store.isFixing ? 'animate-spin' : ''}`} />
-                          <span>Yeniden Düzelt</span>
+                          <span>{store.isFixing ? 'Belge işleniyor...' : 'Yeniden Düzelt'}</span>
                         </button>
                       )}
 
@@ -1009,7 +1005,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                         <button
                           type="button"
                           onClick={() => store.setShowAppliedFixesList((prev) => !prev)}
-                          className="flex-1 sm:flex-none h-10 sm:h-9 px-3 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-[13px] sm:text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                          className="flex-1 sm:flex-none h-10 sm:h-9 px-3 rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#161D2B] text-slate-600 dark:text-slate-300 hover:bg-[#F3F5F8] dark:hover:bg-[#1E2738] text-[13px] sm:text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                         >
                           <span>{store.appliedFixes.length} işlem</span>
                           <ChevronDown
@@ -1025,7 +1021,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                   <button
                     type="button"
                     onClick={handleDownloadFixedDocx}
-                    className="w-full sm:w-auto h-11 sm:h-9 px-4 rounded-md bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-900 text-sm sm:text-xs font-semibold sm:font-medium inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                    className="w-full sm:w-auto h-11 sm:h-9 px-4 rounded-md bg-[#1E3A5F] hover:bg-[#162C49] text-white dark:bg-[#284B7A] dark:hover:bg-[#315A91] dark:text-white text-sm sm:text-xs font-semibold sm:font-medium inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
                   >
                     <Download className="w-4 h-4" />
                     <span>İndir (.docx)</span>
@@ -1036,7 +1032,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
               <button
                 type="button"
                 onClick={store.resetDocument}
-                className="hidden sm:inline-flex h-9 px-2.5 rounded-md text-zinc-500 hover:text-rose-600 hover:bg-rose-50 dark:text-zinc-400 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 text-xs font-medium items-center gap-1 cursor-pointer transition-colors"
+                className="hidden sm:inline-flex h-9 px-2.5 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-400 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 text-xs font-medium items-center gap-1 cursor-pointer transition-colors"
                 title="Farklı bir belge yükle"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -1047,20 +1043,20 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
 
           {/* Uygulanan Düzeltmeler Özeti */}
           {store.fixedDocxBlob && store.appliedFixes.length > 0 && store.showAppliedFixesList && (
-            <div className="bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg px-4 py-3 space-y-2">
+            <div className="bg-white dark:bg-[#111620] border border-slate-200/90 dark:border-[#232D3F] rounded-lg px-4 py-3 space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-zinc-900 dark:text-zinc-100">
+                <span className="font-medium text-slate-900 dark:text-slate-100">
                   Uygulanan düzeltmeler ({store.appliedFixes.length})
                 </span>
                 <button
                   type="button"
                   onClick={() => store.setShowAppliedFixesList(false)}
-                  className="py-1 px-2 text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200 cursor-pointer"
+                  className="py-1 px-2 text-xs text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 cursor-pointer"
                 >
                   Gizle
                 </button>
               </div>
-              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[13px] text-zinc-600 dark:text-zinc-400">
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[13px] text-slate-600 dark:text-slate-300">
                 {store.appliedFixes.map((fix, idx) => (
                   <li key={idx} className="flex items-start gap-2">
                     <Check className="w-4 h-4 mt-0.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -1081,8 +1077,8 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
 
           {/* Canlı Orijinal ↔ Düzeltilmiş Geçiş Çubuğu (Rapor, Ölçümler ve Önizleme için ortak) */}
           {store.fixedDocxBlob && (
-            <div className="flex items-center justify-between gap-2 bg-white dark:bg-zinc-950 p-2 rounded-lg border border-zinc-200 dark:border-zinc-800">
-              <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-900 p-0.5 rounded-md flex-1 sm:flex-none">
+            <div className="flex items-center justify-between gap-2 bg-white dark:bg-[#111620] p-2 rounded-lg border border-slate-200/90 dark:border-[#232D3F]">
+              <div className="flex items-center gap-1 bg-[#F3F5F8] dark:bg-[#161D2B] p-0.5 rounded-md flex-1 sm:flex-none">
                 <button
                   type="button"
                   onClick={() => {
@@ -1092,8 +1088,8 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                   className={`flex-1 sm:flex-none h-9 px-3 rounded text-[13px] font-medium transition-colors cursor-pointer ${
                     (store.activeMainTab !== 'preview' || previewMode === 'single') &&
                     store.activeDocVersion === 'original'
-                      ? 'bg-white text-zinc-900 shadow-2xs dark:bg-zinc-800 dark:text-zinc-100'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                      ? 'bg-white text-[#1E3A5F] shadow-2xs dark:bg-[#222E42] dark:text-slate-100'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
                   Orijinal
@@ -1107,8 +1103,8 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                   className={`flex-1 sm:flex-none h-9 px-3 rounded text-[13px] font-medium transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 ${
                     (store.activeMainTab !== 'preview' || previewMode === 'single') &&
                     store.activeDocVersion === 'fixed'
-                      ? 'bg-white text-zinc-900 shadow-2xs dark:bg-zinc-800 dark:text-zinc-100'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                      ? 'bg-white text-[#1E3A5F] shadow-2xs dark:bg-[#222E42] dark:text-slate-100'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
                   <span>Düzeltilmiş</span>
@@ -1124,8 +1120,8 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                   onClick={() => setPreviewMode((prev) => (prev === 'single' ? 'split' : 'single'))}
                   className={`h-9 px-3 rounded-md border text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
                     previewMode === 'split'
-                      ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
-                      : 'border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-900'
+                      ? 'bg-[#1E3A5F] hover:bg-[#162C49] text-white border-[#1E3A5F] dark:bg-[#284B7A] dark:hover:bg-[#315A91] dark:text-white dark:border-[#284B7A]'
+                      : 'border-slate-200/90 dark:border-[#232D3F] text-slate-600 dark:text-slate-300 hover:bg-[#F3F5F8] dark:hover:bg-[#161D2B]'
                   }`}
                 >
                   <Columns className="w-4 h-4" />
@@ -1170,7 +1166,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                       }
                     >
                       {isSplitPreview && (
-                        <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400 px-1">
+                        <div className="text-xs font-medium text-slate-500 dark:text-slate-400 px-1">
                           Orijinal Belge
                         </div>
                       )}
@@ -1192,7 +1188,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                         }
                       >
                         {isSplitPreview && (
-                          <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400 px-1">
+                          <div className="text-xs font-medium text-slate-500 dark:text-slate-400 px-1">
                             Düzeltilmiş Belge
                           </div>
                         )}

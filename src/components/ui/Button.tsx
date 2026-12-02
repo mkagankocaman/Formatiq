@@ -37,13 +37,13 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 
 const variantStyles: Record<ButtonVariant, string> = {
   primary:
-    'bg-zinc-900 hover:bg-zinc-800 active:bg-zinc-950 dark:bg-zinc-100 dark:hover:bg-white dark:active:bg-zinc-200 text-white dark:text-zinc-900 font-medium shadow-2xs focus-visible:ring-2 focus-visible:ring-zinc-400/50',
+    'bg-[#1E3A5F] hover:bg-[#162C49] active:bg-[#0F1F35] dark:bg-[#284B7A] dark:hover:bg-[#315A91] dark:active:bg-[#1E3A5F] text-white dark:text-white font-medium shadow-2xs focus-visible:ring-2 focus-visible:ring-[#1E3A5F]/40 dark:focus-visible:ring-[#6B93C6]/50',
   secondary:
-    'bg-zinc-100 hover:bg-zinc-200/80 dark:bg-zinc-800 dark:hover:bg-zinc-700/80 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 font-medium focus-visible:ring-2 focus-visible:ring-zinc-400/40',
+    'bg-[#F3F5F8] hover:bg-slate-200/80 dark:bg-[#161D2B] dark:hover:bg-[#1E283A] text-[#141A23] dark:text-[#E6ECF5] border border-slate-200/90 dark:border-[#232D3F] font-medium focus-visible:ring-2 focus-visible:ring-[#1E3A5F]/30',
   outline:
-    'bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800/80 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-800 font-medium shadow-2xs focus-visible:ring-2 focus-visible:ring-zinc-400/40',
+    'bg-white dark:bg-[#111620] hover:bg-[#F3F5F8] dark:hover:bg-[#161D2B] text-slate-800 dark:text-slate-200 border border-slate-200/90 dark:border-[#232D3F] font-medium shadow-2xs focus-visible:ring-2 focus-visible:ring-[#1E3A5F]/30',
   ghost:
-    'bg-transparent hover:bg-zinc-100 dark:hover:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-100 font-medium focus-visible:ring-2 focus-visible:ring-zinc-400/40',
+    'bg-transparent hover:bg-[#F3F5F8] dark:hover:bg-[#161D2B] text-slate-600 dark:text-slate-300 hover:text-[#141A23] dark:hover:text-[#E6ECF5] font-medium focus-visible:ring-2 focus-visible:ring-[#1E3A5F]/30',
   danger:
     'bg-rose-600 hover:bg-rose-700 text-white font-medium shadow-2xs focus-visible:ring-2 focus-visible:ring-rose-500/40',
   'danger-subtle':
@@ -59,7 +59,7 @@ const variantStyles: Record<ButtonVariant, string> = {
   amber:
     'bg-amber-700 hover:bg-amber-800 text-white font-medium shadow-2xs',
   dark:
-    'bg-zinc-900 dark:bg-zinc-100 hover:bg-zinc-800 dark:hover:bg-white text-white dark:text-zinc-900 font-medium shadow-2xs',
+    'bg-[#1E3A5F] hover:bg-[#162C49] active:bg-[#0F1F35] dark:bg-[#284B7A] dark:hover:bg-[#315A91] dark:active:bg-[#1E3A5F] text-white dark:text-white font-medium shadow-2xs focus-visible:ring-2 focus-visible:ring-[#1E3A5F]/40 dark:focus-visible:ring-[#6B93C6]/50',
 };
 
 const sizeStyles: Record<ButtonSize, string> = {

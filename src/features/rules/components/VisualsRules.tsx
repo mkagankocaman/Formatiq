@@ -8,7 +8,7 @@ interface VisualsRulesProps {
 }
 
 const INPUT_CLS =
-  'w-full h-11 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3 text-base text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none transition-colors';
+  'w-full h-11 rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#161D2B] px-3 text-base text-[#141A23] dark:text-[#E6ECF5] placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-[#1E3A5F] dark:focus:border-[#6B93C6] focus:outline-none transition-colors';
 
 export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) => {
   const handleNumChange = (field: keyof ManualRuleFormState, val: string) => {
@@ -33,15 +33,15 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
       />
 
       {form.visualsEnabled && (
-        <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/40 p-3.5 space-y-3.5">
+        <div className="rounded-lg border border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8]/80 dark:bg-[#161D2B]/55 p-3.5 space-y-3.5">
           {/* Alt Grup 1: Tablo Kuralları */}
           <div className="space-y-3">
-            <span className="block text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+            <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
               Tablo
             </span>
 
             <div>
-              <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">
+              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
                 Tablo Dikey Kenarlıkları
               </span>
               <select
@@ -57,7 +57,7 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">
+                <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
                   Tablo İçi Punto
                 </span>
                 <div className="relative">
@@ -71,14 +71,14 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
                     onChange={(e) => handleNumChange('tableFontSizePt', e.target.value)}
                     className={`${INPUT_CLS} pr-8 tabular-nums`}
                   />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-400 pointer-events-none">
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 dark:text-slate-500 pointer-events-none">
                     pt
                   </span>
                 </div>
               </div>
 
               <div>
-                <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">
+                <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
                   Başlık Puntosu
                 </span>
                 <div className="relative">
@@ -92,7 +92,7 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
                     onChange={(e) => handleNumChange('tableCaptionFontSizePt', e.target.value)}
                     className={`${INPUT_CLS} pr-8 tabular-nums`}
                   />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-400 pointer-events-none">
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 dark:text-slate-500 pointer-events-none">
                     pt
                   </span>
                 </div>
@@ -100,7 +100,7 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
             </div>
 
             <div>
-              <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">
+              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
                 Tablo Başlığı Konumu
               </span>
               <select
@@ -116,14 +116,14 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
           </div>
 
           {/* Alt Grup 2: Şekil / Görsel Kuralları */}
-          <div className="space-y-3 pt-3 border-t border-zinc-200/70 dark:border-zinc-800">
-            <span className="block text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+          <div className="space-y-3 pt-3 border-t border-slate-200/70 dark:border-[#232D3F]">
+            <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
               Şekil / Görsel
             </span>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">
+                <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
                   Başlık Puntosu
                 </span>
                 <div className="relative">
@@ -137,14 +137,14 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
                     onChange={(e) => handleNumChange('figureCaptionFontSizePt', e.target.value)}
                     className={`${INPUT_CLS} pr-8 tabular-nums`}
                   />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-400 pointer-events-none">
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 dark:text-slate-500 pointer-events-none">
                     pt
                   </span>
                 </div>
               </div>
 
               <div>
-                <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">
+                <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
                   Başlık Konumu
                 </span>
                 <select
@@ -161,14 +161,14 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
           </div>
 
           {/* Alt Grup 3: Blok Alıntı Kuralları */}
-          <div className="space-y-3 pt-3 border-t border-zinc-200/70 dark:border-zinc-800">
-            <span className="block text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+          <div className="space-y-3 pt-3 border-t border-slate-200/70 dark:border-[#232D3F]">
+            <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
               Blok Alıntı
             </span>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">
+                <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
                   Alıntı Puntosu
                 </span>
                 <div className="relative">
@@ -182,14 +182,14 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
                     onChange={(e) => handleNumChange('blockQuoteFontSizePt', e.target.value)}
                     className={`${INPUT_CLS} pr-8 tabular-nums`}
                   />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-400 pointer-events-none">
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 dark:text-slate-500 pointer-events-none">
                     pt
                   </span>
                 </div>
               </div>
 
               <div>
-                <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">
+                <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
                   Sol Girinti
                 </span>
                 <div className="relative">
@@ -203,7 +203,7 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
                     onChange={(e) => handleNumChange('blockQuoteLeftIndentCm', e.target.value)}
                     className={`${INPUT_CLS} pr-9 tabular-nums`}
                   />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-400 pointer-events-none">
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 dark:text-slate-500 pointer-events-none">
                     cm
                   </span>
                 </div>
@@ -211,7 +211,7 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
             </div>
 
             <div>
-              <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">
+              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
                 Satır Aralığı
               </span>
               <select

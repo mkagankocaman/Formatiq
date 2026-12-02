@@ -8,7 +8,7 @@ interface WordLimitRulesProps {
 }
 
 const INPUT_CLS =
-  'w-full h-11 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3 text-base text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none transition-colors tabular-nums';
+  'w-full h-11 rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#161D2B] px-3 text-base text-[#141A23] dark:text-[#E6ECF5] placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-[#1E3A5F] dark:focus:border-[#6B93C6] focus:outline-none transition-colors tabular-nums';
 
 export const WordLimitRules: React.FC<WordLimitRulesProps> = ({ form, onChange }) => {
   const handleNumChange = (field: keyof ManualRuleFormState, val: string) => {
@@ -33,9 +33,9 @@ export const WordLimitRules: React.FC<WordLimitRulesProps> = ({ form, onChange }
       />
 
       {form.wordLimitEnabled && (
-        <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/40 p-3.5 grid grid-cols-2 gap-3">
+        <div className="rounded-lg border border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8]/80 dark:bg-[#161D2B]/55 p-3.5 grid grid-cols-2 gap-3">
           <div>
-            <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">En Az</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">En Az</span>
             <input
               type="number"
               inputMode="numeric"
@@ -49,7 +49,7 @@ export const WordLimitRules: React.FC<WordLimitRulesProps> = ({ form, onChange }
           </div>
 
           <div>
-            <span className="text-xs text-zinc-500 dark:text-zinc-400 mb-1 block">En Fazla</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">En Fazla</span>
             <input
               type="number"
               inputMode="numeric"

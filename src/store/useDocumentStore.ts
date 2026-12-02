@@ -10,6 +10,7 @@ import { AuditService } from '../services/auditService';
 import { AutoFixResult } from '../core/autofixer';
 
 export type ReportIssueFilter = 'all' | 'critical' | 'warning' | 'info' | 'success';
+export type UploadPhase = 'idle' | 'reading' | 'analyzing';
 
 /**
  * Merges a persisted ruleForm snapshot over EMPTY_MANUAL_RULE_FORM and migrates legacy
@@ -62,6 +63,7 @@ export interface DocumentStoreState {
   fileName: string;
   fileDetails: DocumentAnalysisState['fileInfo'] | null;
   isUploading: boolean;
+  uploadPhase: UploadPhase;
   docxSource: File | Blob | string | null;
   errorMessage: string | null;
 
@@ -135,6 +137,7 @@ export const useDocumentStore = create<DocumentStoreState>()(
       fileName: '',
       fileDetails: null,
       isUploading: false,
+      uploadPhase: 'idle',
       docxSource: null,
       errorMessage: null,
 
@@ -185,6 +188,7 @@ export const useDocumentStore = create<DocumentStoreState>()(
           fileName: '',
           fileDetails: null,
           isUploading: false,
+          uploadPhase: 'idle',
           docxSource: null,
           errorMessage: null,
           fixedDocxBlob: null,
@@ -198,7 +202,7 @@ export const useDocumentStore = create<DocumentStoreState>()(
 
       handleFileUpload: async (file: File) => {
         if (!file) return;
-        set({ isUploading: true, errorMessage: null });
+        set({ isUploading: true, uploadPhase: 'reading', errorMessage: null });
         try {
           const isLegacyDoc =
             /\.doc$/i.test(file.name) || file.type === 'application/msword';
@@ -228,12 +232,25 @@ export const useDocumentStore = create<DocumentStoreState>()(
             return;
           }
 
-          const extracted = await AuditService.parseDocx(file);
+          // Read file into memory first and yield one frame so the UI paints the reading phase cleanly
+          const buffer = await file.arrayBuffer();
+          if (typeof requestAnimationFrame === 'function') {
+            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+          }
+
+          set({ uploadPhase: 'analyzing' });
+
+          const extracted = await AuditService.parseDocx(buffer);
+          const resolvedFileInfo: DocumentAnalysisState['fileInfo'] = {
+            ...extracted.fileInfo,
+            name: file.name || extracted.fileInfo.name,
+          };
+
           set({
             fileName: file.name,
             docxSource: file,
             documentText: extracted.text,
-            fileDetails: extracted.fileInfo,
+            fileDetails: resolvedFileInfo,
             fixedDocxBlob: null,
             fixedDocumentText: '',
             fixedFileDetails: null,
@@ -266,7 +283,7 @@ export const useDocumentStore = create<DocumentStoreState>()(
               : `Belge ayrıştırılamadı: ${rawMsg || 'Dosya bozuk veya şifreli olabilir.'}`,
           });
         } finally {
-          set({ isUploading: false });
+          set({ isUploading: false, uploadPhase: 'idle' });
         }
       },
 

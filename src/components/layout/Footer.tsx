@@ -6,11 +6,11 @@ export interface FooterProps {
 
 export const Footer: React.FC<FooterProps> = ({ onOpenLegal }) => {
   return (
-    <footer className="border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-xs text-zinc-500 dark:text-zinc-400 flex-shrink-0">
+    <footer className="border-t border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#111620] pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-xs text-slate-500 dark:text-slate-400 flex-shrink-0">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 space-y-3">
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400 text-[13px]">
-            <span className="font-semibold text-zinc-900 dark:text-zinc-100">Formatiq</span>
+          <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400 text-[13px]">
+            <span className="font-semibold text-[#141A23] dark:text-[#E6ECF5]">Formatiq</span>
             <span>·</span>
             <span>Word (.docx) Biçim Denetimi</span>
           </div>
@@ -19,35 +19,35 @@ export const Footer: React.FC<FooterProps> = ({ onOpenLegal }) => {
             <button
               type="button"
               onClick={() => onOpenLegal('kvkk')}
-              className="py-1.5 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors cursor-pointer"
+              className="py-1.5 hover:text-[#1E3A5F] dark:hover:text-[#E6ECF5] transition-colors cursor-pointer"
             >
               KVKK Aydınlatma Metni
             </button>
             <button
               type="button"
               onClick={() => onOpenLegal('privacy')}
-              className="py-1.5 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors cursor-pointer"
+              className="py-1.5 hover:text-[#1E3A5F] dark:hover:text-[#E6ECF5] transition-colors cursor-pointer"
             >
               Gizlilik Politikası
             </button>
             <button
               type="button"
               onClick={() => onOpenLegal('terms')}
-              className="py-1.5 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors cursor-pointer"
+              className="py-1.5 hover:text-[#1E3A5F] dark:hover:text-[#E6ECF5] transition-colors cursor-pointer"
             >
               Kullanım Koşulları
             </button>
             <button
               type="button"
               onClick={() => onOpenLegal('disclaimer')}
-              className="py-1.5 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors cursor-pointer"
+              className="py-1.5 hover:text-[#1E3A5F] dark:hover:text-[#E6ECF5] transition-colors cursor-pointer"
             >
               Yasal Uyarı
             </button>
           </div>
         </div>
 
-        <div className="border-t border-zinc-100 dark:border-zinc-900 pt-2.5 flex flex-col sm:flex-row items-center justify-between text-xs text-zinc-400 dark:text-zinc-500 gap-1 text-center sm:text-left">
+        <div className="border-t border-slate-100 dark:border-[#1D2636] pt-2.5 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 dark:text-slate-500 gap-1 text-center sm:text-left">
           <p>
             Belgeler yalnızca tarayıcınızın yerel belleğinde işlenir, sunucuya yüklenmez.
           </p>

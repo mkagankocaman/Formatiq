@@ -26,7 +26,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA] dark:bg-[#09090B] text-zinc-900 dark:text-zinc-100 font-sans flex flex-col">
+    <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#0C1017] text-[#141A23] dark:text-[#E6ECF5] font-sans flex flex-col">
       {/* 1. Üst Bar */}
       <Navbar onOpenLegal={openLegalModal} />
 
@@ -57,16 +57,16 @@ export default function App() {
           title="Kural Panelini Aç"
           aria-label="Kural Panelini Aç"
           tabIndex={isDesktopRulePanelCollapsed ? 0 : -1}
-          className={`hidden md:inline-flex items-center gap-1.5 fixed left-3 top-[4.25rem] z-30 h-9 px-3 rounded-md bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-zinc-300 dark:hover:border-zinc-700 hover:text-zinc-900 dark:hover:text-white shadow-sm text-xs font-medium cursor-pointer transition-[opacity,transform,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          className={`hidden md:inline-flex items-center gap-1.5 fixed left-3 top-[4.25rem] z-30 h-9 px-3 rounded-md bg-white/95 dark:bg-[#111620]/95 backdrop-blur-sm border border-slate-200/90 dark:border-[#232D3F] text-slate-700 dark:text-slate-200 hover:border-[#1E3A5F]/40 dark:hover:border-[#6B93C6]/50 hover:text-[#141A23] dark:hover:text-white shadow-sm text-xs font-medium cursor-pointer transition-[opacity,transform,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             isDesktopRulePanelCollapsed
               ? 'opacity-100 translate-x-0 delay-100'
               : 'opacity-0 -translate-x-3 pointer-events-none'
           }`}
         >
-          <PanelLeftOpen className="w-3.5 h-3.5 text-zinc-600 dark:text-zinc-400" />
+          <PanelLeftOpen className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
           <span>Kurallar</span>
           {activeCount > 0 && (
-            <span className="px-1.5 py-0.2 rounded bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 text-[10px] font-semibold tabular-nums">
+            <span className="px-1.5 py-0.2 rounded bg-[#1E3A5F] text-white dark:bg-[#284B7A] dark:text-white text-[10px] font-semibold tabular-nums">
               {activeCount}
             </span>
           )}
@@ -80,7 +80,7 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 12 }}
               transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              className="md:hidden fixed inset-x-0 bottom-0 top-14 z-30 bg-white dark:bg-zinc-950 flex flex-col"
+              className="md:hidden fixed inset-x-0 bottom-0 top-14 z-30 bg-white dark:bg-[#111620] flex flex-col"
             >
               <RuleBuilderPanel />
             </motion.div>

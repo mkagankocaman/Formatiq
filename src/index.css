@@ -2,6 +2,13 @@
 
 @theme {
   --breakpoint-xs: 480px;
+  --color-ink-50: #f2f5f9;
+  --color-ink-100: #e3eaf3;
+  --color-ink-200: #c5d4e6;
+  --color-ink-600: #284b7a;
+  --color-ink-700: #1e3a5f;
+  --color-ink-800: #162c49;
+  --color-ink-900: #0f1f35;
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -21,8 +28,8 @@ body {
   min-height: 100vh;
   min-height: 100dvh;
   -webkit-tap-highlight-color: transparent;
-  background-color: #FAFAFA;
-  color: #18181B;
+  background-color: #F7F8FA;
+  color: #141A23;
 }
 
 button,
@@ -38,8 +45,8 @@ a,
 html.dark body,
 [data-theme="dark"] body,
 html.dark {
-  background-color: #09090B;
-  color: #F4F4F5;
+  background-color: #0C1017;
+  color: #E6ECF5;
 }
 
 /* Smooth theme transition */
@@ -67,48 +74,76 @@ html.theme-transitioning [class*="text-"] {
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Docxodus built-in viewer palette & always-white A4 paper override */
+/* Smooth viewer fullscreen morphing via View Transitions API */
+.formatiq-viewer-transition {
+  view-transition-name: formatiq-viewer;
+}
+
+::view-transition-old(formatiq-viewer),
+::view-transition-new(formatiq-viewer) {
+  animation-duration: 240ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root),
+  ::view-transition-old(formatiq-viewer),
+  ::view-transition-new(formatiq-viewer) {
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* Docxodus viewer canvas tokens & always-white A4 paper override */
+.formatiq-docxodus-host {
+  --rdv-background: #eceff4;
+}
+
+.dark .formatiq-docxodus-host {
+  --rdv-background: #151b26;
+}
+
 .formatiq-docxodus-host .rdv-viewer {
   --rdv-border-radius: 8px;
-  --rdv-background: #f4f4f5;
+  --rdv-background: #eceff4;
   --rdv-min-height: 320px;
   --rdv-max-height: none;
   --rdv-shadow: none;
   --rdv-page-gap: 14px;
-  --rdv-toolbar-bg: #fafafa;
-  --rdv-toolbar-border: #e4e4e7;
+  --rdv-toolbar-bg: #f3f5f8;
+  --rdv-toolbar-border: #e2e8f0;
   --rdv-toolbar-padding: 0.5rem 0.625rem;
   --rdv-btn-bg: #ffffff;
-  --rdv-btn-bg-hover: #f4f4f5;
-  --rdv-btn-color: #3f3f46;
-  --rdv-btn-primary-bg: #18181b;
-  --rdv-btn-primary-bg-hover: #27272a;
+  --rdv-btn-bg-hover: #f2f5f9;
+  --rdv-btn-color: #334155;
+  --rdv-btn-primary-bg: #1e3a5f;
+  --rdv-btn-primary-bg-hover: #162c49;
   --rdv-btn-primary-color: #ffffff;
   --rdv-btn-radius: 6px;
   --rdv-input-bg: #ffffff;
-  --rdv-input-color: #18181b;
-  --rdv-input-muted: #71717a;
-  --rdv-separator-color: #e4e4e7;
-  --rdv-message-color: #71717a;
-  border: 1px solid #e4e4e7;
+  --rdv-input-color: #141a23;
+  --rdv-input-muted: #64748b;
+  --rdv-separator-color: #e2e8f0;
+  --rdv-message-color: #64748b;
+  border: 1px solid #e2e8f0;
 }
 
 .dark .formatiq-docxodus-host .rdv-viewer {
-  --rdv-background: #18181b;
-  --rdv-toolbar-bg: #09090b;
-  --rdv-toolbar-border: #27272a;
-  --rdv-btn-bg: #18181b;
-  --rdv-btn-bg-hover: #27272a;
-  --rdv-btn-color: #e4e4e7;
-  --rdv-btn-primary-bg: #f4f4f5;
-  --rdv-btn-primary-bg-hover: #ffffff;
-  --rdv-btn-primary-color: #18181b;
-  --rdv-input-bg: #18181b;
-  --rdv-input-color: #f4f4f5;
-  --rdv-input-muted: #a1a1aa;
-  --rdv-separator-color: #27272a;
-  --rdv-message-color: #a1a1aa;
-  border-color: #27272a;
+  --rdv-background: #151b26;
+  --rdv-toolbar-bg: #111620;
+  --rdv-toolbar-border: #232d3f;
+  --rdv-btn-bg: #161d2b;
+  --rdv-btn-bg-hover: #1e283a;
+  --rdv-btn-color: #e6ecf5;
+  --rdv-btn-primary-bg: #284b7a;
+  --rdv-btn-primary-bg-hover: #315a91;
+  --rdv-btn-primary-color: #ffffff;
+  --rdv-input-bg: #161d2b;
+  --rdv-input-color: #e6ecf5;
+  --rdv-input-muted: #94a3b8;
+  --rdv-separator-color: #232d3f;
+  --rdv-message-color: #94a3b8;
+  border-color: #232d3f;
 }
 
 /* Keep Word document pages strictly white even when host UI is dark */
@@ -128,22 +163,6 @@ html.theme-transitioning [class*="text-"] {
   border: none;
 }
 
-@media (max-width: 640px) {
-  .formatiq-docxodus-host .rdv-toolbar-btn,
-  .formatiq-docxodus-host .rdv-toolbar-icon-btn,
-  .formatiq-docxodus-host .rdv-zoom-group .rdv-zoom-btn {
-    min-width: 38px;
-    min-height: 38px;
-    height: 38px;
-  }
-
-  .formatiq-docxodus-host .rdv-page-input,
-  .formatiq-docxodus-host .rdv-zoom-select {
-    font-size: 16px;
-    min-height: 38px;
-  }
-}
-
 /* Subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
@@ -153,17 +172,17 @@ html.theme-transitioning [class*="text-"] {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(161, 161, 170, 0.35);
+  background: rgba(148, 163, 184, 0.4);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(113, 113, 122, 0.55);
+  background: rgba(100, 116, 139, 0.58);
 }
 .dark ::-webkit-scrollbar-thumb {
-  background: rgba(82, 82, 91, 0.55);
+  background: rgba(71, 85, 105, 0.55);
 }
 .dark ::-webkit-scrollbar-thumb:hover {
-  background: rgba(113, 113, 122, 0.75);
+  background: rgba(100, 116, 139, 0.78);
 }
 
 .no-scrollbar::-webkit-scrollbar {

@@ -33,9 +33,9 @@ export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
   ];
 
   return (
-    <div className="bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg overflow-hidden">
+    <div className="bg-white dark:bg-[#111620] border border-slate-200/90 dark:border-[#232D3F] rounded-lg overflow-hidden">
       {/* Filter Bar */}
-      <div className="px-3 py-2.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/40 flex items-center gap-1.5 overflow-x-auto overscroll-x-contain no-scrollbar">
+      <div className="px-3 py-2.5 border-b border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8] dark:bg-[#161D2B] flex items-center gap-1.5 overflow-x-auto overscroll-x-contain no-scrollbar">
         {filters.map((f) => {
           const active = activeFilter === f.id;
           return (
@@ -45,15 +45,15 @@ export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
               onClick={() => onFilterChange(f.id)}
               className={`h-9 px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors shrink-0 ${
                 active
-                  ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-200'
+                  ? 'bg-[#1E3A5F] hover:bg-[#162C49] text-white dark:bg-[#284B7A] dark:hover:bg-[#315A91] dark:text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-[#1E2738] hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
               <span>{f.label}</span>
               {f.count !== undefined && (
                 <span
                   className={`text-[11px] tabular-nums ${
-                    active ? 'opacity-80' : 'text-zinc-400 dark:text-zinc-500'
+                    active ? 'text-white/80' : 'text-slate-400 dark:text-slate-500'
                   }`}
                 >
                   {f.count}
@@ -67,19 +67,19 @@ export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
       {/* Body */}
       {!hasActiveRules ? (
         <div className="px-5 py-10 text-center space-y-2">
-          <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+          <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
             Henüz denetim kuralı tanımlanmadı
           </p>
-          <p className="text-[13px] text-zinc-500 dark:text-zinc-400 max-w-md mx-auto leading-relaxed">
+          <p className="text-[13px] text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
             Belgeniz ayrıştırıldı. Sağ üstteki Kurallar düğmesinden kenar boşluğu, yazı tipi veya başlık kuralları girdiğinizde denetim sonuçları burada listelenir.
           </p>
         </div>
       ) : filteredIssues.length === 0 ? (
-        <div className="py-10 text-center text-[13px] text-zinc-500 dark:text-zinc-400">
+        <div className="py-10 text-center text-[13px] text-slate-500 dark:text-slate-400">
           Bu filtrede gösterilecek madde bulunmuyor.
         </div>
       ) : (
-        <div className="divide-y divide-zinc-100 dark:divide-zinc-900">
+        <div className="divide-y divide-slate-100 dark:divide-[#1D2636]">
           {filteredIssues.map((issue) => (
             <AuditIssueCard key={issue.id} issue={issue} />
           ))}

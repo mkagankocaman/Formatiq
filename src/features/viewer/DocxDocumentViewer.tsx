@@ -1,37 +1,36 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { DocumentViewer, DocxodusProvider, type ToolbarAction } from 'react-docxodus-viewer/viewer';
+import { flushSync } from 'react-dom';
+import {
+  DocxodusProvider,
+  PaginatedDocument,
+  useDocxodusRuntime,
+} from 'react-docxodus-viewer/viewer';
+import { PaginationMode, type PaginationResult } from 'react-docxodus-viewer/engine';
 import 'react-docxodus-viewer/styles.css';
-import { Download, Maximize2, Minimize2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import {
   HasSharedDocxodusProviderContext,
   resolveDocxodusWasmBasePath,
 } from './DocxPreviewProvider';
+import { ViewerToolbar } from './ViewerToolbar';
+import { DEFAULT_ZOOM_PERCENT, useSmoothZoom } from './useSmoothZoom';
 import {
   SCROLL_TARGET_SELECTOR,
   findFirstPageElement,
   getPaginatedShadowRoot,
   patchElementScrollIntoView,
+  scrollToPageNumber,
 } from './viewerDomUtils';
 
 const DOCX_MIME =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-const A4_ASPECT_RATIO = 1.4142;
-const DEFAULT_TOOLBAR_HEIGHT = 50;
+const PT_TO_PX = 96 / 72;
+const DEFAULT_PAGE_WIDTH_PT = 595.28; // A4 width in pt
+const DEFAULT_PAGE_HEIGHT_PT = 841.89; // A4 height in pt
+const TOOLBAR_HEIGHT = 44; // Matches ViewerToolbar h-11
 const MIN_VIEWER_HEIGHT = 360;
 const MIN_PAGES_VERTICAL_PADDING = 28;
-
-const TOOLBAR_TITLE_TRANSLATIONS: Record<string, string> = {
-  'Previous Page': 'Önceki Sayfa',
-  'Next Page': 'Sonraki Sayfa',
-  'Zoom Out': 'Küçült',
-  'Zoom In': 'Büyüt',
-};
-
-const TOOLBAR_ARIA_TRANSLATIONS: Record<string, string> = {
-  ...TOOLBAR_TITLE_TRANSLATIONS,
-  'Page number': 'Sayfa numarası',
-  'Zoom level': 'Yakınlaştırma düzeyi',
-};
+const PAGE_GAP_PX = 14;
 
 export interface DocxDocumentViewerProps {
   fileOrUrlOrBuffer: File | Blob | string | ArrayBuffer;
@@ -42,31 +41,27 @@ export interface DocxDocumentViewerProps {
   warmup?: boolean;
 }
 
-function estimateFallbackViewerHeight(containerWidth: number, toolbarHeight = DEFAULT_TOOLBAR_HEIGHT): number {
-  if (containerWidth <= 0) {
-    return 760;
-  }
-  const pageWidth = Math.max(240, containerWidth - 32);
-  return Math.max(MIN_VIEWER_HEIGHT, Math.round(pageWidth * A4_ASPECT_RATIO + toolbarHeight + 32));
+interface PageDimensionsPt {
+  widthPt: number;
+  heightPt: number;
 }
 
-function localizeToolbarControls(root: HTMLElement | null): void {
-  const toolbar = root?.querySelector('.rdv-toolbar');
-  if (!toolbar) return;
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
 
-  toolbar.querySelectorAll<HTMLElement>('[title]').forEach((el) => {
-    const currentTitle = el.getAttribute('title');
-    if (currentTitle && TOOLBAR_TITLE_TRANSLATIONS[currentTitle]) {
-      el.setAttribute('title', TOOLBAR_TITLE_TRANSLATIONS[currentTitle]);
-    }
-  });
-
-  toolbar.querySelectorAll<HTMLElement>('[aria-label]').forEach((el) => {
-    const currentLabel = el.getAttribute('aria-label');
-    if (currentLabel && TOOLBAR_ARIA_TRANSLATIONS[currentLabel]) {
-      el.setAttribute('aria-label', TOOLBAR_ARIA_TRANSLATIONS[currentLabel]);
-    }
-  });
+function resolveSyncFile(
+  source: File | Blob | string | ArrayBuffer,
+  fileName: string
+): File | null {
+  if (source instanceof File) return source;
+  if (source instanceof Blob) {
+    return new File([source], fileName, { type: source.type || DOCX_MIME });
+  }
+  if (source instanceof ArrayBuffer) {
+    return new File([source], fileName, { type: DOCX_MIME });
+  }
+  return null;
 }
 
 function resolveVisualPageHeight(pageEl: HTMLElement): number {
@@ -77,7 +72,6 @@ function resolveVisualPageHeight(pageEl: HTMLElement): number {
   const zoom = parseFloat(style.zoom || '1');
   const hasTransformScale = style.transform !== 'none';
 
-  // Fallback if an older engine exposes unzoomed getBoundingClientRect height while CSS zoom is active
   if (
     Number.isFinite(zoom) &&
     zoom > 0 &&
@@ -92,67 +86,155 @@ function resolveVisualPageHeight(pageEl: HTMLElement): number {
   return rectHeight;
 }
 
-export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
+interface DocxDocumentViewerInnerProps extends DocxDocumentViewerProps {
+  wasmBasePath: string;
+}
+
+const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
   fileOrUrlOrBuffer,
   fileName = 'Belge.docx',
   className = '',
   onDownloadDocx,
   isActive = true,
   warmup = false,
+  wasmBasePath,
 }) => {
-  const hasSharedProvider = useContext(HasSharedDocxodusProviderContext);
+  const runtime = useDocxodusRuntime({
+    wasmBasePath,
+    useWorker: true,
+    warmup,
+  });
+
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const pagesRef = useRef<HTMLElement | null>(null);
+  const pagesRef = useRef<HTMLDivElement | null>(null);
+  const [pagesEl, setPagesEl] = useState<HTMLDivElement | null>(null);
+
   const page1Ref = useRef<HTMLElement | null>(null);
   const observedShadowRootRef = useRef<ShadowRoot | null>(null);
   const shadowObserverRef = useRef<MutationObserver | null>(null);
   const shadowClickCleanupRef = useRef<(() => void) | null>(null);
-  const syncDomEnhancementsRef = useRef<() => void>(() => {});
   const pageResizeObserverRef = useRef<ResizeObserver | null>(null);
+  const syncDomEnhancementsRef = useRef<() => void>(() => {});
   const patchedElementsRef = useRef<WeakSet<Element>>(new WeakSet());
+
   const savedScrollTopRef = useRef(0);
+  const savedScrollRatioRef = useRef<number | null>(null);
+  const requestIdRef = useRef(0);
+  const lastContainerWidthRef = useRef(0);
+  const initialSourceConsumedRef = useRef(false);
+  const initialSourceRef = useRef(fileOrUrlOrBuffer);
+  const initialFileNameRef = useRef(fileName);
 
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [estimatedHeight, setEstimatedHeight] = useState<number>(760);
-  const [measuredHeight, setMeasuredHeight] = useState<number | null>(null);
-
-  const [resolvedFile, setResolvedFile] = useState<File | null>(() => {
-    if (fileOrUrlOrBuffer instanceof File) return fileOrUrlOrBuffer;
-    if (fileOrUrlOrBuffer instanceof ArrayBuffer) {
-      return new File([fileOrUrlOrBuffer], fileName, { type: DOCX_MIME });
-    }
-    return null;
-  });
+  // Synchronously resolve File, Blob, and ArrayBuffer on render 1 (zero null flash)
+  const [resolvedFile, setResolvedFile] = useState<File | null>(() =>
+    resolveSyncFile(fileOrUrlOrBuffer, fileName)
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [conversionError, setConversionError] = useState<string | null>(null);
 
-  const wasmBasePath = useMemo(() => resolveDocxodusWasmBasePath(), []);
+  const [html, setHtml] = useState<string | null>(null);
+  const [isConverting, setIsConverting] = useState<boolean>(false);
+  const [isPaginatedReady, setIsPaginatedReady] = useState<boolean>(false);
+  const [showOverlay, setShowOverlay] = useState<boolean>(true);
+  const [estimatedPageCount, setEstimatedPageCount] = useState<number | null>(null);
+  const [pageDimensions, setPageDimensions] = useState<PageDimensionsPt>({
+    widthPt: DEFAULT_PAGE_WIDTH_PT,
+    heightPt: DEFAULT_PAGE_HEIGHT_PT,
+  });
 
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [totalPages, setTotalPages] = useState<number>(0);
+
+  const isPaginatedReadyRef = useRef(false);
+  const totalPagesRef = useRef(0);
+  const measuredHeightRef = useRef<number | null>(null);
+
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [fallbackTransitionStage, setFallbackTransitionStage] = useState<'idle' | 'entering' | 'settling'>('idle');
+  const [containerWidth, setContainerWidth] = useState<number>(0);
+  const [measuredHeight, setMeasuredHeight] = useState<number | null>(null);
+  measuredHeightRef.current = measuredHeight;
+
+  const setPagesContainerRef = useCallback((node: HTMLDivElement | null) => {
+    pagesRef.current = node;
+    setPagesEl(node);
+  }, []);
+
+  const getPagesContainer = useCallback((): HTMLElement | null => {
+    if (pagesRef.current && pagesRef.current.isConnected) {
+      return pagesRef.current;
+    }
+    const found = wrapperRef.current?.querySelector('.rdv-pages') as HTMLDivElement | null;
+    pagesRef.current = found;
+    return found;
+  }, []);
+
+  // Compute fit-page-width scale (100% zoom = exact page width fit)
+  const pageWidthPx = pageDimensions.widthPt * PT_TO_PX;
+  const pageHeightPx = pageDimensions.heightPt * PT_TO_PX;
+
+  const fitScale = useMemo(() => {
+    if (containerWidth <= 0) return 0.75;
+    const horizontalGutter = containerWidth < 640 ? 24 : 40;
+    const availableWidth = Math.max(200, containerWidth - horizontalGutter);
+    return clamp(availableWidth / pageWidthPx, 0.25, 1.5);
+  }, [containerWidth, pageWidthPx]);
+
+  const {
+    zoomPercent,
+    effectiveScale,
+    minZoomPercent,
+    maxZoomPercent,
+    zoomIn,
+    zoomOut,
+    resetZoom,
+    setZoomImmediate,
+  } = useSmoothZoom({
+    fitScale,
+    pagesEl,
+    enabled: isActive && isPaginatedReady,
+  });
+
+  const zoomPercentRef = useRef(zoomPercent);
+  zoomPercentRef.current = zoomPercent;
+
+  // Estimate locked 1-page panel height strictly at 100% (fitScale)
+  const estimatedOnePageHeight = useMemo(() => {
+    return Math.max(
+      MIN_VIEWER_HEIGHT,
+      Math.ceil(pageHeightPx * fitScale + TOOLBAR_HEIGHT + MIN_PAGES_VERTICAL_PADDING)
+    );
+  }, [fitScale, pageHeightPx]);
+
+  // Resolve subsequent source prop changes (and async URL strings)
   useEffect(() => {
     let cancelled = false;
+
+    if (
+      !initialSourceConsumedRef.current &&
+      fileOrUrlOrBuffer === initialSourceRef.current &&
+      fileName === initialFileNameRef.current &&
+      resolvedFile !== null
+    ) {
+      initialSourceConsumedRef.current = true;
+      return;
+    }
+    initialSourceConsumedRef.current = true;
+
     setLoadError(null);
+    setConversionError(null);
     setMeasuredHeight(null);
     savedScrollTopRef.current = 0;
+    savedScrollRatioRef.current = null;
 
-    if (fileOrUrlOrBuffer instanceof File) {
-      setResolvedFile(fileOrUrlOrBuffer);
-      return;
-    }
-
-    if (fileOrUrlOrBuffer instanceof ArrayBuffer) {
-      setResolvedFile(new File([fileOrUrlOrBuffer], fileName, { type: DOCX_MIME }));
-      return;
-    }
-
-    if (fileOrUrlOrBuffer instanceof Blob) {
-      setResolvedFile(
-        new File([fileOrUrlOrBuffer], fileName, {
-          type: fileOrUrlOrBuffer.type || DOCX_MIME,
-        })
-      );
+    const syncFile = resolveSyncFile(fileOrUrlOrBuffer, fileName);
+    if (syncFile) {
+      setResolvedFile(syncFile);
       return;
     }
 
     if (typeof fileOrUrlOrBuffer === 'string') {
+      setResolvedFile(null);
       fetch(fileOrUrlOrBuffer)
         .then((res) => {
           if (!res.ok) throw new Error(`Belge yüklenemedi (${res.status})`);
@@ -175,30 +257,114 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
       };
     }
 
+    setResolvedFile(null);
     setLoadError('Geçersiz belge biçimi.');
   }, [fileOrUrlOrBuffer, fileName]);
 
-  const getPagesContainer = useCallback((): HTMLElement | null => {
-    if (pagesRef.current && pagesRef.current.isConnected) {
-      return pagesRef.current;
-    }
-    const found = wrapperRef.current?.querySelector('.rdv-pages') as HTMLElement | null;
-    pagesRef.current = found;
-    return found;
-  }, []);
+  // Reset pagination state whenever the resolved File changes
+  useEffect(() => {
+    setHtml(null);
+    isPaginatedReadyRef.current = false;
+    totalPagesRef.current = 0;
+    setIsPaginatedReady(false);
+    setShowOverlay(true);
+    setEstimatedPageCount(null);
+    setTotalPages(0);
+    setCurrentPage(1);
+    setConversionError(null);
+    setMeasuredHeight(null);
+    setZoomImmediate(DEFAULT_ZOOM_PERCENT);
+    savedScrollTopRef.current = 0;
+    savedScrollRatioRef.current = null;
+  }, [resolvedFile, setZoomImmediate]);
 
+  // Convert document & fetch metadata when runtime is ready, cancelling stale requests
+  useEffect(() => {
+    if (!runtime.isReady || !resolvedFile) return;
+
+    const reqId = ++requestIdRef.current;
+    setIsConverting(true);
+    setConversionError(null);
+
+    // Progressive metadata for accurate A4/Letter dimensions and estimated page count
+    runtime
+      .getDocumentMetadata(resolvedFile)
+      .then((meta) => {
+        if (reqId !== requestIdRef.current) return;
+        const firstSection = meta.sections?.[0];
+        if (
+          firstSection &&
+          Number.isFinite(firstSection.pageWidthPt) &&
+          firstSection.pageWidthPt > 0 &&
+          Number.isFinite(firstSection.pageHeightPt) &&
+          firstSection.pageHeightPt > 0
+        ) {
+          setPageDimensions({
+            widthPt: firstSection.pageWidthPt,
+            heightPt: firstSection.pageHeightPt,
+          });
+        }
+        if (Number.isFinite(meta.estimatedPageCount) && meta.estimatedPageCount > 0) {
+          setEstimatedPageCount(meta.estimatedPageCount);
+        }
+      })
+      .catch(() => {
+        // Metadata is progressive enhancement; conversion proceeds with A4 defaults
+      });
+
+    runtime
+      .convertToHtml(resolvedFile, {
+        paginationMode: PaginationMode.Paginated,
+        paginationScale: 1,
+        renderFootnotesAndEndnotes: true,
+        renderHeadersAndFooters: true,
+        stampAnchors: false,
+      })
+      .then((convertedHtml) => {
+        if (reqId !== requestIdRef.current) return;
+        isPaginatedReadyRef.current = false;
+        setHtml(convertedHtml);
+        setIsConverting(false);
+        setIsPaginatedReady(false);
+      })
+      .catch((err: unknown) => {
+        if (reqId !== requestIdRef.current) return;
+        const message =
+          err instanceof Error ? err.message : 'Belge önizlemeye dönüştürülemedi.';
+        setIsConverting(false);
+        setConversionError(message);
+      });
+
+    return () => {
+      if (requestIdRef.current === reqId) {
+        requestIdRef.current += 1;
+      }
+    };
+  }, [resolvedFile, runtime.convertToHtml, runtime.getDocumentMetadata, runtime.isReady]);
+
+  // Fade loading overlay out smoothly in 180ms after pagination finishes
+  useEffect(() => {
+    if (!isPaginatedReady) {
+      setShowOverlay(true);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setShowOverlay(false);
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [isPaginatedReady]);
+
+  // Measure actual 1-page height ONLY when zoomPercent === 100% so outer panel
+  // height stays strictly locked while the user zooms in or out.
   const measureSinglePageHeight = useCallback(() => {
     const root = wrapperRef.current;
     if (!root || !isActive || isFullscreen) return;
+    if (Math.abs(zoomPercentRef.current - DEFAULT_ZOOM_PERCENT) >= 0.5) return;
 
-    const toolbarEl = root.querySelector('.rdv-toolbar') as HTMLElement | null;
-    const toolbarHeight = toolbarEl ? Math.ceil(toolbarEl.getBoundingClientRect().height) : DEFAULT_TOOLBAR_HEIGHT;
-
-    const containerWidth = root.getBoundingClientRect().width;
-    if (containerWidth > 0) {
-      const nextFallback = estimateFallbackViewerHeight(containerWidth, toolbarHeight);
-      setEstimatedHeight((prev) => (Math.abs(prev - nextFallback) <= 1 ? prev : nextFallback));
-    }
+    const toolbarEl = root.querySelector('.formatiq-viewer-toolbar') as HTMLElement | null;
+    const toolbarHeight = toolbarEl
+      ? Math.ceil(toolbarEl.getBoundingClientRect().height)
+      : TOOLBAR_HEIGHT;
 
     const page1 = findFirstPageElement(root);
     if (!page1 || page1.closest('[inert]')) return;
@@ -206,13 +372,13 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     const visualPageHeight = resolveVisualPageHeight(page1);
     if (visualPageHeight <= 0) return;
 
-    const pagesEl = getPagesContainer();
+    const currentPagesEl = getPagesContainer();
     const shadow = getPaginatedShadowRoot(root);
     const paginationContainer =
       (shadow?.querySelector('#pagination-container, .page-container') as HTMLElement | null) ??
       (root.querySelector('#pagination-container, .page-container') as HTMLElement | null);
 
-    const pagesStyle = pagesEl ? getComputedStyle(pagesEl) : null;
+    const pagesStyle = currentPagesEl ? getComputedStyle(currentPagesEl) : null;
     const containerStyle = paginationContainer ? getComputedStyle(paginationContainer) : null;
 
     const rawPaddingY =
@@ -233,14 +399,16 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
       Math.ceil(visualPageHeight + toolbarHeight + verticalPadding + borderY)
     );
 
-    setMeasuredHeight((prev) => (prev !== null && Math.abs(prev - exactHeight) <= 1 ? prev : exactHeight));
+    setMeasuredHeight((prev) =>
+      prev !== null && Math.abs(prev - exactHeight) <= 1 ? prev : exactHeight
+    );
   }, [getPagesContainer, isActive, isFullscreen]);
 
+  // Patch scrollIntoView on page & footnote anchor targets so internal links never scroll <main>
   const patchScrollTargets = useCallback(() => {
     const root = wrapperRef.current;
     if (!root) return;
 
-    pagesRef.current = root.querySelector('.rdv-pages') as HTMLElement | null;
     const shadow = getPaginatedShadowRoot(root);
     const searchRoots: ParentNode[] = shadow ? [shadow, root] : [root];
 
@@ -284,7 +452,6 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     const root = wrapperRef.current;
     if (!root) return;
 
-    localizeToolbarControls(root);
     attachShadowObserverIfReady();
     patchScrollTargets();
 
@@ -308,13 +475,11 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     syncDomEnhancementsRef.current = syncDomEnhancements;
   }, [syncDomEnhancements]);
 
-  // Observe both light DOM (.rdv-toolbar, .rdv-pages, .rdv-paginated-document) and
-  // PaginatedDocument's nested open shadowRoot where [data-page-number] elements are mounted.
+  // Observe wrapper width, DOM mutations, and capture-phase events for anchor scroll locking
   useEffect(() => {
     const root = wrapperRef.current;
     if (!root) return;
 
-    // Capture-phase hook ensures scrollIntoView patches exist before React's bubble handlers fire
     const syncScrollTargetsBeforeAction = () => {
       attachShadowObserverIfReady();
       patchScrollTargets();
@@ -325,6 +490,21 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     root.addEventListener('change', syncScrollTargetsBeforeAction, true);
     root.addEventListener('keydown', syncScrollTargetsBeforeAction, true);
 
+    const updateWidth = () => {
+      const width = Math.round(root.getBoundingClientRect().width);
+      if (width <= 0) return;
+      if (Math.abs(width - lastContainerWidthRef.current) > 2) {
+        lastContainerWidthRef.current = width;
+        setContainerWidth(width);
+        // Clear stale measuredHeight if zoomed when container width changes
+        if (Math.abs(zoomPercentRef.current - DEFAULT_ZOOM_PERCENT) >= 0.5) {
+          setMeasuredHeight(null);
+        }
+      }
+      measureSinglePageHeight();
+    };
+
+    updateWidth();
     syncDomEnhancements();
 
     const rootObserver = new MutationObserver(() => {
@@ -336,7 +516,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     let containerObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       containerObserver = new ResizeObserver(() => {
-        measureSinglePageHeight();
+        updateWidth();
       });
       containerObserver.observe(root);
     }
@@ -359,7 +539,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     };
   }, [attachShadowObserverIfReady, measureSinglePageHeight, patchScrollTargets, syncDomEnhancements]);
 
-  // Preserve .rdv-pages scroll offset across keep-alive tab switches and re-measure when visible
+  // Preserve .rdv-pages scroll offset across keep-alive tab switches
   useEffect(() => {
     const root = wrapperRef.current;
     if (!root) return;
@@ -379,14 +559,90 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
   useEffect(() => {
     if (!isActive) return;
     const rafId = requestAnimationFrame(() => {
+      const root = wrapperRef.current;
+      if (root) {
+        const width = Math.round(root.getBoundingClientRect().width);
+        if (width > 0 && Math.abs(width - lastContainerWidthRef.current) > 2) {
+          lastContainerWidthRef.current = width;
+          setContainerWidth(width);
+        }
+      }
       syncDomEnhancements();
-      const pagesEl = getPagesContainer();
-      if (pagesEl && savedScrollTopRef.current > 0) {
-        pagesEl.scrollTop = savedScrollTopRef.current;
+      const currentPagesEl = getPagesContainer();
+      if (currentPagesEl && savedScrollTopRef.current > 0) {
+        currentPagesEl.scrollTop = savedScrollTopRef.current;
       }
     });
     return () => cancelAnimationFrame(rafId);
   }, [getPagesContainer, isActive, syncDomEnhancements]);
+
+  // Smooth fullscreen enter & exit using View Transitions API (with per-instance
+  // class cleanup so Split-Screen viewers never collide on view-transition-name)
+  const toggleFullscreen = useCallback(
+    (explicitNext?: boolean) => {
+      const target = typeof explicitNext === 'boolean' ? explicitNext : !isFullscreen;
+      if (target === isFullscreen) return;
+
+      const currentPagesEl = getPagesContainer();
+      if (currentPagesEl) {
+        savedScrollTopRef.current = currentPagesEl.scrollTop;
+        const maxScroll = Math.max(0, currentPagesEl.scrollHeight - currentPagesEl.clientHeight);
+        savedScrollRatioRef.current = maxScroll > 0 ? currentPagesEl.scrollTop / maxScroll : 0;
+      }
+
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      const docWithVT = document as Document & {
+        startViewTransition?: (callback: () => void) => { finished: Promise<void> };
+      };
+      const wrapper = wrapperRef.current;
+
+      if (!prefersReduced && wrapper && typeof docWithVT.startViewTransition === 'function') {
+        wrapper.classList.add('formatiq-viewer-transition');
+        try {
+          const transition = docWithVT.startViewTransition(() => {
+            flushSync(() => {
+              setIsFullscreen(target);
+            });
+          });
+          transition.finished
+            .catch(() => undefined)
+            .finally(() => {
+              wrapper.classList.remove('formatiq-viewer-transition');
+            });
+          return;
+        } catch {
+          wrapper.classList.remove('formatiq-viewer-transition');
+        }
+      }
+
+      if (!prefersReduced) {
+        setFallbackTransitionStage('entering');
+      }
+      setIsFullscreen(target);
+    },
+    [getPagesContainer, isFullscreen]
+  );
+
+  // Fallback CSS opacity/scale animation when startViewTransition is unavailable
+  useEffect(() => {
+    if (fallbackTransitionStage !== 'entering') return;
+    const rafId = requestAnimationFrame(() => {
+      setFallbackTransitionStage('settling');
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [fallbackTransitionStage]);
+
+  useEffect(() => {
+    if (fallbackTransitionStage !== 'settling') return;
+    const timer = window.setTimeout(() => {
+      setFallbackTransitionStage('idle');
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [fallbackTransitionStage]);
 
   // Handle ESC key and body scroll lock while fullscreen preview is active
   useEffect(() => {
@@ -397,7 +653,7 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setIsFullscreen(false);
+        toggleFullscreen(false);
       }
     };
 
@@ -406,15 +662,30 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = prevOverflow;
     };
-  }, [isFullscreen]);
+  }, [isFullscreen, toggleFullscreen]);
 
-  // Restore scroll position and re-measure single-page height when toggling fullscreen
+  // Restore reading position proportionally and re-measure when toggling fullscreen
   useEffect(() => {
-    const rafId = requestAnimationFrame(() => {
-      const pagesEl = getPagesContainer();
-      if (pagesEl && savedScrollTopRef.current > 0) {
-        pagesEl.scrollTop = savedScrollTopRef.current;
+    const root = wrapperRef.current;
+    if (root) {
+      const nextWidth = Math.round(root.getBoundingClientRect().width);
+      if (nextWidth > 0 && Math.abs(nextWidth - lastContainerWidthRef.current) > 2) {
+        lastContainerWidthRef.current = nextWidth;
+        setContainerWidth(nextWidth);
       }
+    }
+
+    const rafId = requestAnimationFrame(() => {
+      const currentPagesEl = getPagesContainer();
+      if (currentPagesEl) {
+        if (savedScrollRatioRef.current !== null && savedScrollTopRef.current > 0) {
+          const maxScroll = Math.max(0, currentPagesEl.scrollHeight - currentPagesEl.clientHeight);
+          currentPagesEl.scrollTop = Math.round(savedScrollRatioRef.current * maxScroll);
+        } else if (savedScrollTopRef.current > 0) {
+          currentPagesEl.scrollTop = savedScrollTopRef.current;
+        }
+      }
+      savedScrollRatioRef.current = null;
       if (!isFullscreen) {
         syncDomEnhancements();
       }
@@ -422,95 +693,235 @@ export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, [getPagesContainer, isFullscreen, syncDomEnhancements]);
 
-  const handlePaginationComplete = useCallback(() => {
-    syncDomEnhancements();
-    requestAnimationFrame(() => {
+  const handlePaginationComplete = useCallback(
+    (result: PaginationResult) => {
+      const nextTotal = Math.max(0, result.totalPages || 0);
+      const isInitialOrRepaginated =
+        !isPaginatedReadyRef.current || nextTotal !== totalPagesRef.current;
+
+      if (!isInitialOrRepaginated) {
+        // Skip heavy DOM scans during 60fps zoom scale updates (DOM nodes are unchanged)
+        if (
+          measuredHeightRef.current === null &&
+          Math.abs(zoomPercentRef.current - DEFAULT_ZOOM_PERCENT) < 0.5
+        ) {
+          measureSinglePageHeight();
+        }
+        return;
+      }
+
+      isPaginatedReadyRef.current = true;
+      totalPagesRef.current = nextTotal;
+      setTotalPages(nextTotal);
+      setCurrentPage((prev) => (nextTotal > 0 ? clamp(prev, 1, nextTotal) : 1));
+      setIsPaginatedReady(true);
+
       syncDomEnhancements();
-    });
-  }, [syncDomEnhancements]);
-
-  const handleToggleFullscreen = useCallback(() => {
-    const pagesEl = getPagesContainer();
-    if (pagesEl) {
-      savedScrollTopRef.current = pagesEl.scrollTop;
-    }
-    setIsFullscreen((prev) => !prev);
-  }, [getPagesContainer]);
-
-  const toolbarActions: ToolbarAction[] = useMemo(() => {
-    const actions: ToolbarAction[] = [
-      {
-        key: 'toggle-fullscreen',
-        icon: isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />,
-        label: isFullscreen ? 'Tam Ekrandan Çık (ESC)' : 'Tam Ekran',
-        onClick: handleToggleFullscreen,
-        variant: 'default',
-      },
-    ];
-
-    if (onDownloadDocx) {
-      actions.push({
-        key: 'download-docx',
-        icon: <Download className="w-4 h-4" />,
-        label: 'Word Belgesini İndir (.docx)',
-        onClick: onDownloadDocx,
-        variant: 'primary',
+      requestAnimationFrame(() => {
+        syncDomEnhancements();
       });
+    },
+    [measureSinglePageHeight, syncDomEnhancements]
+  );
+
+  const handlePageVisible = useCallback((page: number) => {
+    if (Number.isInteger(page) && page >= 1) {
+      setCurrentPage(page);
     }
+  }, []);
 
-    return actions;
-  }, [handleToggleFullscreen, isFullscreen, onDownloadDocx]);
+  const handleGoToPage = useCallback(
+    (page: number) => {
+      if (totalPages <= 0) return;
+      const clampedPage = clamp(Math.round(page), 1, totalPages);
+      const currentPagesEl = getPagesContainer();
+      const scrolled = scrollToPageNumber(wrapperRef.current, currentPagesEl, clampedPage, 'smooth');
+      if (scrolled) {
+        setCurrentPage(clampedPage);
+      }
+    },
+    [getPagesContainer, totalPages]
+  );
 
-  if (loadError) {
+  const handlePrevPage = useCallback(() => {
+    if (currentPage > 1) {
+      handleGoToPage(currentPage - 1);
+    }
+  }, [currentPage, handleGoToPage]);
+
+  const handleNextPage = useCallback(() => {
+    if (currentPage < totalPages) {
+      handleGoToPage(currentPage + 1);
+    }
+  }, [currentPage, handleGoToPage, totalPages]);
+
+  const activeError =
+    loadError ||
+    conversionError ||
+    (runtime.error ? `Önizleme motoru başlatılamadı: ${runtime.error.message}` : null);
+
+  if (activeError) {
     return (
       <div className="rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 p-5 text-center text-sm text-rose-700 dark:text-rose-300">
-        {loadError}
+        {activeError}
       </div>
     );
   }
 
-  const viewerHeight = measuredHeight ?? estimatedHeight;
+  // Determine accurate Turkish loading status stage
+  const loadingMessage = runtime.isLoading
+    ? 'Önizleme motoru yükleniyor...'
+    : isConverting || !html
+    ? 'Belge işleniyor...'
+    : 'Sayfa düzeni hazırlanıyor...';
 
-  const viewerElement = (
-    <DocumentViewer
-      file={resolvedFile}
-      wasmBasePath={wasmBasePath}
-      useWorker
-      warmup={warmup}
-      fitMode="page-width"
-      toolbar="top"
-      showUploadButton={false}
-      showRevisionsTab={false}
-      showSettingsButton={false}
-      toolbarActions={toolbarActions}
-      placeholder="Belge önizlemeye hazırlanıyor..."
-      onPaginationComplete={handlePaginationComplete}
-      onError={(err) => setLoadError(err.message)}
-      style={
-        isFullscreen
-          ? { height: '100%' }
-          : { height: `${viewerHeight}px`, minHeight: MIN_VIEWER_HEIGHT }
-      }
-    />
-  );
+  const viewerHeight = measuredHeight ?? estimatedOnePageHeight;
+
+  // Placeholder A4 card dimensions proportional to actual page fit
+  const skeletonWidthPx = Math.round(pageWidthPx * fitScale);
+  const skeletonHeightPx = Math.round(pageHeightPx * fitScale);
+
+  const fallbackTransitionClass =
+    fallbackTransitionStage === 'entering'
+      ? 'opacity-95 scale-[0.985]'
+      : fallbackTransitionStage === 'settling'
+      ? 'opacity-100 scale-100 transition-[opacity,transform] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+      : '';
 
   return (
     <div
       ref={wrapperRef}
       className={
         isFullscreen
-          ? `formatiq-docxodus-host formatiq-docxodus-fullscreen fixed inset-0 z-[100] h-[100dvh] w-screen bg-zinc-100 dark:bg-zinc-950 flex flex-col ${className}`
-          : `formatiq-docxodus-host w-full ${className}`
+          ? `formatiq-docxodus-host formatiq-docxodus-fullscreen fixed inset-0 z-[100] h-[100dvh] w-screen bg-[#ECEFF4] dark:bg-[#0C1017] flex flex-col ${fallbackTransitionClass} ${className}`
+          : `formatiq-docxodus-host w-full ${fallbackTransitionClass} ${className}`
       }
     >
-      {hasSharedProvider ? (
-        viewerElement
-      ) : (
-        <DocxodusProvider wasmBasePath={wasmBasePath} useWorker warmup={warmup}>
-          {viewerElement}
-        </DocxodusProvider>
-      )}
+      <div
+        className="rdv-viewer flex flex-col w-full overflow-hidden"
+        style={
+          isFullscreen
+            ? { height: '100%' }
+            : { height: `${viewerHeight}px`, minHeight: MIN_VIEWER_HEIGHT }
+        }
+      >
+        <ViewerToolbar
+          currentPage={currentPage}
+          totalPages={totalPages}
+          zoomPercent={zoomPercent}
+          minZoomPercent={minZoomPercent}
+          maxZoomPercent={maxZoomPercent}
+          isFullscreen={isFullscreen}
+          disabled={!isPaginatedReady}
+          onPrevPage={handlePrevPage}
+          onNextPage={handleNextPage}
+          onGoToPage={handleGoToPage}
+          onZoomIn={zoomIn}
+          onZoomOut={zoomOut}
+          onResetZoom={resetZoom}
+          onToggleFullscreen={() => toggleFullscreen()}
+          onDownloadDocx={onDownloadDocx}
+        />
+
+        <div className="rdv-content relative flex-1 min-h-0 flex flex-col overflow-hidden">
+          {/* Scrollable document canvas; scrollBehavior: auto ensures zero lag during 60fps zoom */}
+          <div
+            ref={setPagesContainerRef}
+            className="rdv-pages flex-1 min-h-0 overflow-auto"
+            style={{ scrollBehavior: 'auto' }}
+          >
+            {html && (
+              <PaginatedDocument
+                html={html}
+                scale={effectiveScale}
+                showPageNumbers={true}
+                pageGap={PAGE_GAP_PX}
+                fragmentParagraphs={true}
+                backgroundColor="var(--rdv-background, #eceff4)"
+                className="rdv-paginated-document"
+                onPaginationComplete={handlePaginationComplete}
+                onPageVisible={handlePageVisible}
+                onError={(err) =>
+                  setConversionError(err.message || 'Sayfa düzeni oluşturulamadı.')
+                }
+              />
+            )}
+          </div>
+
+          {/* Seamless Turkish A4 shimmer overlay until PaginatedDocument completes */}
+          {showOverlay && (
+            <div
+              aria-live="polite"
+              aria-busy={!isPaginatedReady}
+              className={`absolute inset-0 z-10 flex items-start justify-center overflow-hidden p-3 sm:p-5 bg-[var(--rdv-background,#eceff4)] dark:bg-[var(--rdv-background,#151b26)] transition-opacity duration-[180ms] ease-out ${
+                isPaginatedReady ? 'opacity-0 pointer-events-none' : 'opacity-100'
+              }`}
+            >
+              <div
+                className="relative bg-white rounded-[2px] border border-slate-200/80 shadow-sm overflow-hidden max-w-full"
+                style={{
+                  width: `${skeletonWidthPx}px`,
+                  height: `${skeletonHeightPx}px`,
+                  minHeight: '280px',
+                }}
+              >
+                {/* Subtle A4 document skeleton lines */}
+                <div className="p-6 sm:p-10 space-y-4 opacity-55">
+                  <div className="h-4 w-2/5 rounded bg-slate-200/90 animate-pulse" />
+                  <div className="h-3 w-3/4 rounded bg-slate-100 animate-pulse" />
+                  <div className="pt-3 space-y-2.5">
+                    <div className="h-2.5 w-full rounded bg-slate-100 animate-pulse" />
+                    <div className="h-2.5 w-11/12 rounded bg-slate-100 animate-pulse" />
+                    <div className="h-2.5 w-full rounded bg-slate-100 animate-pulse" />
+                    <div className="h-2.5 w-4/5 rounded bg-slate-100 animate-pulse" />
+                  </div>
+                  <div className="pt-4 space-y-2.5">
+                    <div className="h-3.5 w-1/3 rounded bg-slate-200/80 animate-pulse" />
+                    <div className="h-2.5 w-full rounded bg-slate-100 animate-pulse" />
+                    <div className="h-2.5 w-10/12 rounded bg-slate-100 animate-pulse" />
+                    <div className="h-2.5 w-11/12 rounded bg-slate-100 animate-pulse" />
+                  </div>
+                </div>
+
+                {/* Centered Turkish status pill */}
+                <div className="absolute inset-0 flex items-center justify-center p-4">
+                  <div className="flex flex-col items-center gap-2.5 rounded-xl bg-white/95 backdrop-blur-xs border border-slate-200/90 px-5 py-4 shadow-sm text-center max-w-[260px]">
+                    <Loader2 className="w-5 h-5 text-[#1E3A5F] animate-spin" />
+                    <p className="text-xs sm:text-sm font-medium text-slate-700 leading-snug">
+                      {loadingMessage}
+                    </p>
+                    {estimatedPageCount !== null && estimatedPageCount > 0 && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums bg-[#1E3A5F]/[0.08] text-[#1E3A5F]">
+                        ~{estimatedPageCount} sayfa
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
+  );
+};
+
+export const DocxDocumentViewer: React.FC<DocxDocumentViewerProps> = (props) => {
+  const hasSharedProvider = useContext(HasSharedDocxodusProviderContext);
+  const wasmBasePath = useMemo(() => resolveDocxodusWasmBasePath(), []);
+
+  if (hasSharedProvider) {
+    return <DocxDocumentViewerInner {...props} wasmBasePath={wasmBasePath} />;
+  }
+
+  return (
+    <DocxodusProvider
+      wasmBasePath={wasmBasePath}
+      useWorker
+      warmup={props.warmup ?? false}
+    >
+      <DocxDocumentViewerInner {...props} wasmBasePath={wasmBasePath} />
+    </DocxodusProvider>
   );
 };
 

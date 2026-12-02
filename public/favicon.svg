@@ -1,13 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
-  <defs>
-    <linearGradient id="formatiq-gradient" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#1d4ed8" />
-      <stop offset="100%" stop-color="#0f172a" />
-    </linearGradient>
-  </defs>
-  <!-- Background squircle matching Navbar brand icon -->
-  <rect width="32" height="32" rx="7" fill="url(#formatiq-gradient)" />
-  
+  <!-- Matte slate-navy ink squircle matching Navbar brand icon -->
+  <rect x="0.5" y="0.5" width="31" height="31" rx="6.5" fill="#1E3A5F" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1" />
+
   <!-- FileCheck2 Icon -->
   <g transform="translate(4, 4)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4" />

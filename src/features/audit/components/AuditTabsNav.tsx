@@ -46,7 +46,7 @@ export const AuditTabsNav: React.FC<AuditTabsNavProps> = ({
   return (
     <nav
       aria-label="Çalışma Alanı Sekmeleri"
-      className="grid grid-cols-3 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 rounded-t-lg sm:bg-transparent sm:dark:bg-transparent"
+      className="grid grid-cols-3 border-b border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#111620] rounded-t-lg sm:bg-transparent sm:dark:bg-transparent"
     >
       {tabs.map((tab) => {
         const Icon = tab.icon;
@@ -58,8 +58,8 @@ export const AuditTabsNav: React.FC<AuditTabsNavProps> = ({
             onClick={() => onTabChange(tab.id)}
             className={`relative -mb-px h-11 px-2 sm:px-4 text-[13px] font-medium inline-flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
               isActive
-                ? 'border-zinc-900 dark:border-zinc-100 text-zinc-900 dark:text-zinc-100'
-                : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 hover:border-zinc-300 dark:hover:border-zinc-700'
+                ? 'border-[#1E3A5F] dark:border-[#7BA3D6] text-[#1E3A5F] dark:text-slate-100'
+                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:border-slate-300 dark:hover:border-[#334155]'
             }`}
           >
             <Icon className="w-4 h-4 shrink-0" />
