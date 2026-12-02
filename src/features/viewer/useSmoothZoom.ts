@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  computePageAnchoredScrollTarget,
+  findAnchorPageElement,
+} from './viewerDomUtils';
 
 export const MIN_ZOOM_PERCENT = 50;
 export const MAX_ZOOM_PERCENT = 250;
@@ -23,13 +27,27 @@ export interface UseSmoothZoomOptions {
   enabled?: boolean;
 }
 
-interface FocalAnchor {
+interface PageFocalAnchor {
+  kind: 'page';
+  pageEl: HTMLElement;
+  normX: number;
+  normY: number;
+  viewX: number;
+  viewY: number;
+  isViewportCenter: boolean;
+}
+
+interface ContainerFocalAnchor {
+  kind: 'container';
   offsetFromCenterX: number;
   startScale: number;
   anchorY: number;
   viewX: number;
   viewY: number;
+  isViewportCenter: boolean;
 }
+
+type FocalAnchor = PageFocalAnchor | ContainerFocalAnchor;
 
 interface PinchState {
   startDistance: number;
@@ -67,26 +85,46 @@ function captureFocalAnchor(
     return null;
   }
 
-  let viewX = pagesEl.clientWidth / 2;
-  let viewY = pagesEl.clientHeight / 2;
+  const pagesRect = pagesEl.getBoundingClientRect();
+  const isViewportCenter = !focalPoint;
+  const viewX = isViewportCenter
+    ? pagesEl.clientWidth / 2
+    : clamp(focalPoint.clientX - pagesRect.left, 0, pagesEl.clientWidth);
+  const viewY = isViewportCenter
+    ? pagesEl.clientHeight / 2
+    : clamp(focalPoint.clientY - pagesRect.top, 0, pagesEl.clientHeight);
 
-  if (focalPoint) {
-    const rect = pagesEl.getBoundingClientRect();
-    viewX = clamp(focalPoint.clientX - rect.left, 0, pagesEl.clientWidth);
-    viewY = clamp(focalPoint.clientY - rect.top, 0, pagesEl.clientHeight);
+  const focalClientX = pagesRect.left + viewX;
+  const focalClientY = pagesRect.top + viewY;
+
+  const pageEl = findAnchorPageElement(pagesEl, focalClientY);
+  if (pageEl) {
+    const pageRect = pageEl.getBoundingClientRect();
+    if (pageRect.width > 0 && pageRect.height > 0) {
+      return {
+        kind: 'page',
+        pageEl,
+        normX: (focalClientX - pageRect.left) / pageRect.width,
+        normY: (focalClientY - pageRect.top) / pageRect.height,
+        viewX,
+        viewY,
+        isViewportCenter,
+      };
+    }
   }
 
-  // Horizontal offset relative to content center stays accurate both when pages
-  // are centered (scrollWidth <= clientWidth) and when horizontally scrollable.
+  // Fallback when rendered page boxes are unavailable
   const offsetFromCenterX = pagesEl.scrollLeft + viewX - pagesEl.scrollWidth / 2;
   const anchorY = (pagesEl.scrollTop + viewY) / currentScale;
 
   return {
+    kind: 'container',
     offsetFromCenterX,
     startScale: currentScale,
     anchorY,
     viewX,
     viewY,
+    isViewportCenter,
   };
 }
 
@@ -133,16 +171,52 @@ export function useSmoothZoom({
     if (!anchor || !pagesEl) return;
     pendingFocalRef.current = null;
 
-    const ratio = effectiveScale / anchor.startScale;
-    const nextScrollLeft =
-      pagesEl.scrollWidth / 2 + anchor.offsetFromCenterX * ratio - anchor.viewX;
-    const nextScrollTop = anchor.anchorY * effectiveScale - anchor.viewY;
+    if (anchor.kind === 'page' && anchor.pageEl.isConnected) {
+      const pageRect = anchor.pageEl.getBoundingClientRect();
+      if (pageRect.width > 0 && pageRect.height > 0) {
+        const pagesRect = pagesEl.getBoundingClientRect();
+        const targetViewX = anchor.isViewportCenter ? pagesEl.clientWidth / 2 : anchor.viewX;
+        const targetViewY = anchor.isViewportCenter ? pagesEl.clientHeight / 2 : anchor.viewY;
 
-    const maxScrollLeft = Math.max(0, pagesEl.scrollWidth - pagesEl.clientWidth);
-    const maxScrollTop = Math.max(0, pagesEl.scrollHeight - pagesEl.clientHeight);
+        const { scrollLeft, scrollTop } = computePageAnchoredScrollTarget({
+          pageRectLeft: pageRect.left,
+          pageRectTop: pageRect.top,
+          pageRectWidth: pageRect.width,
+          pageRectHeight: pageRect.height,
+          normX: anchor.normX,
+          normY: anchor.normY,
+          pagesRectLeft: pagesRect.left,
+          pagesRectTop: pagesRect.top,
+          targetViewX,
+          targetViewY,
+          currentScrollLeft: pagesEl.scrollLeft,
+          currentScrollTop: pagesEl.scrollTop,
+          scrollWidth: pagesEl.scrollWidth,
+          clientWidth: pagesEl.clientWidth,
+          scrollHeight: pagesEl.scrollHeight,
+          clientHeight: pagesEl.clientHeight,
+        });
 
-    pagesEl.scrollLeft = clamp(nextScrollLeft, 0, maxScrollLeft);
-    pagesEl.scrollTop = clamp(nextScrollTop, 0, maxScrollTop);
+        pagesEl.scrollLeft = scrollLeft;
+        pagesEl.scrollTop = scrollTop;
+        return;
+      }
+    }
+
+    if (anchor.kind === 'container') {
+      const ratio = effectiveScale / anchor.startScale;
+      const targetViewX = anchor.isViewportCenter ? pagesEl.clientWidth / 2 : anchor.viewX;
+      const targetViewY = anchor.isViewportCenter ? pagesEl.clientHeight / 2 : anchor.viewY;
+      const nextScrollLeft =
+        pagesEl.scrollWidth / 2 + anchor.offsetFromCenterX * ratio - targetViewX;
+      const nextScrollTop = anchor.anchorY * effectiveScale - targetViewY;
+
+      const maxScrollLeft = Math.max(0, pagesEl.scrollWidth - pagesEl.clientWidth);
+      const maxScrollTop = Math.max(0, pagesEl.scrollHeight - pagesEl.clientHeight);
+
+      pagesEl.scrollLeft = clamp(nextScrollLeft, 0, maxScrollLeft);
+      pagesEl.scrollTop = clamp(nextScrollTop, 0, maxScrollTop);
+    }
   }, [effectiveScale, pagesEl]);
 
   const animateZoomTo = useCallback(
@@ -232,18 +306,21 @@ export function useSmoothZoom({
 
       cancelAnimation();
       const startPercent = currentZoomRef.current;
-      const startScale = computeEffectiveScale(fitScaleRef.current, startPercent);
-      const anchor = captureFocalAnchor(pagesEl, startScale, {
-        clientX: e.clientX,
-        clientY: e.clientY,
-      });
-
       const clampedDelta = clamp(e.deltaY, -120, 120);
       const nextPercent = clamp(
         startPercent * Math.exp(-clampedDelta * 0.0025),
         MIN_ZOOM_PERCENT,
         MAX_ZOOM_PERCENT
       );
+      if (Math.abs(nextPercent - startPercent) < 0.01) {
+        return;
+      }
+
+      const startScale = computeEffectiveScale(fitScaleRef.current, startPercent);
+      const anchor = captureFocalAnchor(pagesEl, startScale, {
+        clientX: e.clientX,
+        clientY: e.clientY,
+      });
 
       pendingFocalRef.current = anchor;
       currentZoomRef.current = nextPercent;
@@ -297,20 +374,24 @@ export function useSmoothZoom({
       );
       if (distance < 8) return;
 
-      const rect = pagesEl.getBoundingClientRect();
-      const curViewX = clamp(clientX - rect.left, 0, pagesEl.clientWidth);
-      const curViewY = clamp(clientY - rect.top, 0, pagesEl.clientHeight);
-
       const nextPercent = clamp(
         pinch.startPercent * (distance / pinch.startDistance),
         MIN_ZOOM_PERCENT,
         MAX_ZOOM_PERCENT
       );
+      if (Math.abs(nextPercent - currentZoomRef.current) < 0.01) {
+        return;
+      }
+
+      const rect = pagesEl.getBoundingClientRect();
+      const curViewX = clamp(clientX - rect.left, 0, pagesEl.clientWidth);
+      const curViewY = clamp(clientY - rect.top, 0, pagesEl.clientHeight);
 
       pendingFocalRef.current = {
         ...pinch.anchor,
         viewX: curViewX,
         viewY: curViewY,
+        isViewportCenter: false,
       };
       currentZoomRef.current = nextPercent;
       targetZoomRef.current = nextPercent;

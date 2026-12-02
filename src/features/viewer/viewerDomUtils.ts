@@ -1,6 +1,125 @@
 export const SCROLL_TARGET_SELECTOR =
   '[data-page-number], .rdv-document-body [id], .rdv-document-body [name], .rdv-paginated-document [id], .rdv-paginated-document [name], #pagination-container [id], #pagination-container [name], #pagination-container [data-source-anchor-id]';
 
+const ZOOM_LAYOUT_STYLE_ATTR = 'data-formatiq-zoom-layout';
+
+/**
+ * Inject ShadowDOM CSS ensuring `#pagination-container` / `.page-container`
+ * expands to `width: max-content` (while at least `100%`) with `safe center`,
+ * preventing negative-X clipping and `scrollWidth / 2` center skew on zoom-in.
+ */
+export function ensureShadowZoomLayoutStyle(shadow: ShadowRoot | null): void {
+  if (!shadow) return;
+  if (shadow.querySelector(`style[${ZOOM_LAYOUT_STYLE_ATTR}="true"]`)) return;
+
+  const ownerDoc = shadow.ownerDocument ?? document;
+  const styleEl = ownerDoc.createElement('style');
+  styleEl.setAttribute(ZOOM_LAYOUT_STYLE_ATTR, 'true');
+  styleEl.textContent = [
+    '.rdv-document-html:not([inert]) #pagination-container,',
+    '.rdv-document-html:not([inert]) .page-container {',
+    '  width: max-content !important;',
+    '  min-width: 100% !important;',
+    '  box-sizing: border-box !important;',
+    '  align-items: center !important;',
+    '  align-items: safe center !important;',
+    '}',
+  ].join('\n');
+
+  shadow.appendChild(styleEl);
+}
+
+/**
+ * Find the active rendered `[data-page-number]` element containing `focalClientY`,
+ * or the closest active page vertically when `focalClientY` lies in a page gap.
+ */
+export function findAnchorPageElement(
+  root: ParentNode | null,
+  focalClientY: number
+): HTMLElement | null {
+  if (!root) return null;
+
+  const shadow = getPaginatedShadowRoot(root);
+  const searchRoots: ParentNode[] = shadow ? [shadow, root] : [root];
+
+  let closestPage: HTMLElement | null = null;
+  let closestDistance = Number.POSITIVE_INFINITY;
+
+  for (const searchRoot of searchRoots) {
+    const candidates = searchRoot.querySelectorAll<HTMLElement>('[data-page-number]');
+    for (const candidate of candidates) {
+      if (candidate.closest('[inert]')) continue;
+      const rect = candidate.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) continue;
+
+      if (focalClientY >= rect.top && focalClientY <= rect.bottom) {
+        return candidate;
+      }
+
+      const distance = Math.min(
+        Math.abs(focalClientY - rect.top),
+        Math.abs(focalClientY - rect.bottom)
+      );
+      if (distance < closestDistance) {
+        closestDistance = distance;
+        closestPage = candidate;
+      }
+    }
+    if (closestPage) {
+      return closestPage;
+    }
+  }
+
+  return closestPage;
+}
+
+export interface PageAnchoredScrollInput {
+  pageRectLeft: number;
+  pageRectTop: number;
+  pageRectWidth: number;
+  pageRectHeight: number;
+  normX: number;
+  normY: number;
+  pagesRectLeft: number;
+  pagesRectTop: number;
+  targetViewX: number;
+  targetViewY: number;
+  currentScrollLeft: number;
+  currentScrollTop: number;
+  scrollWidth: number;
+  clientWidth: number;
+  scrollHeight: number;
+  clientHeight: number;
+}
+
+/**
+ * Compute exact `.rdv-pages` scroll offsets to keep the normalized document point
+ * `(normX, normY)` inside a page pinned at `(targetViewX, targetViewY)` in viewport space.
+ */
+export function computePageAnchoredScrollTarget(input: PageAnchoredScrollInput): {
+  scrollLeft: number;
+  scrollTop: number;
+} {
+  const currentPointClientX = input.pageRectLeft + input.normX * input.pageRectWidth;
+  const currentPointClientY = input.pageRectTop + input.normY * input.pageRectHeight;
+  const desiredPointClientX = input.pagesRectLeft + input.targetViewX;
+  const desiredPointClientY = input.pagesRectTop + input.targetViewY;
+
+  const maxScrollLeft = Math.max(0, input.scrollWidth - input.clientWidth);
+  const maxScrollTop = Math.max(0, input.scrollHeight - input.clientHeight);
+
+  return {
+    scrollLeft: Math.min(
+      maxScrollLeft,
+      Math.max(0, input.currentScrollLeft + (currentPointClientX - desiredPointClientX))
+    ),
+    scrollTop: Math.min(
+      maxScrollTop,
+      Math.max(0, input.currentScrollTop + (currentPointClientY - desiredPointClientY))
+    ),
+  };
+}
+
 /**
  * Locate the open ShadowRoot created by react-docxodus-viewer's PaginatedDocument.
  * PaginatedDocument mounts an inner wrapper div inside `.rdv-paginated-document`

@@ -1,6 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computePageAnchoredScrollTarget,
+  ensureShadowZoomLayoutStyle,
+  findAnchorPageElement,
   findFirstPageElement,
   getPaginatedShadowRoot,
   parseAndClampPageInput,
@@ -215,5 +218,156 @@ describe('viewerDomUtils', () => {
       { top: 0, behavior: 'smooth' },
       { top: 978, behavior: 'auto' },
     ]);
+  });
+
+  it('ensureShadowZoomLayoutStyle injects max-content and safe-center CSS once and ignores null', () => {
+    ensureShadowZoomLayoutStyle(null);
+
+    const appended: Array<{ attrs: Record<string, string>; textContent: string }> = [];
+    let hasStyle = false;
+
+    const fakeDoc = {
+      createElement: () => {
+        const node = {
+          attrs: {} as Record<string, string>,
+          textContent: '',
+          setAttribute: (k: string, v: string) => {
+            node.attrs[k] = v;
+          },
+        };
+        return node;
+      },
+    };
+
+    const fakeShadow = {
+      ownerDocument: fakeDoc,
+      querySelector: (selector: string) =>
+        hasStyle && selector.includes('data-formatiq-zoom-layout') ? appended[0] : null,
+      appendChild: (node: { attrs: Record<string, string>; textContent: string }) => {
+        hasStyle = true;
+        appended.push(node);
+      },
+    } as unknown as ShadowRoot;
+
+    ensureShadowZoomLayoutStyle(fakeShadow);
+    ensureShadowZoomLayoutStyle(fakeShadow);
+
+    assert.equal(appended.length, 1);
+    assert.equal(appended[0].attrs['data-formatiq-zoom-layout'], 'true');
+    assert.ok(appended[0].textContent.includes('width: max-content'));
+    assert.ok(appended[0].textContent.includes('align-items: safe center'));
+  });
+
+  it('findAnchorPageElement skips inert staging pages, matches containing page, and falls back to nearest page in gaps', () => {
+    const inertPage1 = {
+      closest: (s: string) => (s === '[inert]' ? {} : null),
+      getBoundingClientRect: () => ({ top: 0, bottom: 800, width: 600, height: 800 }),
+    };
+    const activePage1 = {
+      closest: () => null,
+      getBoundingClientRect: () => ({ top: 20, bottom: 820, width: 600, height: 800 }),
+    };
+    const activePage2 = {
+      closest: () => null,
+      getBoundingClientRect: () => ({ top: 834, bottom: 1634, width: 600, height: 800 }),
+    };
+
+    const mockShadow = {
+      querySelectorAll: (selector: string) =>
+        selector === '[data-page-number]' ? [inertPage1, activePage1, activePage2] : [],
+    } as unknown as ShadowRoot;
+
+    const childHost = { shadowRoot: mockShadow };
+    const paginatedHost = {
+      shadowRoot: null,
+      querySelectorAll: (selector: string) => (selector === '*' ? [childHost] : []),
+    };
+    const root = {
+      querySelector: (selector: string) =>
+        selector === '.rdv-paginated-document' ? paginatedHost : null,
+      querySelectorAll: () => [],
+    } as unknown as ParentNode;
+
+    // Inside page 1
+    assert.equal(findAnchorPageElement(root, 400), activePage1 as unknown as HTMLElement);
+    // Inside page 2
+    assert.equal(findAnchorPageElement(root, 1000), activePage2 as unknown as HTMLElement);
+    // In 14px gap (820..834): 823 is closer to page 1 (dist 3) than page 2 (dist 11)
+    assert.equal(findAnchorPageElement(root, 823), activePage1 as unknown as HTMLElement);
+    // 831 is closer to page 2 (dist 3) than page 1 (dist 11)
+    assert.equal(findAnchorPageElement(root, 831), activePage2 as unknown as HTMLElement);
+    assert.equal(findAnchorPageElement(null, 100), null);
+  });
+
+  it('computePageAnchoredScrollTarget centers zoomed pages without padding drift and pins cursor targets across pages', () => {
+    // Scenario 1: Center zoom 100% -> 150% on a 794x1123 page inside 840x1140 viewport with 20px container padding
+    const centerResult = computePageAnchoredScrollTarget({
+      pageRectLeft: 120, // pagesRectLeft (100) + 20px left padding
+      pageRectTop: 70, // pagesRectTop (50) + 20px top padding
+      pageRectWidth: 1191, // 794 * 1.5
+      pageRectHeight: 1684.5, // 1123 * 1.5
+      normX: 0.5,
+      normY: 550 / 1123, // Viewport Y=570 at 100% mapped onto pageRectTop=70
+      pagesRectLeft: 100,
+      pagesRectTop: 50,
+      targetViewX: 420, // 840 / 2
+      targetViewY: 570, // 1140 / 2
+      currentScrollLeft: 0,
+      currentScrollTop: 0,
+      scrollWidth: 1231, // 1191 + 40px padding
+      clientWidth: 840,
+      scrollHeight: 1724.5, // 1684.5 + 40px padding
+      clientHeight: 1140,
+    });
+
+    assert.equal(centerResult.scrollLeft, 195.5); // Exact (1231 - 840) / 2 horizontal center
+    assert.equal(centerResult.scrollTop, 275); // Zero unscaled-padding vertical drift
+
+    // Scenario 2: Cursor zoom over top-left (normX=0.1, normY=0.1) on Page 5 with inter-page gaps
+    const cursorResult = computePageAnchoredScrollTarget({
+      pageRectLeft: 120 - 150,
+      pageRectTop: 50 + 180,
+      pageRectWidth: 1200,
+      pageRectHeight: 1600,
+      normX: 0.1,
+      normY: 0.1,
+      pagesRectLeft: 100,
+      pagesRectTop: 50,
+      targetViewX: 160,
+      targetViewY: 220,
+      currentScrollLeft: 150,
+      currentScrollTop: 6200,
+      scrollWidth: 1240,
+      clientWidth: 840,
+      scrollHeight: 12000,
+      clientHeight: 900,
+    });
+
+    // currentPointClientX = -30 + 120 = 90; desired = 260 -> delta = -170 -> 150 - 170 = -20 -> clamped 0
+    assert.equal(cursorResult.scrollLeft, 0);
+    // currentPointClientY = 230 + 160 = 390; desired = 270 -> delta = +120 -> 6200 + 120 = 6320
+    assert.equal(cursorResult.scrollTop, 6320);
+
+    // Scenario 3: Zoom out clamps cleanly to [0, maxScroll]
+    const zoomOutClamped = computePageAnchoredScrollTarget({
+      pageRectLeft: 300,
+      pageRectTop: 300,
+      pageRectWidth: 500,
+      pageRectHeight: 700,
+      normX: 0.8,
+      normY: 0.9,
+      pagesRectLeft: 100,
+      pagesRectTop: 50,
+      targetViewX: 100,
+      targetViewY: 100,
+      currentScrollLeft: 400,
+      currentScrollTop: 900,
+      scrollWidth: 840,
+      clientWidth: 840,
+      scrollHeight: 900,
+      clientHeight: 900,
+    });
+
+    assert.deepEqual(zoomOutClamped, { scrollLeft: 0, scrollTop: 0 });
   });
 });

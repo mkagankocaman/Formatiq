@@ -16,6 +16,7 @@ import { ViewerToolbar } from './ViewerToolbar';
 import { DEFAULT_ZOOM_PERCENT, useSmoothZoom } from './useSmoothZoom';
 import {
   SCROLL_TARGET_SELECTOR,
+  ensureShadowZoomLayoutStyle,
   findFirstPageElement,
   getPaginatedShadowRoot,
   patchElementScrollIntoView,
@@ -426,6 +427,9 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
     if (!root) return;
 
     const shadow = getPaginatedShadowRoot(root);
+    if (shadow) {
+      ensureShadowZoomLayoutStyle(shadow);
+    }
     if (shadow && shadow !== observedShadowRootRef.current) {
       shadowObserverRef.current?.disconnect();
       shadowClickCleanupRef.current?.();

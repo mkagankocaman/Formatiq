@@ -152,6 +152,10 @@ html.theme-transitioning [class*="text-"] {
   color-scheme: light;
 }
 
+.formatiq-docxodus-host .rdv-pages {
+  scroll-behavior: auto;
+}
+
 /* Fullscreen viewer fills 100dvh viewport without outer border or corner rounding */
 .formatiq-docxodus-host.formatiq-docxodus-fullscreen .rdv-viewer {
   --rdv-border-radius: 0px;
