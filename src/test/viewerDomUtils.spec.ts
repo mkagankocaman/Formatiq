@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  VIEWER_CONTAINER_PADDING_PX,
+  VIEWER_PAGE_GAP_PX,
   computePageAnchoredScrollTarget,
   computeZoomPreviewTransform,
   ensureShadowZoomLayoutStyle,
@@ -10,6 +12,7 @@ import {
   parseAndClampPageInput,
   patchElementScrollIntoView,
   scrollToPageNumber,
+  shouldAcceptVisiblePage,
 } from '../features/viewer/viewerDomUtils';
 
 describe('viewerDomUtils', () => {
@@ -257,6 +260,12 @@ describe('viewerDomUtils', () => {
     assert.equal(appended[0].attrs['data-formatiq-zoom-layout'], 'true');
     assert.ok(appended[0].textContent.includes('width: max-content'));
     assert.ok(appended[0].textContent.includes('align-items: safe center'));
+    assert.ok(appended[0].textContent.includes(`gap: ${VIEWER_PAGE_GAP_PX}px !important`));
+    assert.ok(
+      appended[0].textContent.includes(`padding: ${VIEWER_CONTAINER_PADDING_PX}px !important`)
+    );
+    assert.ok(appended[0].textContent.includes('margin-top: 0 !important'));
+    assert.ok(appended[0].textContent.includes('margin-bottom: 0 !important'));
   });
 
   it('findAnchorPageElement skips inert staging pages, matches containing page, and falls back to nearest page in gaps', () => {
@@ -453,5 +462,125 @@ describe('viewerDomUtils', () => {
       targetViewY: 1110,
     });
     assert.deepEqual(bottomRightClamp, { tx: -420, ty: -570, scale: 1.5 });
+  });
+
+  it('computeZoomPreviewTransform preserves constant inter-page gap & padding with zero post-commit drift', () => {
+    // 5 pages x 1000px height, 794px width inside 840x900 viewport, 16px padding, 14px gap
+    // Total height = 2*16 + 4*14 + 5000 = 5088. Page 3 (index 2) starts at 16 + 2*14 + 2000 = 2044.
+    const page3ZoomIn = computeZoomPreviewTransform({
+      scaleRatio: 1.5,
+      contentWidth: 840,
+      contentHeight: 5088,
+      clientWidth: 840,
+      clientHeight: 900,
+      baseScrollLeft: 0,
+      baseScrollTop: 2000,
+      localFocalX: 420,
+      localFocalY: 2344, // 300px inside Page 3 (normY = 0.3)
+      targetViewX: 420,
+      targetViewY: 344,
+      pageIndex: 2,
+      pageCount: 5,
+      pageGapPx: VIEWER_PAGE_GAP_PX,
+      containerPaddingPx: VIEWER_CONTAINER_PADDING_PX,
+    });
+
+    // unscaledTop = 16 + 2*14 = 44; ty = 2000 + 344 - 44 - (2344 - 44)*1.5 = -1150
+    assert.deepEqual(page3ZoomIn, { tx: -210, ty: -1150, scale: 1.5 });
+
+    // Verify visual top of Page 3 during counter-scaled GPU preview matches post-commit style.zoom exactly:
+    // Preview pre-transform Page 3 top = 16/1.5 + 2*(14/1.5) + 2000 = 44/1.5 + 2000
+    const previewPage3ViewTop = -2000 + page3ZoomIn.ty + (44 / 1.5 + 2000) * 1.5;
+    // Post-commit Page 3 top = 44 + 2*1500 = 3044; point at normY=0.3 is 3494 -> scrollTop = 3494 - 344 = 3150
+    const postCommitPage3ViewTop = 3044 - 3150;
+    assert.ok(Math.abs(previewPage3ViewTop - postCommitPage3ViewTop) < 1e-9);
+
+    // Overflowing sheet zooming in 150% -> 200% (r = 4/3): contentWidth = 1191 + 32 = 1223
+    const overflowZoomIn = computeZoomPreviewTransform({
+      scaleRatio: 4 / 3,
+      contentWidth: 1223,
+      contentHeight: 7588,
+      clientWidth: 840,
+      clientHeight: 900,
+      baseScrollLeft: 191.5,
+      baseScrollTop: 3150,
+      localFocalX: 611.5, // 16 + 1191/2
+      localFocalY: 3494,
+      targetViewX: 420,
+      targetViewY: 344,
+      pageIndex: 2,
+      pageCount: 5,
+      pageGapPx: VIEWER_PAGE_GAP_PX,
+      containerPaddingPx: VIEWER_CONTAINER_PADDING_PX,
+    });
+    const previewCenterXIn =
+      -191.5 + overflowZoomIn.tx + (16 / (4 / 3) + 1191 / 2) * (4 / 3);
+    assert.ok(Math.abs(previewCenterXIn - 420) < 1e-9);
+
+    // Overflowing sheet zooming back out 150% -> 100% (r = 2/3): centered cleanly at X=420
+    const overflowZoomOut = computeZoomPreviewTransform({
+      scaleRatio: 2 / 3,
+      contentWidth: 1223,
+      contentHeight: 7588,
+      clientWidth: 840,
+      clientHeight: 900,
+      baseScrollLeft: 191.5,
+      baseScrollTop: 3150,
+      localFocalX: 611.5,
+      localFocalY: 3494,
+      targetViewX: 420,
+      targetViewY: 344,
+      pageIndex: 2,
+      pageCount: 5,
+      pageGapPx: VIEWER_PAGE_GAP_PX,
+      containerPaddingPx: VIEWER_CONTAINER_PADDING_PX,
+    });
+    const previewCenterXOut =
+      -191.5 + overflowZoomOut.tx + (16 / (2 / 3) + 1191 / 2) * (2 / 3);
+    assert.ok(Math.abs(previewCenterXOut - 420) < 1e-9);
+
+    // Bottom clamping accounts for postCommitH = totalUnscaledH + scaledPagesH
+    const bottomClamped = computeZoomPreviewTransform({
+      scaleRatio: 1.5,
+      contentWidth: 840,
+      contentHeight: 5088, // totalUnscaledH=88, postCommitH=88 + 5000*1.5 = 7588
+      clientWidth: 840,
+      clientHeight: 900,
+      baseScrollLeft: 0,
+      baseScrollTop: 4188, // at bottom of 5088
+      localFocalX: 420,
+      localFocalY: 5050,
+      targetViewX: 420,
+      targetViewY: 850,
+      pageIndex: 4,
+      pageCount: 5,
+      pageGapPx: VIEWER_PAGE_GAP_PX,
+      containerPaddingPx: VIEWER_CONTAINER_PADDING_PX,
+    });
+    // minTy = 4188 + 900 - 7588 = -2500
+    assert.equal(bottomClamped.ty, -2500);
+  });
+
+  it('shouldAcceptVisiblePage blocks stale departing pages during active lock and allows target or post-expiry updates', () => {
+    const lock = { targetPage: 2, expiresAt: 1700 };
+
+    // Active lock (now < expiresAt): blocks stale page 1 & unrelated page 3, accepts target page 2
+    assert.equal(shouldAcceptVisiblePage(1, lock, 1100), false);
+    assert.equal(shouldAcceptVisiblePage(3, lock, 1699), false);
+    assert.equal(shouldAcceptVisiblePage(2, lock, 1200), true);
+
+    // At or after lock expiry (now >= expiresAt): accepts any valid page
+    assert.equal(shouldAcceptVisiblePage(1, lock, 1700), true);
+    assert.equal(shouldAcceptVisiblePage(3, lock, 2000), true);
+
+    // Unlocked (lock === null): accepts any valid page
+    assert.equal(shouldAcceptVisiblePage(1, null, 100), true);
+    assert.equal(shouldAcceptVisiblePage(5, null, 100), true);
+
+    // Invalid page numbers are always rejected
+    assert.equal(shouldAcceptVisiblePage(0, null, 100), false);
+    assert.equal(shouldAcceptVisiblePage(-1, null, 100), false);
+    assert.equal(shouldAcceptVisiblePage(1.5, null, 100), false);
+    assert.equal(shouldAcceptVisiblePage(Number.NaN, lock, 2000), false);
   });
 });

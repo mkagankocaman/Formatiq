@@ -43,11 +43,13 @@ const DocxPreviewProvider = lazy(() => import('../viewer/DocxPreviewProvider'));
 const DocxDocumentViewer = lazy(() => import('../viewer/DocxDocumentViewer'));
 
 const PreviewLoadingFallback: React.FC = () => (
-  <div className="rounded-lg border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#111620] h-[60dvh] min-h-[380px] flex flex-col items-center justify-center gap-2.5 p-6">
-    <Loader2 className="w-5 h-5 animate-spin text-[#1E3A5F] dark:text-[#7BA3D6]" />
-    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-      Önizleme motoru yükleniyor...
-    </span>
+  <div className="rounded-lg border border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8] dark:bg-[#111620] h-[60dvh] min-h-[380px] flex items-start justify-center pt-8 sm:pt-12 px-4">
+    <div className="flex flex-col items-center gap-2.5 rounded-xl bg-white dark:bg-[#161D2B] border border-slate-200/90 dark:border-[#232D3F] px-5 py-4 shadow-sm text-center max-w-[260px]">
+      <Loader2 className="w-5 h-5 animate-spin text-[#1E3A5F] dark:text-[#7BA3D6]" />
+      <p className="text-xs sm:text-sm font-medium text-[#141A23] dark:text-[#E6ECF5] leading-snug">
+        Önizleme motoru yükleniyor...
+      </p>
+    </div>
   </div>
 );
 

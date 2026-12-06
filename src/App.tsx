@@ -28,7 +28,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#0C1017] text-[#141A23] dark:text-[#E6ECF5] font-sans flex flex-col">
       {/* 1. Üst Bar */}
-      <Navbar onOpenLegal={openLegalModal} />
+      <Navbar />
 
       {/* 2. Studio Çalışma Alanı */}
       <div className="flex-1 flex overflow-hidden w-full relative">

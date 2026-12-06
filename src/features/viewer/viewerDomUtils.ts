@@ -1,12 +1,15 @@
 export const SCROLL_TARGET_SELECTOR =
   '[data-page-number], .rdv-document-body [id], .rdv-document-body [name], .rdv-paginated-document [id], .rdv-paginated-document [name], #pagination-container [id], #pagination-container [name], #pagination-container [data-source-anchor-id]';
 
+export const VIEWER_PAGE_GAP_PX = 14;
+export const VIEWER_CONTAINER_PADDING_PX = 16;
+
 const ZOOM_LAYOUT_STYLE_ATTR = 'data-formatiq-zoom-layout';
 
 /**
  * Inject ShadowDOM CSS ensuring `#pagination-container` / `.page-container`
  * expands to `width: max-content` (while at least `100%`) with `safe center`,
- * preventing negative-X clipping and `scrollWidth / 2` center skew on zoom-in.
+ * constant unscaled gap (`14px`) & padding (`16px`), and zero scaled page vertical margins.
  */
 export function ensureShadowZoomLayoutStyle(shadow: ShadowRoot | null): void {
   if (!shadow) return;
@@ -23,6 +26,13 @@ export function ensureShadowZoomLayoutStyle(shadow: ShadowRoot | null): void {
     '  box-sizing: border-box !important;',
     '  align-items: center !important;',
     '  align-items: safe center !important;',
+    `  gap: ${VIEWER_PAGE_GAP_PX}px !important;`,
+    `  padding: ${VIEWER_CONTAINER_PADDING_PX}px !important;`,
+    '}',
+    '.rdv-document-html:not([inert]) .page-box,',
+    '.rdv-document-html:not([inert]) [data-page-number] {',
+    '  margin-top: 0 !important;',
+    '  margin-bottom: 0 !important;',
     '}',
   ].join('\n');
 
@@ -132,12 +142,16 @@ export interface PreviewTransformInput {
   localFocalY: number;
   targetViewX: number;
   targetViewY: number;
+  pageIndex?: number;
+  pageCount?: number;
+  pageGapPx?: number;
+  containerPaddingPx?: number;
 }
 
 /**
  * Compute GPU compositor `translate3d(tx, ty, 0) scale(r)` (`transform-origin: 0 0`)
- * clamped to the post-commit scrollable/centered bounds so settling to crisp `style.zoom`
- * produces zero visual jump.
+ * accounting for constant unscaled inter-page gaps and container padding so settling
+ * to crisp `style.zoom` produces zero visual jump or vibration.
  */
 export function computeZoomPreviewTransform(input: PreviewTransformInput): {
   tx: number;
@@ -145,29 +159,78 @@ export function computeZoomPreviewTransform(input: PreviewTransformInput): {
   scale: number;
 } {
   const r = input.scaleRatio;
-  const scaledW = input.contentWidth * r;
-  const scaledH = input.contentHeight * r;
+  const containerPaddingPx = input.containerPaddingPx ?? 0;
+  const pageCount = Math.max(1, Math.floor(input.pageCount ?? 1));
+  const pageIndex = Math.max(0, Math.floor(input.pageIndex ?? 0));
+  const pageGapPx =
+    input.pageGapPx ?? (input.pageCount !== undefined ? VIEWER_PAGE_GAP_PX : 0);
 
-  let tx = input.baseScrollLeft + input.targetViewX - input.localFocalX * r;
-  let ty = input.baseScrollTop + input.targetViewY - input.localFocalY * r;
+  // Vertical: top padding + preceding inter-page gaps remain visually constant (`16px` / `14px`)
+  const unscaledTop = containerPaddingPx + pageIndex * pageGapPx;
+  const totalUnscaledH = 2 * containerPaddingPx + Math.max(0, pageCount - 1) * pageGapPx;
+  const scaledPagesH = Math.max(0, input.contentHeight - totalUnscaledH) * r;
+  const postCommitH = totalUnscaledH + scaledPagesH;
 
-  if (scaledW <= input.clientWidth) {
-    tx = input.baseScrollLeft + (input.clientWidth - scaledW) / 2;
-  } else {
-    const minTx = input.baseScrollLeft + input.clientWidth - scaledW;
-    const maxTx = input.baseScrollLeft;
-    tx = Math.min(maxTx, Math.max(minTx, tx));
-  }
+  let ty =
+    input.baseScrollTop +
+    input.targetViewY -
+    unscaledTop -
+    (input.localFocalY - unscaledTop) * r;
 
-  if (scaledH <= input.clientHeight) {
+  if (postCommitH <= input.clientHeight) {
     ty = input.baseScrollTop;
   } else {
-    const minTy = input.baseScrollTop + input.clientHeight - scaledH;
+    const minTy = input.baseScrollTop + input.clientHeight - postCommitH;
     const maxTy = input.baseScrollTop;
     ty = Math.min(maxTy, Math.max(minTy, ty));
   }
 
+  // Horizontal: keep centered sheets dead-center and overflowing sheets pinned to focal X
+  const totalUnscaledW = 2 * containerPaddingPx;
+  const scaledContentW =
+    totalUnscaledW + Math.max(0, input.contentWidth - totalUnscaledW) * r;
+
+  let tx: number;
+  if (scaledContentW <= input.clientWidth) {
+    const visualW =
+      input.contentWidth > input.clientWidth && containerPaddingPx > 0
+        ? scaledContentW
+        : input.contentWidth * r;
+    tx = input.baseScrollLeft + (input.clientWidth - visualW) / 2;
+  } else {
+    const rawTx =
+      input.contentWidth > input.clientWidth && containerPaddingPx > 0
+        ? input.baseScrollLeft +
+          input.targetViewX -
+          containerPaddingPx -
+          (input.localFocalX - containerPaddingPx) * r
+        : input.baseScrollLeft + input.targetViewX - input.localFocalX * r;
+    const minTx = input.baseScrollLeft + input.clientWidth - scaledContentW;
+    const maxTx = input.baseScrollLeft;
+    tx = Math.min(maxTx, Math.max(minTx, rawTx));
+  }
+
   return { tx, ty, scale: r };
+}
+
+export interface ProgrammaticPageLock {
+  targetPage: number;
+  expiresAt: number;
+}
+
+/**
+ * Filter transient `onPageVisible` observer callbacks during programmatic smooth
+ * page jumps so the toolbar page indicator never flickers back to the departing page.
+ */
+export function shouldAcceptVisiblePage(
+  visiblePage: number,
+  lock: ProgrammaticPageLock | null,
+  now: number
+): boolean {
+  if (!Number.isInteger(visiblePage) || visiblePage < 1) return false;
+  if (!lock) return true;
+  if (now >= lock.expiresAt) return true;
+  return visiblePage === lock.targetPage;
 }
 
 /**

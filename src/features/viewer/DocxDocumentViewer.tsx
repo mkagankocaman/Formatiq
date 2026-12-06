@@ -7,7 +7,7 @@ import {
 } from 'react-docxodus-viewer/viewer';
 import { PaginationMode, type PaginationResult } from 'react-docxodus-viewer/engine';
 import 'react-docxodus-viewer/styles.css';
-import { Loader2 } from 'lucide-react';
+import { Loader2, RotateCcw } from 'lucide-react';
 import {
   HasSharedDocxodusProviderContext,
   resolveDocxodusWasmBasePath,
@@ -15,12 +15,16 @@ import {
 import { ViewerToolbar } from './ViewerToolbar';
 import { DEFAULT_ZOOM_PERCENT, useSmoothZoom } from './useSmoothZoom';
 import {
+  type ProgrammaticPageLock,
   SCROLL_TARGET_SELECTOR,
+  VIEWER_CONTAINER_PADDING_PX,
+  VIEWER_PAGE_GAP_PX,
   ensureShadowZoomLayoutStyle,
   findFirstPageElement,
   getPaginatedShadowRoot,
   patchElementScrollIntoView,
   scrollToPageNumber,
+  shouldAcceptVisiblePage,
 } from './viewerDomUtils';
 
 const DOCX_MIME =
@@ -28,10 +32,11 @@ const DOCX_MIME =
 const PT_TO_PX = 96 / 72;
 const DEFAULT_PAGE_WIDTH_PT = 595.28; // A4 width in pt
 const DEFAULT_PAGE_HEIGHT_PT = 841.89; // A4 height in pt
-const TOOLBAR_HEIGHT = 44; // Matches ViewerToolbar h-11
+const TOOLBAR_HEIGHT = 48; // Matches ViewerToolbar h-12
 const MIN_VIEWER_HEIGHT = 360;
-const MIN_PAGES_VERTICAL_PADDING = 28;
-const PAGE_GAP_PX = 14;
+const MIN_PAGES_VERTICAL_PADDING = 2 * VIEWER_CONTAINER_PADDING_PX;
+const PAGE_GAP_PX = VIEWER_PAGE_GAP_PX;
+const PROGRAMMATIC_PAGE_LOCK_MS = 700;
 
 const MemoizedPaginatedDocument = React.memo(PaginatedDocument);
 
@@ -151,6 +156,16 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
   const isPaginatedReadyRef = useRef(false);
   const totalPagesRef = useRef(0);
   const measuredHeightRef = useRef<number | null>(null);
+  const programmaticPageLockRef = useRef<ProgrammaticPageLock | null>(null);
+  const programmaticPageTimerRef = useRef<number | null>(null);
+
+  const clearProgrammaticPageLock = useCallback(() => {
+    programmaticPageLockRef.current = null;
+    if (programmaticPageTimerRef.current !== null) {
+      window.clearTimeout(programmaticPageTimerRef.current);
+      programmaticPageTimerRef.current = null;
+    }
+  }, []);
 
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [fallbackTransitionStage, setFallbackTransitionStage] = useState<'idle' | 'entering' | 'settling'>('idle');
@@ -178,7 +193,8 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
 
   const fitScale = useMemo(() => {
     if (containerWidth <= 0) return 0.75;
-    const horizontalGutter = containerWidth < 640 ? 24 : 40;
+    const horizontalGutter =
+      containerWidth < 640 ? 2 * VIEWER_CONTAINER_PADDING_PX + 2 : 40;
     const availableWidth = Math.max(200, containerWidth - horizontalGutter);
     return clamp(availableWidth / pageWidthPx, 0.25, 1.5);
   }, [containerWidth, pageWidthPx]);
@@ -269,6 +285,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
 
   // Reset pagination state whenever the resolved File changes
   useEffect(() => {
+    clearProgrammaticPageLock();
     setHtml(null);
     isPaginatedReadyRef.current = false;
     totalPagesRef.current = 0;
@@ -282,7 +299,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
     setZoomImmediate(DEFAULT_ZOOM_PERCENT);
     savedScrollTopRef.current = 0;
     savedScrollRatioRef.current = null;
-  }, [resolvedFile, setZoomImmediate]);
+  }, [clearProgrammaticPageLock, resolvedFile, setZoomImmediate]);
 
   // Convert document & fetch metadata when runtime is ready, cancelling stale requests
   useEffect(() => {
@@ -739,23 +756,72 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
     [measureSinglePageHeight, syncDomEnhancements]
   );
 
-  const handlePageVisible = useCallback((page: number) => {
-    if (Number.isInteger(page) && page >= 1) {
+  // Release programmatic page lock as soon as smooth scroll finishes or user scrolls manually
+  useEffect(() => {
+    if (!pagesEl) return;
+
+    const releaseLock = () => {
+      if (programmaticPageLockRef.current) {
+        clearProgrammaticPageLock();
+      }
+    };
+
+    pagesEl.addEventListener('scrollend', releaseLock, { passive: true });
+    pagesEl.addEventListener('wheel', releaseLock, { passive: true });
+    pagesEl.addEventListener('touchstart', releaseLock, { passive: true });
+    pagesEl.addEventListener('pointerdown', releaseLock, { passive: true });
+
+    return () => {
+      pagesEl.removeEventListener('scrollend', releaseLock);
+      pagesEl.removeEventListener('wheel', releaseLock);
+      pagesEl.removeEventListener('touchstart', releaseLock);
+      pagesEl.removeEventListener('pointerdown', releaseLock);
+      clearProgrammaticPageLock();
+    };
+  }, [clearProgrammaticPageLock, pagesEl]);
+
+  const handlePageVisible = useCallback(
+    (page: number) => {
+      const now = performance.now();
+      if (!shouldAcceptVisiblePage(page, programmaticPageLockRef.current, now)) {
+        return;
+      }
+      if (
+        programmaticPageLockRef.current &&
+        now >= programmaticPageLockRef.current.expiresAt
+      ) {
+        clearProgrammaticPageLock();
+      }
       setCurrentPage(page);
-    }
-  }, []);
+    },
+    [clearProgrammaticPageLock]
+  );
 
   const handleGoToPage = useCallback(
     (page: number) => {
       if (totalPages <= 0) return;
       const clampedPage = clamp(Math.round(page), 1, totalPages);
       const currentPagesEl = getPagesContainer();
-      const scrolled = scrollToPageNumber(wrapperRef.current, currentPagesEl, clampedPage, 'smooth');
+      const scrolled = scrollToPageNumber(
+        wrapperRef.current,
+        currentPagesEl,
+        clampedPage,
+        'smooth'
+      );
       if (scrolled) {
+        clearProgrammaticPageLock();
+        programmaticPageLockRef.current = {
+          targetPage: clampedPage,
+          expiresAt: performance.now() + PROGRAMMATIC_PAGE_LOCK_MS,
+        };
+        programmaticPageTimerRef.current = window.setTimeout(() => {
+          programmaticPageTimerRef.current = null;
+          programmaticPageLockRef.current = null;
+        }, PROGRAMMATIC_PAGE_LOCK_MS);
         setCurrentPage(clampedPage);
       }
     },
-    [getPagesContainer, totalPages]
+    [clearProgrammaticPageLock, getPagesContainer, totalPages]
   );
 
   const handlePrevPage = useCallback(() => {
@@ -795,10 +861,9 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
     : 'Sayfa düzeni hazırlanıyor...';
 
   const viewerHeight = measuredHeight ?? estimatedOnePageHeight;
-
-  // Placeholder A4 card dimensions proportional to actual page fit
-  const skeletonWidthPx = Math.round(pageWidthPx * fitScale);
-  const skeletonHeightPx = Math.round(pageHeightPx * fitScale);
+  const roundedZoomPercent = Math.round(zoomPercent);
+  const showFitWidthButton =
+    isPaginatedReady && Math.abs(roundedZoomPercent - DEFAULT_ZOOM_PERCENT) >= 1;
 
   const fallbackTransitionClass =
     fallbackTransitionStage === 'entering'
@@ -837,7 +902,6 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
           onGoToPage={handleGoToPage}
           onZoomIn={zoomIn}
           onZoomOut={zoomOut}
-          onResetZoom={resetZoom}
           onToggleFullscreen={() => toggleFullscreen()}
           onDownloadDocx={onDownloadDocx}
         />
@@ -865,55 +929,41 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
             )}
           </div>
 
-          {/* Seamless Turkish A4 shimmer overlay until PaginatedDocument completes */}
+          {/* Floating corner Fit-to-Width reset button when zoomed away from 100% */}
+          {showFitWidthButton && (
+            <button
+              type="button"
+              onClick={resetZoom}
+              title="Genişliğe Sığdır (%100)"
+              aria-label={`Yakınlaştırma %${roundedZoomPercent}, Genişliğe Sığdır`}
+              className="absolute bottom-3 right-3 z-10 inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-white/95 dark:bg-[#161D2B]/95 border border-slate-200/90 dark:border-[#232D3F] text-xs font-medium tabular-nums text-[#1E3A5F] dark:text-[#9FC0E6] hover:bg-[#F3F5F8] dark:hover:bg-[#1E283A] shadow-md backdrop-blur-xs transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                %{roundedZoomPercent} · <span className="hidden xs:inline">Genişliğe </span>Sığdır
+              </span>
+            </button>
+          )}
+
+          {/* Top-aligned theme-matched Turkish loading surface until PaginatedDocument completes */}
           {showOverlay && (
             <div
               aria-live="polite"
               aria-busy={!isPaginatedReady}
-              className={`absolute inset-0 z-10 flex items-start justify-center overflow-hidden p-3 sm:p-5 bg-[var(--rdv-background,#eceff4)] dark:bg-[var(--rdv-background,#151b26)] transition-opacity duration-[180ms] ease-out ${
+              className={`absolute inset-0 z-10 flex items-start justify-center pt-8 sm:pt-12 px-4 bg-[#F3F5F8] dark:bg-[#111620] transition-opacity duration-[180ms] ease-out ${
                 isPaginatedReady ? 'opacity-0 pointer-events-none' : 'opacity-100'
               }`}
             >
-              <div
-                className="relative bg-white rounded-[2px] border border-slate-200/80 shadow-sm overflow-hidden max-w-full"
-                style={{
-                  width: `${skeletonWidthPx}px`,
-                  height: `${skeletonHeightPx}px`,
-                  minHeight: '280px',
-                }}
-              >
-                {/* Subtle A4 document skeleton lines */}
-                <div className="p-6 sm:p-10 space-y-4 opacity-55">
-                  <div className="h-4 w-2/5 rounded bg-slate-200/90 animate-pulse" />
-                  <div className="h-3 w-3/4 rounded bg-slate-100 animate-pulse" />
-                  <div className="pt-3 space-y-2.5">
-                    <div className="h-2.5 w-full rounded bg-slate-100 animate-pulse" />
-                    <div className="h-2.5 w-11/12 rounded bg-slate-100 animate-pulse" />
-                    <div className="h-2.5 w-full rounded bg-slate-100 animate-pulse" />
-                    <div className="h-2.5 w-4/5 rounded bg-slate-100 animate-pulse" />
-                  </div>
-                  <div className="pt-4 space-y-2.5">
-                    <div className="h-3.5 w-1/3 rounded bg-slate-200/80 animate-pulse" />
-                    <div className="h-2.5 w-full rounded bg-slate-100 animate-pulse" />
-                    <div className="h-2.5 w-10/12 rounded bg-slate-100 animate-pulse" />
-                    <div className="h-2.5 w-11/12 rounded bg-slate-100 animate-pulse" />
-                  </div>
-                </div>
-
-                {/* Centered Turkish status pill */}
-                <div className="absolute inset-0 flex items-center justify-center p-4">
-                  <div className="flex flex-col items-center gap-2.5 rounded-xl bg-white/95 backdrop-blur-xs border border-slate-200/90 px-5 py-4 shadow-sm text-center max-w-[260px]">
-                    <Loader2 className="w-5 h-5 text-[#1E3A5F] animate-spin" />
-                    <p className="text-xs sm:text-sm font-medium text-slate-700 leading-snug">
-                      {loadingMessage}
-                    </p>
-                    {estimatedPageCount !== null && estimatedPageCount > 0 && (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums bg-[#1E3A5F]/[0.08] text-[#1E3A5F]">
-                        ~{estimatedPageCount} sayfa
-                      </span>
-                    )}
-                  </div>
-                </div>
+              <div className="flex flex-col items-center gap-2.5 rounded-xl bg-white dark:bg-[#161D2B] border border-slate-200/90 dark:border-[#232D3F] px-5 py-4 shadow-sm text-center max-w-[260px]">
+                <Loader2 className="w-5 h-5 text-[#1E3A5F] dark:text-[#7BA3D6] animate-spin" />
+                <p className="text-xs sm:text-sm font-medium text-[#141A23] dark:text-[#E6ECF5] leading-snug">
+                  {loadingMessage}
+                </p>
+                {estimatedPageCount !== null && estimatedPageCount > 0 && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums bg-[#1E3A5F]/[0.08] text-[#1E3A5F] dark:bg-[#284B7A]/30 dark:text-[#9FC0E6]">
+                    ~{estimatedPageCount} sayfa
+                  </span>
+                )}
               </div>
             </div>
           )}

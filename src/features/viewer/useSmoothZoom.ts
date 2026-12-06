@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+  VIEWER_CONTAINER_PADDING_PX,
+  VIEWER_PAGE_GAP_PX,
   computePageAnchoredScrollTarget,
   computeZoomPreviewTransform,
   findAnchorPageElement,
+  getPaginatedShadowRoot,
 } from './viewerDomUtils';
 
 export const MIN_ZOOM_PERCENT = 50;
@@ -54,6 +57,9 @@ type FocalAnchor = PageFocalAnchor | ContainerFocalAnchor;
 
 interface PreviewSession {
   layerEl: HTMLElement;
+  paginationContainerEl: HTMLElement | null;
+  pageIndex: number;
+  pageCount: number;
   committedScale: number;
   baseScrollLeft: number;
   baseScrollTop: number;
@@ -70,6 +76,40 @@ interface PreviewSession {
   lastTy: number;
   lastRatio: number;
   anchor: FocalAnchor;
+}
+
+const ACTIVE_PAGINATION_CONTAINER_SELECTOR =
+  '.rdv-document-html:not([inert]) #pagination-container, .rdv-document-html:not([inert]) .page-container';
+
+function findPaginationContainer(pagesEl: HTMLElement): HTMLElement | null {
+  const shadow = getPaginatedShadowRoot(pagesEl);
+  return (
+    (shadow?.querySelector(ACTIVE_PAGINATION_CONTAINER_SELECTOR) as HTMLElement | null) ??
+    (pagesEl.querySelector(ACTIVE_PAGINATION_CONTAINER_SELECTOR) as HTMLElement | null)
+  );
+}
+
+function countActivePages(pagesEl: HTMLElement): number {
+  const shadow = getPaginatedShadowRoot(pagesEl);
+  const searchRoots: ParentNode[] = shadow ? [shadow, pagesEl] : [pagesEl];
+  for (const root of searchRoots) {
+    const nodes = root.querySelectorAll<HTMLElement>('[data-page-number]');
+    let count = 0;
+    for (const node of nodes) {
+      if (!node.closest('[inert]')) {
+        count += 1;
+      }
+    }
+    if (count > 0) return count;
+  }
+  return 1;
+}
+
+function resolveAnchorPageIndex(anchor: FocalAnchor): number {
+  if (anchor.kind !== 'page') return 0;
+  const raw = anchor.pageEl.getAttribute('data-page-number');
+  const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed - 1 : 0;
 }
 
 interface PinchState {
@@ -210,7 +250,12 @@ export function useSmoothZoom({
   }, []);
 
   const clearPreviewTransform = useCallback((explicitLayer?: HTMLElement | null) => {
-    const targetLayer = explicitLayer ?? previewSessionRef.current?.layerEl;
+    const session = previewSessionRef.current;
+    if (session?.paginationContainerEl) {
+      session.paginationContainerEl.style.removeProperty('gap');
+      session.paginationContainerEl.style.removeProperty('padding');
+    }
+    const targetLayer = explicitLayer ?? session?.layerEl;
     if (targetLayer) {
       targetLayer.style.removeProperty('transform');
       targetLayer.style.removeProperty('transform-origin');
@@ -239,17 +284,35 @@ export function useSmoothZoom({
 
       const existing = previewSessionRef.current;
       if (existing && existing.layerEl === layerEl && layerEl.isConnected) {
-        existing.localFocalX =
-          (pagesRect.left + viewX - existing.layerLeft0 - existing.lastTx) / existing.lastRatio;
-        existing.localFocalY =
-          (pagesRect.top + viewY - existing.layerTop0 - existing.lastTy) / existing.lastRatio;
-        existing.targetViewX = viewX;
-        existing.targetViewY = viewY;
-        existing.isViewportCenter = isViewportCenter;
         const updatedAnchor = captureFocalAnchor(pagesEl, existing.committedScale, focalPoint);
         if (updatedAnchor) {
           existing.anchor = updatedAnchor;
+          existing.pageIndex = resolveAnchorPageIndex(updatedAnchor);
         }
+        if (!existing.paginationContainerEl || !existing.paginationContainerEl.isConnected) {
+          existing.paginationContainerEl = findPaginationContainer(pagesEl);
+        }
+        existing.pageCount = countActivePages(pagesEl);
+
+        const hasContainer = Boolean(
+          existing.paginationContainerEl && existing.paginationContainerEl.isConnected
+        );
+        const padPx = hasContainer ? VIEWER_CONTAINER_PADDING_PX : 0;
+        const gapPx = hasContainer ? VIEWER_PAGE_GAP_PX : 0;
+        const unscaledTop = padPx + existing.pageIndex * gapPx;
+        const unscaledLeft = existing.contentWidth > pagesEl.clientWidth ? padPx : 0;
+
+        existing.localFocalX =
+          unscaledLeft +
+          (pagesRect.left + viewX - existing.layerLeft0 - existing.lastTx - unscaledLeft) /
+            existing.lastRatio;
+        existing.localFocalY =
+          unscaledTop +
+          (pagesRect.top + viewY - existing.layerTop0 - existing.lastTy - unscaledTop) /
+            existing.lastRatio;
+        existing.targetViewX = viewX;
+        existing.targetViewY = viewY;
+        existing.isViewportCenter = isViewportCenter;
         return existing;
       }
 
@@ -259,9 +322,16 @@ export function useSmoothZoom({
       const anchor = captureFocalAnchor(pagesEl, committedScale, focalPoint);
       if (!anchor) return null;
 
+      const paginationContainerEl = findPaginationContainer(pagesEl);
+      const pageCount = countActivePages(pagesEl);
+      const pageIndex = resolveAnchorPageIndex(anchor);
+
       const layerRect = layerEl.getBoundingClientRect();
       const session: PreviewSession = {
         layerEl,
+        paginationContainerEl,
+        pageIndex,
+        pageCount,
         committedScale,
         baseScrollLeft: pagesEl.scrollLeft,
         baseScrollTop: pagesEl.scrollTop,
@@ -293,6 +363,9 @@ export function useSmoothZoom({
 
       const targetViewX = session.isViewportCenter ? pagesEl.clientWidth / 2 : session.targetViewX;
       const targetViewY = session.isViewportCenter ? pagesEl.clientHeight / 2 : session.targetViewY;
+      const hasContainer = Boolean(
+        session.paginationContainerEl && session.paginationContainerEl.isConnected
+      );
 
       const { tx, ty, scale } = computeZoomPreviewTransform({
         scaleRatio: ratio,
@@ -306,11 +379,30 @@ export function useSmoothZoom({
         localFocalY: session.localFocalY,
         targetViewX,
         targetViewY,
+        pageIndex: session.pageIndex,
+        pageCount: session.pageCount,
+        pageGapPx: hasContainer ? VIEWER_PAGE_GAP_PX : 0,
+        containerPaddingPx: hasContainer ? VIEWER_CONTAINER_PADDING_PX : 0,
       });
 
       session.lastTx = tx;
       session.lastTy = ty;
       session.lastRatio = scale;
+
+      // Counter-scale container gap & padding so on-screen visual gap/padding stay strictly
+      // 14px / 16px during GPU preview without reflowing `.page-box` text (`contain: layout paint`).
+      if (hasContainer && session.paginationContainerEl && scale > 0) {
+        session.paginationContainerEl.style.setProperty(
+          'gap',
+          `${VIEWER_PAGE_GAP_PX / scale}px`,
+          'important'
+        );
+        session.paginationContainerEl.style.setProperty(
+          'padding',
+          `${VIEWER_CONTAINER_PADDING_PX / scale}px`,
+          'important'
+        );
+      }
 
       session.layerEl.style.transformOrigin = '0 0';
       session.layerEl.style.willChange = 'transform';
