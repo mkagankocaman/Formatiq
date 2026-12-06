@@ -9,7 +9,8 @@ const ZOOM_LAYOUT_STYLE_ATTR = 'data-formatiq-zoom-layout';
 /**
  * Inject ShadowDOM CSS ensuring `#pagination-container` / `.page-container`
  * expands to `width: max-content` (while at least `100%`) with `safe center`,
- * constant unscaled gap (`14px`) & padding (`16px`), and zero scaled page vertical margins.
+ * constant unscaled gap (`14px`) & padding (`16px`), and geometric top-left scaling
+ * without CSS `will-change: transform` rasterization blur at rest.
  */
 export function ensureShadowZoomLayoutStyle(shadow: ShadowRoot | null): void {
   if (!shadow) return;
@@ -32,11 +33,63 @@ export function ensureShadowZoomLayoutStyle(shadow: ShadowRoot | null): void {
     '.rdv-document-html:not([inert]) .page-box,',
     '.rdv-document-html:not([inert]) [data-page-number] {',
     '  margin-top: 0 !important;',
-    '  margin-bottom: 0 !important;',
+    '  margin-left: 0 !important;',
+    '  transform-origin: top left !important;',
+    '  will-change: auto !important;',
     '}',
   ].join('\n');
 
   shadow.appendChild(styleEl);
+}
+
+const PT_TO_PX = 96 / 72;
+
+/**
+ * Scale active paginated page boxes geometrically with 2D `transform: scale(...)`
+ * and compensating `margin-right` / `margin-bottom`, clearing CSS `zoom` so the
+ * browser never re-runs HarfBuzz font hinting or line wrapping during zoom.
+ */
+export function applyGeometricPageScale(root: ParentNode | null, scale: number): void {
+  if (!root || !Number.isFinite(scale) || scale <= 0) return;
+
+  const shadow = getPaginatedShadowRoot(root);
+  const searchRoots: ParentNode[] = shadow ? [shadow, root] : [root];
+  const isIdentity = Math.abs(scale - 1) < 1e-4;
+  const deltaScale = isIdentity ? 0 : scale - 1;
+
+  for (const searchRoot of searchRoots) {
+    const pageElements = searchRoot.querySelectorAll<HTMLElement>('[data-page-number]');
+    let scaledAny = false;
+
+    for (const pageEl of pageElements) {
+      if (pageEl.closest('[inert]')) continue;
+      scaledAny = true;
+
+      const baseWidthPx =
+        pageEl.offsetWidth > 0
+          ? pageEl.offsetWidth
+          : (parseFloat(pageEl.style.width || '0') || 0) * PT_TO_PX;
+      const baseHeightPx =
+        pageEl.offsetHeight > 0
+          ? pageEl.offsetHeight
+          : (parseFloat(pageEl.style.height || '0') || 0) * PT_TO_PX;
+
+      pageEl.style.zoom = '';
+      pageEl.style.transformOrigin = 'top left';
+      pageEl.style.transform = isIdentity ? '' : `scale(${scale})`;
+
+      if (baseWidthPx > 0) {
+        pageEl.style.setProperty('margin-right', `${baseWidthPx * deltaScale}px`, 'important');
+      }
+      if (baseHeightPx > 0) {
+        pageEl.style.setProperty('margin-bottom', `${baseHeightPx * deltaScale}px`, 'important');
+      }
+    }
+
+    if (scaledAny) {
+      return;
+    }
+  }
 }
 
 /**

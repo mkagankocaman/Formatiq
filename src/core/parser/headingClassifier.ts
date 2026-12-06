@@ -236,6 +236,39 @@ export function detectHeadingLevel(input: HeadingDetectInput): 0 | 1 | 2 | 3 | 4
   return 0;
 }
 
+export interface BlockQuoteDetectInput {
+  pText: string;
+  pStyle: string;
+  styleName?: string;
+  leftIndentCm: number;
+  hangingCm: number;
+  isInsideTable?: boolean;
+  isHeading?: boolean;
+  isListParagraph?: boolean;
+}
+
+/**
+ * Classifies block quote paragraphs consistently across OpenXML Parser and AutoFixer,
+ * explicitly excluding hanging-indent entries such as Bibliography / Kaynakça paragraphs.
+ */
+export function isBlockQuoteParagraph(input: BlockQuoteDetectInput): boolean {
+  const {
+    pText,
+    pStyle,
+    styleName = '',
+    leftIndentCm,
+    hangingCm,
+    isInsideTable = false,
+    isHeading = false,
+    isListParagraph = false,
+  } = input;
+  if (!pText || isInsideTable || isHeading || isListParagraph) return false;
+  // Exclude hanging-indent paragraphs (e.g. Bibliography/Kaynakça entries)
+  if (hangingCm > 0.05) return false;
+  const styleKey = `${pStyle.toLowerCase()} ${styleName.toLowerCase()}`;
+  return (leftIndentCm >= 0.8 || /quote|al[iı]nt[iı]|blok/i.test(styleKey)) && pText.length > 50;
+}
+
 function paragraphHasPageBreakElement(p: Element): boolean {
   const brs = p.getElementsByTagName('w:br');
   for (let i = 0; i < brs.length; i++) {

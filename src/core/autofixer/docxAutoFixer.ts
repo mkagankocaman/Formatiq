@@ -6,10 +6,11 @@ import {
   collectVisibleParagraphRuns,
   detectHeadingLevel,
   hasPrecedingPageBreak,
+  isBlockQuoteParagraph,
   isProtectedRun,
 } from '../parser/headingClassifier';
 import { DocumentRules } from '../../types/document';
-import { MM_TO_TWIP, CM_TO_TWIP } from '../parser/units';
+import { MM_TO_TWIP, CM_TO_TWIP, TWIP_TO_CM } from '../parser/units';
 import {
   normalizeAlignment,
   normalizeCaptionPosition,
@@ -565,13 +566,8 @@ export async function autoFixDocxWithRules(
           }
 
           if (targetFirstLineTwips !== null) {
-            if (targetFirstLineTwips > 0) {
-              const ind = getOrCreateChildInPPr(stylesDoc, pPr, 'w:ind');
-              ind.setAttribute('w:firstLine', String(targetFirstLineTwips));
-            } else {
-              const ind = getDirectChild(pPr, 'w:ind');
-              if (ind) ind.removeAttribute('w:firstLine');
-            }
+            const ind = getOrCreateChildInPPr(stylesDoc, pPr, 'w:ind');
+            ind.setAttribute('w:firstLine', String(Math.max(0, targetFirstLineTwips)));
           }
 
           if (targetBodyAlign !== null) {
@@ -624,6 +620,16 @@ export async function autoFixDocxWithRules(
             if (hHasAfter && hRule.space_after_pt?.exact != null) {
               spacing.setAttribute('w:after', String(Math.round(hRule.space_after_pt.exact * 20)));
             }
+          }
+
+          if (hRule.page_break_before?.exact === true) {
+            const pPr = getOrCreateChild(stylesDoc, s, 'w:pPr');
+            const pb = getOrCreateChildInPPr(stylesDoc, pPr, 'w:pageBreakBefore');
+            pb.removeAttribute('w:val');
+          } else if (hRule.page_break_before?.exact === false) {
+            const pPr = getOrCreateChild(stylesDoc, s, 'w:pPr');
+            const pb = getOrCreateChildInPPr(stylesDoc, pPr, 'w:pageBreakBefore');
+            pb.setAttribute('w:val', '0');
           }
         }
       }
@@ -698,6 +704,10 @@ export async function autoFixDocxWithRules(
         break;
       }
     }
+    // Single-page cover guard: never treat the entire document as a protected cover page
+    if (coverEndIdx >= directBodyParagraphs.length) {
+      coverEndIdx = -1;
+    }
   }
 
   let headingsFixedCount = 0;
@@ -755,11 +765,34 @@ export async function autoFixDocxWithRules(
 
     if (hRule.page_break_before?.exact === true) {
       if (!isPrecededByBreakOrStart(p, pIdx, directBodyParagraphs)) {
-        getOrCreateChildInPPr(xmlDoc, pPr, 'w:pageBreakBefore');
+        const pb = getOrCreateChildInPPr(xmlDoc, pPr, 'w:pageBreakBefore');
+        pb.removeAttribute('w:val');
       }
     } else if (hRule.page_break_before?.exact === false) {
-      const existingPb = getDirectChild(pPr, 'w:pageBreakBefore');
-      if (existingPb) pPr.removeChild(existingPb);
+      // Explicitly override any inherited style pageBreakBefore with w:val="0"
+      const pb = getOrCreateChildInPPr(xmlDoc, pPr, 'w:pageBreakBefore');
+      pb.setAttribute('w:val', '0');
+
+      // Strip manual <w:br w:type="page"/> from preceding empty spacer paragraphs and the
+      // immediately preceding content paragraph (without touching a protected cover boundary)
+      for (let prevIdx = pIdx - 1; prevIdx >= 0; prevIdx--) {
+        if (coverEndIdx > 0 && prevIdx < coverEndIdx) break;
+        const prevP = directBodyParagraphs[prevIdx];
+        if (!prevP) break;
+
+        const brs = Array.from(prevP.getElementsByTagName('w:br'));
+        brs.forEach((br) => {
+          if (br.getAttribute('w:type') === 'page' && br.parentNode) {
+            br.parentNode.removeChild(br);
+          }
+        });
+
+        const prevHasContent =
+          isFigureParagraphElement(prevP) || getParagraphVisibleText(prevP).length > 0;
+        if (prevHasContent) {
+          break;
+        }
+      }
     }
 
     if (hasValidAllowed(hRule.case?.allowed)) {
@@ -885,7 +918,15 @@ export async function autoFixDocxWithRules(
 
     const indNode = existingPPr ? getDirectChild(existingPPr, 'w:ind') : null;
     const leftIndentAttr = indNode?.getAttribute('w:left') || indNode?.getAttribute('w:start');
-    const leftIndentTwips = leftIndentAttr ? parseInt(leftIndentAttr, 10) : Math.round(styleDefaults.leftIndentCm * CM_TO_TWIP);
+    const hangingAttr = indNode?.getAttribute('w:hanging');
+    const leftIndentCm =
+      leftIndentAttr !== null && leftIndentAttr !== undefined && leftIndentAttr !== ''
+        ? Math.round(parseInt(leftIndentAttr, 10) * TWIP_TO_CM * 100) / 100
+        : styleDefaults.leftIndentCm;
+    const hangingCm =
+      hangingAttr !== null && hangingAttr !== undefined && hangingAttr !== ''
+        ? Math.round(parseInt(hangingAttr, 10) * TWIP_TO_CM * 100) / 100
+        : styleDefaults.hangingCm;
 
     const isTableCaption =
       /^(Tablo|Table|Çizelge)\s*\d+[.:\s\-–—]?/i.test(pText) && pText.length < 250;
@@ -962,14 +1003,20 @@ export async function autoFixDocxWithRules(
         return;
       }
 
-      // Block Quotes Protection & Formatting
+      // Block Quotes Protection & Formatting (shared classifier excludes hanging-indent Bibliography entries)
       const isNumberedOrBulletList =
         (existingPPr ? getDirectChild(existingPPr, 'w:numPr') !== null : false) ||
         /list/i.test(`${pStyleLower} ${styleNameLower}`);
-      const isBlockQuote =
-        (leftIndentTwips >= 450 || /quote|al[iı]nt[iı]|blok/i.test(`${pStyleLower} ${styleNameLower}`)) &&
-        !isNumberedOrBulletList &&
-        pText.length > 50;
+      const isBlockQuote = isBlockQuoteParagraph({
+        pText,
+        pStyle,
+        styleName: styleDefaults.name,
+        leftIndentCm,
+        hangingCm,
+        isInsideTable: false,
+        isHeading: detectedHeadingLevel > 0,
+        isListParagraph: isNumberedOrBulletList,
+      });
 
       if (isBlockQuote) {
         const bqRule = rules.typography?.block_quotes;
@@ -1040,14 +1087,9 @@ export async function autoFixDocxWithRules(
         }
       }
 
-      if (!isNumberedOrBulletList && targetFirstLineTwips !== null) {
-        if (targetFirstLineTwips > 0) {
-          const ind = getOrCreateChildInPPr(xmlDoc, pPr, 'w:ind');
-          ind.setAttribute('w:firstLine', String(targetFirstLineTwips));
-        } else if (targetFirstLineTwips === 0) {
-          const ind = getDirectChild(pPr, 'w:ind');
-          if (ind) ind.removeAttribute('w:firstLine');
-        }
+      if (!isNumberedOrBulletList && hangingCm <= 0.05 && targetFirstLineTwips !== null) {
+        const ind = getOrCreateChildInPPr(xmlDoc, pPr, 'w:ind');
+        ind.setAttribute('w:firstLine', String(Math.max(0, targetFirstLineTwips)));
       }
 
       runs.forEach((r) => {
@@ -1078,12 +1120,14 @@ export async function autoFixDocxWithRules(
 
   // ================= 4. TABLES (Table & Cell Borders + Typography) =================
   const tables = Array.from(xmlDoc.getElementsByTagName('w:tbl'));
-  if (tables.length > 0 && rules.visual_elements?.tables) {
-    const tableRule = rules.visual_elements.tables;
-    const tableBorderRule = tableRule.has_vertical_borders?.exact;
+  if (tables.length > 0 && (rules.visual_elements?.tables || primaryFont)) {
+    const tableRule = rules.visual_elements?.tables;
+    const tableBorderRule = tableRule?.has_vertical_borders?.exact;
     const tableNoVertical = tableBorderRule === false;
     const tableAllBorders = tableBorderRule === true;
-    const tableFontSizePt = isValidValue(tableRule.font_size_pt?.exact) ? tableRule.font_size_pt.exact : null;
+    const tableFontSizePt = isValidValue(tableRule?.font_size_pt?.exact)
+      ? tableRule!.font_size_pt.exact
+      : null;
     const tableFontSizeHalfPt = tableFontSizePt !== null ? Math.round(tableFontSizePt * 2) : null;
 
     tables.forEach((tbl) => {
@@ -1138,15 +1182,29 @@ export async function autoFixDocxWithRules(
       }
 
       if (primaryFont || tableFontSizeHalfPt !== null) {
-        const tblRuns = Array.from(tbl.getElementsByTagName('w:r'));
-        tblRuns.forEach((r) => {
-          if (isProtectedRun(r)) return;
-          enforceRunFontIfDisallowed(r, defaults.defaultFont);
-          if (tableFontSizeHalfPt !== null) {
-            const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
-            ensureRPrFirst(r, rPr);
-            applySizeHalfPt(xmlDoc, rPr, tableFontSizeHalfPt);
-          }
+        const tblParagraphs = Array.from(tbl.getElementsByTagName('w:p'));
+        tblParagraphs.forEach((cellP) => {
+          const cellPPr = getDirectChild(cellP, 'w:pPr');
+          const cellStyle =
+            getDirectChild(cellPPr, 'w:pStyle')?.getAttribute('w:val') || 'Normal';
+          const cellStyleDefaults = resolveStyleProperties(cellStyle);
+          const cellPRPr = cellPPr ? getDirectChild(cellPPr, 'w:rPr') : null;
+          const cellPRFonts = cellPRPr ? getDirectChild(cellPRPr, 'w:rFonts') : null;
+          const cellInheritedFont =
+            extractFontFromRFonts(cellPRFonts, themeFonts) ||
+            cellStyleDefaults.fontFamily ||
+            defaults.defaultFont;
+
+          const cellRuns = collectVisibleParagraphRuns(cellP);
+          cellRuns.forEach((r) => {
+            if (isProtectedRun(r)) return;
+            enforceRunFontIfDisallowed(r, cellInheritedFont);
+            if (tableFontSizeHalfPt !== null) {
+              const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
+              ensureRPrFirst(r, rPr);
+              applySizeHalfPt(xmlDoc, rPr, tableFontSizeHalfPt);
+            }
+          });
         });
       }
     });

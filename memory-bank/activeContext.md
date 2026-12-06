@@ -1,47 +1,60 @@
 # Active Context: Formatiq
 
 ## Mevcut Odak (Current Focus)
-* **Mobil üst bar sadeleştirmesi ve önizleyici ince ayarları (5 iyileştirme)** tamamlandı:
-  * Mobil üst barda `Gizlilik ve KVKK` butonu kaldırıldı ve `Kurallar` butonu `<ThemeToggle />` solunda köşe rozetli `40×40px` ikon düğmesine dönüştürüldü.
-  * `ViewerToolbar` içindeki ortadaki `%` sıfırlama düğmesi kaldırılarak `@container` tabanlı `h-12` (360px+ `40×40px` dokunma hedefli) araç çubuğu ve `%100` dışındaki yakınlaştırmalarda sağ alt köşede yüzen `"Genişliğe Sığdır"` butonu eklendi.
-  * Sabit `14px` sayfa boşluğu ve `16px` konteyner dolgusu ShadowDOM + ters ölçekli GPU önizleme zoom aşamasına işlenerek sıfır-titreşim zoom sağlandı.
-  * Önizleme yükleme yüzeyleri beyaz A4 iskelet parlaması olmadan üst konumlu, açık/koyu tema uyumlu kart tasarımına geçirildi.
-  * Programatik sayfa geçişlerinde `700ms` sayfa kilidi (`shouldAcceptVisiblePage`) ile `1 → 2 → 1 → 2` sayfa numarası sıçraması giderildi.
+* **Geometrik 2D sayfa ölçekleme (sıfır kelime/satır kayması), sol üst `"Genişliğe Sığdır"` butonu ve Çıkarım → Kıyaslama → Değerler Tablosu → AutoFixer doğruluk iyileştirmeleri** tamamlandı:
+  * Önizleyicide CSS `zoom` yerine `<MemoizedPaginatedDocument scale={1} />` üzerinde 2D `transform: scale(...)` + telafi edici `margin-right`/`margin-bottom` (`applyGeometricPageScale`) uygulanarak tüm yakınlaştırma seviyelerinde kelime/satır yeniden akışı (reflow) tamamen sıfırlandı.
+  * Yüzen `"Genişliğe Sığdır"` butonu `.rdv-content` içinde `<ViewerToolbar />` hemen altına, sol üst (`top-3 left-3`) köşeye taşındı.
+  * Parser, Auditor ve Değerler Tablosu (`MetricsComparison` / `DocumentAuditView`) tüm farklı değerleri adetleriyle (`ValueCountItem<T>`, `formatCountedValues`) ve orantılı ciddiyetle (`resolveProportionalSeverity`) gösterecek şekilde yenilendi; eksik tablo/şekil başlığı uyarıları, çok bölümlü sayfa yapısı denetimi ve `page_break_before: false` kontrolü eklendi.
+  * `docxAutoFixer.ts` üzerinde 5 hedefli onarım (asılı girintili Kaynakça koruması, tek sayfalık kapak koruması, açık `w:firstLine="0"` sıfırlaması, `page_break_before: false` onarımı ve tablo hücresi kalıtsal stil font çözümlemesi) tamamlandı.
 * Doğrulama sonuçları:
   * `npm run lint` (`tsc --noEmit`): **0 hata**
-  * `npm test`: **40/40** başarılı (`7` paket, `0` başarısız, `0` atlanan; `viewerDomUtils.spec.ts`: `11/11`, `893.01ms`)
-  * `npm run build` (`copy:docxodus` + `vite build`): **0 hata**, `7.39s` (Docxodus 17.0.0 45 varlık; `index`: `420.65 kB` / gzip `117.54 kB`, `index.css`: `64.00 kB` / gzip `11.15 kB`, `DocxPreviewProvider`: `394.01 kB` / gzip `114.71 kB`, `DocxDocumentViewer`: `34.56 kB` / gzip `11.40 kB`)
+  * `npm test`: **50/50** başarılı (`8` paket, `0` başarısız, `0` atlanan, `1459.15ms`)
+  * `npm run build` (`copy:docxodus` + `vite build`): **0 hata**, `12.44s` (Docxodus 17.0.0 45 varlık; `index`: `436.97 kB` / gzip `122.27 kB`, `index.css`: `63.99 kB` / gzip `11.15 kB`, `DocxPreviewProvider`: `394.01 kB` / gzip `114.71 kB`, `DocxDocumentViewer`: `35.49 kB` / gzip `11.64 kB`)
 * Canlı tarayıcı (görsel/etkileşimli) doğrulaması için kullanıcının `npm run dev` ile manuel kontrolü beklenmektedir.
 
 ---
 
 ## Son Değişiklikler ve Geliştirmeler (Recent Changes)
 
-### 1. Mobil Üst Bar Sadeleştirmesi (`Navbar.tsx`, `App.tsx`)
-- **`src/components/layout/Navbar.tsx`:** `Shield` ikonu, `Gizlilik ve KVKK` düğmesi ve kullanılmayan `NavbarProps`/`onOpenLegal` prop'u kaldırıldı. Mobil `Kurallar` (`md:hidden`) butonu `<ThemeToggle />` hemen solunda `relative w-10 h-10` yalnızca `SlidersHorizontal` ikonlu bir düğmeye dönüştürüldü; aktif/pasif durum, erişilebilir `aria-label`/`aria-expanded`/`title` ve `activeCount > 0` iken genişliği büyütmeyen köşe rozeti (`absolute -top-1.5 -right-1.5`, `min-w-[18px] h-[18px]`) eklendi.
-- **`src/App.tsx`:** `<Navbar />` üzerinden `onOpenLegal={openLegalModal}` kaldırıldı (`DocumentAuditView` ve `Footer` üzerindeki yasal modal erişimi korundu).
+### 1. Sıfır Kelime Kaymalı Geometrik 2D Sayfa Ölçekleme (`viewerDomUtils.ts`, `useSmoothZoom.ts`, `DocxDocumentViewer.tsx`)
+- **`src/features/viewer/viewerDomUtils.ts`:** `ensureShadowZoomLayoutStyle` (`margin-top/left: 0 !important`, `transform-origin: top left`, `will-change: auto !important`; `margin-bottom: 0 !important` kaldırıldı) güncellendi. Yeni `applyGeometricPageScale` fonksiyonu dışa aktarıldı; satır içi CSS `zoom` değerini temizler, 2D `transform: scale(...)` ve telafi edici `margin-right`/`margin-bottom` `!important` uygular, `[inert]` düğümlerini atlar ve shadow/light DOM çift dolaşımını engeller.
+- **`src/features/viewer/useSmoothZoom.ts`:** `useLayoutEffect` içinde `clearPreviewTransform()` çağrısının hemen ardından ve `getBoundingClientRect()` / kaydırma kilidinden önce (`anchor` null olsa dahi) `applyGeometricPageScale(pagesEl, effectiveScale)` çalıştırılır.
+- **`src/features/viewer/DocxDocumentViewer.tsx`:** `<MemoizedPaginatedDocument scale={1} />` sabitlendi; `effectiveScaleRef` ve `applyGeometricPageScale` hem `syncDomEnhancements` hem de `handlePaginationComplete` (`measureSinglePageHeight()` öncesinde) akışına bağlandı; pencere yeniden boyutlandırma doğruluğu için `%100` zoom `effectiveScale` yeniden ölçüm etkisi eklendi.
+- **`src/test/viewerDomUtils.spec.ts`:** ShadowDOM CSS beklentileri güncellendi ve `applyGeometricPageScale` birim testleri eklendi (**12/12** başarılı).
 
-### 2. `@container` Tabanlı Araç Çubuğu & Yüzen "Genişliğe Sığdır" Butonu (`ViewerToolbar.tsx`, `DocxDocumentViewer.tsx`)
-- **`src/features/viewer/ViewerToolbar.tsx`:** Ortadaki `%` zoom sıfırlama butonu ve `onResetZoom` prop'u kaldırıldı; tek satır `h-12` düzende gruplanmış `−` | `+` zoom kutusu ve Tailwind v4 `@container` katmanları (`<div className="@container w-full shrink-0">`: `<326px` `w-8 h-10`, `@[326px]` `w-9 h-10`, `@[360px]` `w-10 h-10`, `@[520px]` geniş boşluk/input) uygulandı. `320px`, `360px`, `390px+` ve `1024px` split-screen genişliklerinde 3 basamaklı sayfa sayısı ve İndir butonu dahil kırpılma yaşanmaz.
-- **`src/features/viewer/DocxDocumentViewer.tsx`:** `TOOLBAR_HEIGHT = 48`, `MIN_PAGES_VERTICAL_PADDING = 32`, `PAGE_GAP_PX = 14` güncellendi; `isPaginatedReady && Math.abs(Math.round(zoomPercent) - 100) >= 1` durumunda sağ alt köşede yüzen `"Genişliğe Sığdır"` hap düğmesi eklendi; mobil `<640px` `horizontalGutter` `2 * VIEWER_CONTAINER_PADDING_PX + 2` (`34px`) yapılarak `%100` Genişliğe Sığdır durumunda yatay taşma giderildi.
+### 2. Sol Üst "Genişliğe Sığdır" Butonu (`DocxDocumentViewer.tsx`)
+- **`src/features/viewer/DocxDocumentViewer.tsx`:** Yüzen `"Genişliğe Sığdır"` butonu `.rdv-content` içinde `<ViewerToolbar />` hemen altında sağ alt (`bottom-3 right-3`) konumundan sol üst (`top-3 left-3`) konumuna taşındı; görünürlük ve stil davranışı korundu.
 
-### 3. Sabit Sayfa Boşluklu Sıfır-Titreşim GPU Zoom (`viewerDomUtils.ts`, `useSmoothZoom.ts`)
-- **`src/features/viewer/viewerDomUtils.ts`:** `VIEWER_PAGE_GAP_PX = 14` ve `VIEWER_CONTAINER_PADDING_PX = 16` dışa aktarıldı; `ensureShadowZoomLayoutStyle` içine `gap: 14px !important`, `padding: 16px !important` ve `.page-box`/`[data-page-number]` `margin-top/bottom: 0 !important` eklendi; `computeZoomPreviewTransform` sabit ölçeklenmeyen boşluk ve dolgu hesabıyla güncellendi.
-- **`src/features/viewer/useSmoothZoom.ts`:** `PreviewSession` içinde `paginationContainerEl`, `pageIndex` ve `pageCount` takip edilerek GPU önizleme sırasında ters ölçekli satır içi `gap` (`14 / scale`) ve `padding` (`16 / scale`) uygulanır; `useLayoutEffect` içindeki `getBoundingClientRect()` ölçümünden önce `clearPreviewTransform` bu satır içi değerleri temizler.
+### 3. Çıkarım, Dağılım Biçimlendirme & Orantılı Denetim (`document.ts`, `headingClassifier.ts`, `distributionFormatter.ts`, `openXmlParser.ts`, `*Checker.ts`, `DocumentAuditView.tsx`)
+- **Tipler & Ortak Yardımcılar (`src/types/document.ts`, `src/core/parser/headingClassifier.ts`, `src/core/auditor/distributionFormatter.ts`):**
+  - `ValueCountItem<T>`, `SectionSetupDistribution` ve `SectionSetupConsistencyInfo` dışa aktarıldı; `DetectedTableInfo`, `DetectedFigureInfo`, `DetectedFootnoteInfo`, `DetectedBlockQuoteInfo` ve `fileInfo.sectionSetupConsistency` genişletildi.
+  - Ortak `BlockQuoteDetectInput` ve `isBlockQuoteParagraph` (`hangingCm > 0.05` olan asılı girintili girişleri hariç tutar) eklendi.
+  - Yeni `distributionFormatter.ts` modülüyle `fromTypographyDistribution`, `formatCountedValues`, `resolveProportionalSeverity` ve `summarizeHeadingProfiles` sunuldu.
+- **OpenXML Parser (`src/core/parser/openXmlParser.ts`):** `ValueCountTracker<T>` ve `SectionSetupAccumulator` eklendi; çok bölümlü `sectionSetupConsistency`, tablo kenarlık/punto/başlık konumu/boyutu dağılımları, şekil başlık konumu/boyutu dağılımları (satır içi şekil+başlık dahil), dipnot (`sizeDistribution`, `lineSpacingDistribution`, `fontDistribution`) ve blok alıntı (`sizeDistribution`, `lineSpacingDistribution`, `leftIndentDistribution`) dağılımları dolduruldu; blok alıntı tespiti `isBlockQuoteParagraph` ile hizalandı.
+- **Denetleyiciler (`headingChecker.ts`, `marginChecker.ts`, `typographyChecker.ts`, `visualsChecker.ts`):**
+  - `headingChecker.ts`: Tüm 8 kuralda `.find()` yerine `.filter()`, `resolveProportionalSeverity`, kesin ihlal adetleri, `formatCountedValues` ve eksik `page_break_before?.exact === false` kontrolü (`heading_l${level}_page_break_forbidden_error` / `heading_l${level}_page_break_ok`).
+  - `marginChecker.ts`: `fileInfo.sectionSetupConsistency` (`protect_first_page` için `excludingFirstSection` / `allSections`) ile kağıt boyutu, yönelim ve tüm 7 kenar boşluğunda tek bölümlük aykırılık tespiti (`formatCountedValues(..., 'bölüm')`).
+  - `typographyChecker.ts`: Gövde tipografisinde `formatCountedValues(fromTypographyDistribution(...), ..., 'paragraf')` ve aralık aykırılıkları; dipnot ve blok alıntı dağılımlarında tek aykırı öğede dahi kesin adetli `'warning'`.
+  - `visualsChecker.ts`: Tablo bazında `withVerticalBordersCount`/`withoutVerticalBordersCount`, `fontSizeDistribution`, tablo/şekil `captionSizeDistribution` ve `captionPositionCounts`; başlık kuralı aktifken hiç başlık yoksa `table_caption_missing_warn` / `figure_caption_missing_warn`.
+- **Değerler Tablosu (`src/features/audit/DocumentAuditView.tsx`):** `buildNumericMetricRow` `ValueCountItem<number>[]` + `unitNoun` desteğiyle orantılı durum ve tüm farklı değerleri adetleriyle sunar; `buildHeadingLevelRow` içindeki `levelHeadings[0]` hatası `summarizeHeadingProfiles` + `page_break_before: false` + orantılı durumla çözüldü; dipnot satır aralığı toleransı `0.06` olarak birleştirildi; `01`, `02`, `03` ve `05` satırları tam dağılım gösterecek şekilde güncellendi.
 
-### 4. Üst Konumlu Tema Uyumlu Yükleme Yüzeyi & Sayfa Sıçrama Kilidi (`DocxDocumentViewer.tsx`, `DocumentAuditView.tsx`, `viewerDomUtils.ts`, `viewerDomUtils.spec.ts`)
-- **Tema Uyumlu Yükleme Yüzeyi:** Hem `PreviewLoadingFallback` (`DocumentAuditView.tsx`) hem `DocxDocumentViewer.tsx` yükleme katmanı beyaz A4 iskelet parlaması olmadan üst konumlu (`items-start justify-center pt-8 sm:pt-12 px-4`) ve tema uyumlu yüzeylere (`bg-[#F3F5F8] dark:bg-[#111620]` dış, `bg-white dark:bg-[#161D2B]` iç kart) geçirildi.
-- **Sayfa Numarası Sıçrama Kilidi:** `ProgrammaticPageLock` ve `shouldAcceptVisiblePage` (`viewerDomUtils.ts`) ile `handleGoToPage` çağrısında 700ms programatik sayfa kilidi devreye alınır; pasif `scrollend`/`wheel`/`touchstart`/`pointerdown` ve belge değişimi/unmount sırasında temizlenerek `1 → 2 → 1 → 2` sıçraması engellenir.
-- **Birim Testleri (`src/test/viewerDomUtils.spec.ts`):** ShadowDOM CSS testi genişletildi; sabit boşluk/dolgu çok sayfalı GPU zoom sapma testleri ve `shouldAcceptVisiblePage` testleri eklenerek **11/11** başarıya ulaşıldı.
+### 4. AutoFixer 5 Hedefli Onarım & Uçtan Uca Doğruluk Testleri (`docxAutoFixer.ts`, `accuracyImprovements.spec.ts`)
+- **`src/core/autofixer/docxAutoFixer.ts`:**
+  1. Ortak `isBlockQuoteParagraph` ile asılı girintili Kaynakça koruması.
+  2. Tek sayfalık kapak koruması (`coverEndIdx >= directBodyParagraphs.length`).
+  3. `styles.xml` ve gövde paragraflarında açık `w:firstLine="0"` ile kalıtsal ilk satır girintisi sıfırlama.
+  4. Başlık `page_break_before: false` onarımı (`styles.xml` + `pPr` içine `<w:pageBreakBefore w:val="0"/>` ve öncesindeki `<w:br w:type="page"/>` temizliği).
+  5. Tablo biçimlendirmesinde hücre bazında kalıtsal stil font çözümlemesi.
+- **`src/test/accuracyImprovements.spec.ts`:** Tek hatalı ilk/son H1 round-trip, tablo/başlık/dipnot aykırılıkları & eksik başlık uyarıları, asılı girintili Kaynakça koruması, `firstLineIndentCm: 0` özel stil geçersiz kılma, `page_break_before: false` kalıtsal stil onarımı, tablo hücresi özel stil font onarımı, tek sayfalık sonda sayfa sonu kapak koruması ve `formatCountedValues` için 9 yeni uçtan uca test eklendi (**50/50** toplam test başarısı).
 
 ### 5. Korunan Önceki Kilometre Taşları
-- **"Mürekkep Laciverti & Sıcak Arduvaz"** tasarım sistemi (`#1E3A5F`, `#F7F8FA` / `#0C1017`, `@theme` `--color-ink-*`, mat marka ikonu), aşamalı Türkçe yükleme yaşam döngüsü (`uploadPhase: 'idle' | 'reading' | 'analyzing'`, anında rAF önizleme ön-ısıtması), View Transitions tam ekran geçişi, kayıpsız OpenXML onarım motoru (`05` modülünde 29 alan, `migratePersistedRuleForm`, tek turlu Worker `result.reparsed`) eksiksiz korunmuştur.
+- **"Mürekkep Laciverti & Sıcak Arduvaz"** tasarım sistemi, sadeleştirilmiş mobil üst bar (`40×40px` ikon `Kurallar` butonu), `@container` tabanlı `h-12` araç çubuğu, üst konumlu tema uyumlu yükleme yüzeyleri, 700ms programatik sayfa sıçrama kilidi, View Transitions tam ekran geçişi ve tek turlu Worker `reparsed` akışı eksiksiz korunmuştur.
 
 ---
 
 ## Aktif Kararlar ve İlkeler
-1. **Marka & Yüzey Tutarlılığı:** Tüm uygulama "Mürekkep Laciverti (`#1E3A5F` / `#284B7A` / `#7BA3D6`) & Sıcak Arduvaz (`#F7F8FA` / `#0C1017`)" paletini kullanır; yasal erişim `DocumentAuditView` ve `Footer` üzerinden sürdürülür.
-2. **Kapsayıcı Duyarlı (`@container`) Önizleme Araç Çubuğu:** `ViewerToolbar` pencere genişliği yerine kendi kapsayıcı genişliğine göre ölçeklenir; yakınlaştırma sıfırlama akışı `%100` dışındaki durumlarda köşe `"Genişliğe Sığdır"` butonuyla sunulur.
-3. **Sabit Boşluklu GPU Zoom & Sayfa Kilidi:** Önizleme sayfaları tüm zoom seviyelerinde `14px` boşluk ve `16px` iç dolgu korur; programatik sayfa atlamaları `700ms` kilitle ara kaydırma olaylarının sayfa sayacını geri sıçratmasını önler.
-4. **Kağıt Doğruluğu & Tema Uyumlu Yükleme:** Word önizleme kâğıdı daima beyaz A4 kalır; yükleme katmanları ise karanlık temada beyaz parlamaya yol açmayan üst konumlu tema uyumlu kartlar kullanır.
+1. **Geometrik 2D Ölçekleme (Sıfır Reflow):** `PaginatedDocument` daima `scale={1}` ile yerleşim üretir; tüm yakınlaştırma oranları `applyGeometricPageScale` üzerinden 2D `transform: scale(...)` ve telafi edici kenar boşluklarıyla uygulanarak satır sonlarının kayması önlenir.
+2. **Sol Üst "Genişliğe Sığdır":** `%100` dışındaki yakınlaştırmalarda `"Genişliğe Sığdır"` butonu `.rdv-content` sol üst köşesinde (`top-3 left-3`) araç çubuğunun hemen altında konumlanır.
+3. **Adetli Tam Dağılım & Orantılı Ciddiyet:** Hem denetim raporunda hem Değerler Tablosunda yalnızca baskın/ilk değer değil, tüm farklı değerler adetleriyle listelenir; tek bir aykırı öğe bile (`resolveProportionalSeverity`) sessizce gizlenmeden raporlanır.
+4. **Kayıpsız & Güvenli AutoFixer:** Asılı girintili Kaynakça girişleri, tek sayfalık belgeler, kalıtsal stil girintileri/sayfa sonları ve tablo hücre stilleri deterministik olarak korunur veya açık OpenXML öznitelikleriyle (`w:firstLine="0"`, `w:val="0"`) düzeltilir.
 5. **Görsel Tarayıcı Doğrulaması:** Son canlı tarayıcı görsel/etkileşim kontrolü kullanıcının yerel `npm run dev` oturumuyla yapılacaktır.

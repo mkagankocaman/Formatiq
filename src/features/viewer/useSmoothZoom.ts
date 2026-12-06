@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import {
   VIEWER_CONTAINER_PADDING_PX,
   VIEWER_PAGE_GAP_PX,
+  applyGeometricPageScale,
   computePageAnchoredScrollTarget,
   computeZoomPreviewTransform,
   findAnchorPageElement,
@@ -464,7 +465,7 @@ export function useSmoothZoom({
     };
   }, [cancelAnimation, cancelWheelCommitTimer, clearPreviewTransform, pagesEl]);
 
-  // Atomically clear GPU preview transform and lock scroll to exact post-zoom page rect
+  // Atomically clear GPU preview transform, apply geometric page scale, and lock scroll to exact post-zoom page rect
   useLayoutEffect(() => {
     const anchor = pendingFocalRef.current;
     pendingFocalRef.current = null;
@@ -474,8 +475,9 @@ export function useSmoothZoom({
       return;
     }
 
-    // Must clear GPU transform BEFORE reading getBoundingClientRect()
+    // Must clear GPU transform and apply geometric scale BEFORE reading getBoundingClientRect()
     clearPreviewTransform();
+    applyGeometricPageScale(pagesEl, effectiveScale);
 
     if (!anchor) return;
 

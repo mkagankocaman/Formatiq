@@ -180,19 +180,54 @@ export interface DetectedHeadingInfo {
   indentCm?: number;
 }
 
+export interface ValueCountItem<T extends string | number> {
+  value: T;
+  count: number;
+  sampleText?: string;
+}
+
+export interface SectionSetupDistribution {
+  sectionCount: number;
+  paperSizes: ValueCountItem<string>[];
+  orientations: ValueCountItem<string>[];
+  marginsMm: {
+    top: ValueCountItem<number>[];
+    bottom: ValueCountItem<number>[];
+    left: ValueCountItem<number>[];
+    right: ValueCountItem<number>[];
+    header: ValueCountItem<number>[];
+    footer: ValueCountItem<number>[];
+    gutter: ValueCountItem<number>[];
+  };
+}
+
+export interface SectionSetupConsistencyInfo {
+  allSections: SectionSetupDistribution;
+  excludingFirstSection?: SectionSetupDistribution;
+}
+
 export interface DetectedTableInfo {
   count: number;
   hasVerticalBorders?: boolean;
+  withVerticalBordersCount?: number;
+  withoutVerticalBordersCount?: number;
   captionPosition?: 'above' | 'below' | 'none';
+  captionCount?: number;
+  captionPositionCounts?: { above: number; below: number; missing: number };
   captionFontSizePt?: number;
+  captionSizeDistribution?: ValueCountItem<number>[];
   fontSizePt?: number;
+  fontSizeDistribution?: ValueCountItem<number>[];
   hasSources?: boolean;
 }
 
 export interface DetectedFigureInfo {
   count: number;
   captionPosition?: 'above' | 'below' | 'none';
+  captionCount?: number;
+  captionPositionCounts?: { above: number; below: number; missing: number };
   captionFontSizePt?: number;
+  captionSizeDistribution?: ValueCountItem<number>[];
   fontSizePt?: number;
   hasSources?: boolean;
 }
@@ -202,6 +237,9 @@ export interface DetectedFootnoteInfo {
   fontSizePt?: number;
   lineSpacing?: number;
   fontFamily?: string;
+  sizeDistribution?: ValueCountItem<number>[];
+  lineSpacingDistribution?: ValueCountItem<number>[];
+  fontDistribution?: ValueCountItem<string>[];
 }
 
 export interface DetectedBlockQuoteInfo {
@@ -210,6 +248,9 @@ export interface DetectedBlockQuoteInfo {
   lineSpacing?: number;
   leftIndentCm?: number;
   italic?: boolean;
+  sizeDistribution?: ValueCountItem<number>[];
+  lineSpacingDistribution?: ValueCountItem<number>[];
+  leftIndentDistribution?: ValueCountItem<number>[];
 }
 
 export interface DetectedPageNumberingInfo {
@@ -282,6 +323,7 @@ export interface DocumentAnalysisState {
     blockQuotes?: DetectedBlockQuoteInfo;
     pageNumbering?: DetectedPageNumberingInfo;
     typographyConsistency?: TypographyConsistencyInfo;
+    sectionSetupConsistency?: SectionSetupConsistencyInfo;
   };
   text?: string;
   extractedText?: string;

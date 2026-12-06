@@ -9,8 +9,11 @@ import {
   DetectedBlockQuoteInfo,
   DetectedPageNumberingInfo,
   MarginsSnapshot,
+  SectionSetupConsistencyInfo,
+  SectionSetupDistribution,
   TypographyDistributionItem,
   TypographyDistributionSet,
+  ValueCountItem,
 } from '../../types/document';
 import { TWIP_TO_MM, TWIP_TO_CM, twipsToLineMultiplier } from './units';
 import { parseStylesXml, extractFontFromRFonts } from './styleResolver';
@@ -21,6 +24,7 @@ import {
   detectHeadingLevel,
   getDirectChildElement,
   hasPrecedingPageBreak,
+  isBlockQuoteParagraph,
   isProtectedRun,
 } from './headingClassifier';
 
@@ -171,6 +175,81 @@ class DistributionTracker<T extends string | number> {
       rec[key] = item.charCount > 0 ? item.charCount : item.paragraphCount;
     });
     return rec;
+  }
+}
+
+class ValueCountTracker<T extends string | number> {
+  private map = new Map<string, ValueCountItem<T>>();
+
+  add(value: T, sampleText?: string, increment = 1): void {
+    const key = String(value);
+    const existing = this.map.get(key);
+    if (existing) {
+      existing.count += increment;
+    } else {
+      const snippet = sampleText
+        ? sampleText.length > 60
+          ? `${sampleText.slice(0, 57)}...`
+          : sampleText
+        : undefined;
+      this.map.set(key, {
+        value,
+        count: increment,
+        sampleText: snippet,
+      });
+    }
+  }
+
+  toArray(): ValueCountItem<T>[] {
+    return Array.from(this.map.values()).sort((a, b) => b.count - a.count);
+  }
+}
+
+class SectionSetupAccumulator {
+  sectionCount = 0;
+  paperSizes = new ValueCountTracker<string>();
+  orientations = new ValueCountTracker<string>();
+  top = new ValueCountTracker<number>();
+  bottom = new ValueCountTracker<number>();
+  left = new ValueCountTracker<number>();
+  right = new ValueCountTracker<number>();
+  header = new ValueCountTracker<number>();
+  footer = new ValueCountTracker<number>();
+  gutter = new ValueCountTracker<number>();
+
+  addSection(
+    paperSize: string,
+    orientation: string,
+    margins: MarginsSnapshot,
+    sampleText: string
+  ): void {
+    this.sectionCount += 1;
+    this.paperSizes.add(paperSize, sampleText);
+    this.orientations.add(orientation, sampleText);
+    this.top.add(margins.top, sampleText);
+    this.bottom.add(margins.bottom, sampleText);
+    this.left.add(margins.left, sampleText);
+    this.right.add(margins.right, sampleText);
+    this.header.add(margins.header ?? 15.0, sampleText);
+    this.footer.add(margins.footer ?? 15.0, sampleText);
+    this.gutter.add(margins.gutter ?? 0.0, sampleText);
+  }
+
+  toDistribution(): SectionSetupDistribution {
+    return {
+      sectionCount: this.sectionCount,
+      paperSizes: this.paperSizes.toArray(),
+      orientations: this.orientations.toArray(),
+      marginsMm: {
+        top: this.top.toArray(),
+        bottom: this.bottom.toArray(),
+        left: this.left.toArray(),
+        right: this.right.toArray(),
+        header: this.header.toArray(),
+        footer: this.footer.toArray(),
+        gutter: this.gutter.toArray(),
+      },
+    };
   }
 }
 
@@ -388,6 +467,29 @@ export async function parseDocxFile(
   const { paperSize: detectedPaperSize, orientation: detectedOrientation } =
     parsePaperSetupFromSectPr(mainSectPr);
 
+  // Track page setup & margins distribution across every document section
+  const allSectionsAcc = new SectionSetupAccumulator();
+  const excludingFirstSectionAcc = new SectionSetupAccumulator();
+  sectPrNodes.forEach((sectPr, sIdx) => {
+    const sample = `Bölüm ${sIdx + 1}`;
+    const sectMargins = parseMarginsFromSectPr(sectPr);
+    const sectPaper = parsePaperSetupFromSectPr(sectPr);
+    allSectionsAcc.addSection(sectPaper.paperSize, sectPaper.orientation, sectMargins, sample);
+    if (sectPrNodes.length > 1 && sIdx > 0) {
+      excludingFirstSectionAcc.addSection(
+        sectPaper.paperSize,
+        sectPaper.orientation,
+        sectMargins,
+        sample
+      );
+    }
+  });
+  const sectionSetupConsistency: SectionSetupConsistencyInfo = {
+    allSections: allSectionsAcc.toDistribution(),
+    excludingFirstSection:
+      sectPrNodes.length > 1 ? excludingFirstSectionAcc.toDistribution() : undefined,
+  };
+
   // Detect cover / distinct first-page boundary on directBodyParagraphs
   let firstPageEndIdx = -1;
   let explicitBreakCount = 0;
@@ -467,25 +569,32 @@ export async function parseDocxFile(
   const blockQuoteLeftIndentWeights: Record<number, number> = {};
   let blockQuoteItalicWeight = 0;
   let blockQuoteNonItalicWeight = 0;
+  const bqSizeDist = new ValueCountTracker<number>();
+  const bqSpacingDist = new ValueCountTracker<number>();
+  const bqIndentDist = new ValueCountTracker<number>();
 
   const tableFontCharCount: Record<string, number> = {};
   const tableSizeCharCount: Record<number, number> = {};
   const tableCaptionSizeCharCount: Record<number, number> = {};
   const figureCaptionSizeCharCount: Record<number, number> = {};
+  const tableDistinctSizes = new Map<Element, Map<number, string>>();
+  const tableCaptionSizeDist = new ValueCountTracker<number>();
+  const figureCaptionSizeDist = new ValueCountTracker<number>();
 
   const tableCaptionRegex = /^(Tablo|Çizelge|Table)\s*\d+/i;
   const figureCaptionRegex = /^(Şekil|Sekil|Figure|Resim|Grafik)\s*\d+/i;
 
   paragraphNodes.forEach((p, idx) => {
     let parent: Node | null = p.parentNode;
-    let isInsideTable = false;
+    let enclosingTable: Element | null = null;
     while (parent) {
       if (parent.nodeName === 'w:tbl' || parent.nodeName === 'tbl') {
-        isInsideTable = true;
+        enclosingTable = parent as Element;
         break;
       }
       parent = parent.parentNode;
     }
+    const isInsideTable = enclosingTable !== null;
 
     const directIdx = directIndexMap.get(p);
     const isOnCoverFirstPage =
@@ -628,14 +737,16 @@ export async function parseDocxFile(
       getDirectChildElement(pPr, 'w:numPr') !== null ||
       /list/i.test(`${pStyleLower} ${styleNameLower}`);
 
-    const isBlockQuote =
-      Boolean(pText) &&
-      !isInsideTable &&
-      !isHeading &&
-      !isListParagraph &&
-      hangingCm === 0 &&
-      (leftIndentCm >= 0.8 || /quote|al[iı]nt[iı]|blok/i.test(`${pStyleLower} ${styleNameLower}`)) &&
-      pText.length > 50;
+    const isBlockQuote = isBlockQuoteParagraph({
+      pText,
+      pStyle,
+      styleName: styleDefaults.name,
+      leftIndentCm,
+      hangingCm,
+      isInsideTable,
+      isHeading,
+      isListParagraph,
+    });
 
     const endsWithSentenceStop = /\.\s*$/.test(pText) && pText.length > 85;
     const isShortSpecialAligned =
@@ -682,6 +793,8 @@ export async function parseDocxFile(
 
     const seenFontsInPara = new Set<string>();
     const seenSizesInPara = new Set<number>();
+    const seenCaptionSizesInPara = new Set<number>();
+    const seenBlockQuoteSizesInPara = new Set<number>();
 
     runs.forEach((r) => {
       let rText = '';
@@ -731,15 +844,29 @@ export async function parseDocxFile(
           else nonItalicCharWeight += charWeight;
         }
 
-        if (isInsideTable) {
+        if (isInsideTable && enclosingTable) {
           tableFontCharCount[runFont] = (tableFontCharCount[runFont] || 0) + charWeight;
           tableSizeCharCount[runSize] = (tableSizeCharCount[runSize] || 0) + charWeight;
+          if (!protectedRun) {
+            let tblSizes = tableDistinctSizes.get(enclosingTable);
+            if (!tblSizes) {
+              tblSizes = new Map<number, string>();
+              tableDistinctSizes.set(enclosingTable, tblSizes);
+            }
+            if (!tblSizes.has(runSize)) {
+              tblSizes.set(runSize, pText);
+            }
+          }
         } else if (isTableCaption) {
           tableCaptionSizeCharCount[runSize] =
             (tableCaptionSizeCharCount[runSize] || 0) + charWeight;
+          if (!protectedRun) seenCaptionSizesInPara.add(runSize);
         } else if (isFigureCaption) {
           figureCaptionSizeCharCount[runSize] =
             (figureCaptionSizeCharCount[runSize] || 0) + charWeight;
+          if (!protectedRun) seenCaptionSizesInPara.add(runSize);
+        } else if (isBlockQuote) {
+          if (!protectedRun) seenBlockQuoteSizesInPara.add(runSize);
         } else if (!isCaption && isTrackableBodyParagraph && !protectedRun) {
           const isNewFontForPara = !seenFontsInPara.has(runFont);
           seenFontsInPara.add(runFont);
@@ -856,6 +983,22 @@ export async function parseDocxFile(
       });
     }
 
+    if (!isInsideTable && pText) {
+      if (isTableCaption) {
+        if (seenCaptionSizesInPara.size > 0) {
+          seenCaptionSizesInPara.forEach((sz) => tableCaptionSizeDist.add(sz, pText));
+        } else {
+          tableCaptionSizeDist.add(dominantRunSizePt, pText);
+        }
+      } else if (isFigureCaption) {
+        if (seenCaptionSizesInPara.size > 0) {
+          seenCaptionSizesInPara.forEach((sz) => figureCaptionSizeDist.add(sz, pText));
+        } else {
+          figureCaptionSizeDist.add(dominantRunSizePt, pText);
+        }
+      }
+    }
+
     if (isBlockQuote) {
       const bqWeight = Math.max(1, pText.length);
       blockQuoteCount += 1;
@@ -867,6 +1010,14 @@ export async function parseDocxFile(
         (blockQuoteLeftIndentWeights[leftIndentCm] || 0) + bqWeight;
       if (isHeadingItalic) blockQuoteItalicWeight += bqWeight;
       else blockQuoteNonItalicWeight += bqWeight;
+
+      if (seenBlockQuoteSizesInPara.size > 0) {
+        seenBlockQuoteSizesInPara.forEach((sz) => bqSizeDist.add(sz, pText));
+      } else {
+        bqSizeDist.add(dominantRunSizePt, pText);
+      }
+      bqSpacingDist.add(lineSpacingMultiplier, pText);
+      bqIndentDist.add(leftIndentCm, pText);
     }
   });
 
@@ -928,70 +1079,173 @@ export async function parseDocxFile(
     return s.trim();
   };
 
+  const isTableBodyEl = (el: Element): boolean =>
+    el.nodeName === 'w:tbl' || el.localName === 'tbl';
+  const isParaBodyEl = (el: Element): boolean =>
+    el.nodeName === 'w:p' || el.localName === 'p';
+  const isFigureBodyEl = (el: Element): boolean =>
+    isParaBodyEl(el) &&
+    (el.getElementsByTagName('w:drawing').length > 0 ||
+      el.getElementsByTagName('w:pict').length > 0);
+
+  const findNextNonEmptyBodyIndex = (fromIdx: number): number => {
+    for (let k = fromIdx + 1; k < bodyChildren.length; k++) {
+      const el = bodyChildren[k];
+      if (isParaBodyEl(el) && !isFigureBodyEl(el) && !getElementText(el)) {
+        continue;
+      }
+      return k;
+    }
+    return -1;
+  };
+
+  const elementHasAdjacentCaptionBelow = (
+    elIdx: number,
+    regex: RegExp
+  ): boolean => {
+    for (let next = elIdx + 1, checked = 0; next < bodyChildren.length && checked < 2; next++) {
+      const pEl = bodyChildren[next];
+      if (!isParaBodyEl(pEl)) break;
+      const txt = getElementText(pEl);
+      if (!txt) continue;
+      checked++;
+      if (regex.test(txt)) return true;
+    }
+    return false;
+  };
+
   let tableCaptionAboveCount = 0;
   let tableCaptionBelowCount = 0;
+  let tableCaptionMissingCount = 0;
   let figureCaptionAboveCount = 0;
   let figureCaptionBelowCount = 0;
+  let figureCaptionMissingCount = 0;
+
+  const claimedTableCaptions = new Set<Element>();
+  const claimedFigureCaptions = new Set<Element>();
 
   for (let i = 0; i < bodyChildren.length; i++) {
     const child = bodyChildren[i];
-    if (child.nodeName === 'w:tbl' || child.localName === 'tbl') {
+    if (isTableBodyEl(child)) {
+      let aboveEl: Element | null = null;
       for (let prev = i - 1, checked = 0; prev >= 0 && checked < 2; prev--) {
         const pEl = bodyChildren[prev];
-        if (pEl.nodeName !== 'w:p' && pEl.localName !== 'p') break;
+        if (!isParaBodyEl(pEl)) break;
         const txt = getElementText(pEl);
         if (!txt) continue;
         checked++;
-        if (tableCaptionRegex.test(txt)) {
-          tableCaptionAboveCount++;
+        if (!claimedTableCaptions.has(pEl) && tableCaptionRegex.test(txt)) {
+          aboveEl = pEl;
           break;
         }
       }
-      for (let next = i + 1, checked = 0; next < bodyChildren.length && checked < 2; next++) {
-        const pEl = bodyChildren[next];
-        if (pEl.nodeName !== 'w:p' && pEl.localName !== 'p') break;
-        const txt = getElementText(pEl);
-        if (!txt) continue;
-        checked++;
-        if (tableCaptionRegex.test(txt)) {
-          tableCaptionBelowCount++;
-          break;
-        }
-      }
-    } else if (child.nodeName === 'w:p' || child.localName === 'p') {
-      const hasFig =
-        child.getElementsByTagName('w:drawing').length > 0 ||
-        child.getElementsByTagName('w:pict').length > 0;
-      if (hasFig) {
-        for (let prev = i - 1, checked = 0; prev >= 0 && checked < 2; prev--) {
-          const pEl = bodyChildren[prev];
-          if (pEl.nodeName !== 'w:p' && pEl.localName !== 'p') break;
-          const txt = getElementText(pEl);
-          if (!txt) continue;
-          checked++;
-          if (figureCaptionRegex.test(txt)) {
-            figureCaptionAboveCount++;
-            break;
-          }
-        }
+
+      if (aboveEl) {
+        tableCaptionAboveCount++;
+        claimedTableCaptions.add(aboveEl);
+      } else {
+        let belowEl: Element | null = null;
         for (let next = i + 1, checked = 0; next < bodyChildren.length && checked < 2; next++) {
           const pEl = bodyChildren[next];
-          if (pEl.nodeName !== 'w:p' && pEl.localName !== 'p') break;
+          if (!isParaBodyEl(pEl)) break;
           const txt = getElementText(pEl);
           if (!txt) continue;
           checked++;
-          if (figureCaptionRegex.test(txt)) {
-            figureCaptionBelowCount++;
+          if (!claimedTableCaptions.has(pEl) && tableCaptionRegex.test(txt)) {
+            // Guard: if this caption immediately precedes another table that has no below caption,
+            // and either a non-empty paragraph separated it from us or above-captions/keepNext are used,
+            // leave it for the following table instead of misattributing it below this table.
+            const nextAfterCap = findNextNonEmptyBodyIndex(next);
+            const precedesNextTable =
+              nextAfterCap !== -1 && isTableBodyEl(bodyChildren[nextAfterCap]);
+            const capPPr = getDirectChildElement(pEl, 'w:pPr');
+            const hasKeepNext = getDirectChildElement(capPPr, 'w:keepNext') !== null;
+            if (
+              precedesNextTable &&
+              !elementHasAdjacentCaptionBelow(nextAfterCap, tableCaptionRegex) &&
+              (checked >= 2 || hasKeepNext || tableCaptionAboveCount > 0)
+            ) {
+              break;
+            }
+            belowEl = pEl;
             break;
           }
+        }
+
+        if (belowEl) {
+          tableCaptionBelowCount++;
+          claimedTableCaptions.add(belowEl);
+        } else {
+          tableCaptionMissingCount++;
+        }
+      }
+    } else if (isFigureBodyEl(child)) {
+      // If the figure paragraph itself bundles caption text (e.g. inline drawing + "Şekil 1. ..."), count as below
+      const ownText = getElementText(child);
+      if (ownText && figureCaptionRegex.test(ownText)) {
+        figureCaptionBelowCount++;
+        claimedFigureCaptions.add(child);
+        continue;
+      }
+
+      let aboveEl: Element | null = null;
+      for (let prev = i - 1, checked = 0; prev >= 0 && checked < 2; prev--) {
+        const pEl = bodyChildren[prev];
+        if (!isParaBodyEl(pEl) || isFigureBodyEl(pEl)) break;
+        const txt = getElementText(pEl);
+        if (!txt) continue;
+        checked++;
+        if (!claimedFigureCaptions.has(pEl) && figureCaptionRegex.test(txt)) {
+          aboveEl = pEl;
+          break;
+        }
+      }
+
+      if (aboveEl) {
+        figureCaptionAboveCount++;
+        claimedFigureCaptions.add(aboveEl);
+      } else {
+        let belowEl: Element | null = null;
+        for (let next = i + 1, checked = 0; next < bodyChildren.length && checked < 2; next++) {
+          const pEl = bodyChildren[next];
+          if (!isParaBodyEl(pEl) || isFigureBodyEl(pEl)) break;
+          const txt = getElementText(pEl);
+          if (!txt) continue;
+          checked++;
+          if (!claimedFigureCaptions.has(pEl) && figureCaptionRegex.test(txt)) {
+            const nextAfterCap = findNextNonEmptyBodyIndex(next);
+            const precedesNextFigure =
+              nextAfterCap !== -1 && isFigureBodyEl(bodyChildren[nextAfterCap]);
+            const capPPr = getDirectChildElement(pEl, 'w:pPr');
+            const hasKeepNext = getDirectChildElement(capPPr, 'w:keepNext') !== null;
+            if (
+              precedesNextFigure &&
+              !elementHasAdjacentCaptionBelow(nextAfterCap, figureCaptionRegex) &&
+              (checked >= 2 || hasKeepNext || figureCaptionAboveCount > 0)
+            ) {
+              break;
+            }
+            belowEl = pEl;
+            break;
+          }
+        }
+
+        if (belowEl) {
+          figureCaptionBelowCount++;
+          claimedFigureCaptions.add(belowEl);
+        } else {
+          figureCaptionMissingCount++;
         }
       }
     }
   }
 
-  // Table Vertical Borders check (table-level <w:tblBorders> + cell-level <w:tcBorders>)
+  // Table Vertical Borders & Per-Table Font Size Distribution across EVERY <w:tbl>
   const tables = xmlDoc.getElementsByTagName('w:tbl');
-  let hasVerticalBorders = false;
+  let withVerticalBordersCount = 0;
+  let withoutVerticalBordersCount = 0;
+  const tableFontSizeDist = new ValueCountTracker<number>();
+
   if (tables.length > 0) {
     const isActiveBorder = (el: Element | undefined | null) => {
       const val = el?.getAttribute('w:val');
@@ -1000,32 +1254,45 @@ export async function parseDocxFile(
 
     for (let t = 0; t < tables.length; t++) {
       const tbl = tables[t];
+      let tblHasVertical = false;
       const tblPr = getDirectChildElement(tbl, 'w:tblPr');
-      const borders = getDirectChildElement(tblPr, 'w:tblBorders') || tbl.getElementsByTagName('w:tblBorders')[0];
+      const borders =
+        getDirectChildElement(tblPr, 'w:tblBorders') || tbl.getElementsByTagName('w:tblBorders')[0];
       if (borders) {
         const insideV = getDirectChildElement(borders, 'w:insideV');
         const leftB = getDirectChildElement(borders, 'w:left');
         const rightB = getDirectChildElement(borders, 'w:right');
         if (isActiveBorder(insideV) || isActiveBorder(leftB) || isActiveBorder(rightB)) {
-          hasVerticalBorders = true;
-          break;
+          tblHasVertical = true;
         }
       }
 
-      const tcBorders = Array.from(tbl.getElementsByTagName('w:tcBorders'));
-      for (const tcB of tcBorders) {
-        if (
-          isActiveBorder(getDirectChildElement(tcB, 'w:left')) ||
-          isActiveBorder(getDirectChildElement(tcB, 'w:right')) ||
-          isActiveBorder(getDirectChildElement(tcB, 'w:insideV'))
-        ) {
-          hasVerticalBorders = true;
-          break;
+      if (!tblHasVertical) {
+        const tcBorders = Array.from(tbl.getElementsByTagName('w:tcBorders'));
+        for (const tcB of tcBorders) {
+          if (
+            isActiveBorder(getDirectChildElement(tcB, 'w:left')) ||
+            isActiveBorder(getDirectChildElement(tcB, 'w:right')) ||
+            isActiveBorder(getDirectChildElement(tcB, 'w:insideV'))
+          ) {
+            tblHasVertical = true;
+            break;
+          }
         }
       }
-      if (hasVerticalBorders) break;
+
+      if (tblHasVertical) withVerticalBordersCount++;
+      else withoutVerticalBordersCount++;
+
+      const distinctSizes = tableDistinctSizes.get(tbl);
+      if (distinctSizes) {
+        distinctSizes.forEach((sample, sz) => {
+          tableFontSizeDist.add(sz, sample || `Tablo ${t + 1}`);
+        });
+      }
     }
   }
+  const hasVerticalBorders = withVerticalBordersCount > 0;
 
   const detectedTableCaptionPos: DetectedTableInfo['captionPosition'] =
     tableCaptionAboveCount > 0 || tableCaptionBelowCount > 0
@@ -1037,9 +1304,19 @@ export async function parseDocxFile(
   const detectedTables: DetectedTableInfo = {
     count: tables.length,
     hasVerticalBorders,
+    withVerticalBordersCount,
+    withoutVerticalBordersCount,
     captionPosition: detectedTableCaptionPos,
+    captionCount: tableCaptionAboveCount + tableCaptionBelowCount,
+    captionPositionCounts: {
+      above: tableCaptionAboveCount,
+      below: tableCaptionBelowCount,
+      missing: tableCaptionMissingCount,
+    },
     captionFontSizePt: detectedTableCaptionFontSizePt,
+    captionSizeDistribution: tableCaptionSizeDist.toArray(),
     fontSizePt: detectedTableFontSizePt,
+    fontSizeDistribution: tableFontSizeDist.toArray(),
     hasSources: /Kaynak\s*:/i.test(fullText),
   };
 
@@ -1057,7 +1334,14 @@ export async function parseDocxFile(
   const detectedFigures: DetectedFigureInfo = {
     count: figureCount,
     captionPosition: detectedFigureCaptionPos,
+    captionCount: figureCaptionAboveCount + figureCaptionBelowCount,
+    captionPositionCounts: {
+      above: figureCaptionAboveCount,
+      below: figureCaptionBelowCount,
+      missing: figureCaptionMissingCount,
+    },
     captionFontSizePt: detectedFigureCaptionFontSizePt,
+    captionSizeDistribution: figureCaptionSizeDist.toArray(),
     fontSizePt: detectedTableFontSizePt,
     hasSources: /Kaynak\s*:/i.test(fullText),
   };
@@ -1067,6 +1351,10 @@ export async function parseDocxFile(
   let footnoteSizePt: number | undefined = undefined;
   let footnoteSpacing = 1.0;
   let footnoteFont = detectedFontFamily;
+  const fnSizeDist = new ValueCountTracker<number>();
+  const fnSpacingDist = new ValueCountTracker<number>();
+  const fnFontDist = new ValueCountTracker<string>();
+
   const footnotesXmlStr = await zip.file('word/footnotes.xml')?.async('text');
   if (footnotesXmlStr) {
     const fnDoc = parser.parseFromString(footnotesXmlStr, 'text/xml');
@@ -1078,7 +1366,8 @@ export async function parseDocxFile(
     for (let i = 0; i < fns.length; i++) {
       const fn = fns[i];
       const id = parseInt(fn.getAttribute('w:id') || '0', 10);
-      if (id > 0) {
+      const fnType = (fn.getAttribute('w:type') || '').toLowerCase();
+      if (id > 0 && fnType !== 'separator' && fnType !== 'continuationseparator') {
         footnoteCount++;
         const fnParas = Array.from(fn.getElementsByTagName('w:p'));
         fnParas.forEach((p) => {
@@ -1096,18 +1385,30 @@ export async function parseDocxFile(
             const parsed = parseInt(pSzNode.getAttribute('w:val') || '', 10);
             if (!isNaN(parsed) && parsed > 0) pSz = parsed / 2;
           }
+          const pFont =
+            extractFontFromRFonts(getDirectChildElement(pRPr, 'w:rFonts'), themeFonts) ||
+            fnStyleDefaults.fontFamily;
 
           const paraFnSizeCounts: Record<number, number> = {};
-          const fnRuns = Array.from(p.getElementsByTagName('w:r'));
+          const seenFnSizesInPara = new Set<number>();
+          const seenFnFontsInPara = new Set<string>();
+          let fnParaText = '';
+
+          const fnRuns = collectVisibleParagraphRuns(p);
           fnRuns.forEach((r) => {
             let text = '';
             const ts = r.getElementsByTagName('w:t');
             for (let t = 0; t < ts.length; t++) text += ts[t].textContent || '';
-            const len = text.trim().length;
+            const trimmed = text.trim();
+            const len = trimmed.length;
             if (len === 0) return;
+
+            fnParaText += text;
+            const protectedRun = isProtectedRun(r);
 
             const rPr = getDirectChildElement(r, 'w:rPr');
             let rSz = pSz;
+            let rFont = pFont;
             if (rPr) {
               const sz = getDirectChildElement(rPr, 'w:sz') || getDirectChildElement(rPr, 'w:szCs');
               if (sz) {
@@ -1119,6 +1420,7 @@ export async function parseDocxFile(
               const rf = getDirectChildElement(rPr, 'w:rFonts');
               const fnName = extractFontFromRFonts(rf, themeFonts);
               if (fnName) {
+                rFont = fnName;
                 fnFontCounts[fnName] = (fnFontCounts[fnName] || 0) + len;
               }
             }
@@ -1126,8 +1428,25 @@ export async function parseDocxFile(
             if (rSz !== undefined) {
               fnSizeCounts[rSz] = (fnSizeCounts[rSz] || 0) + len;
               paraFnSizeCounts[rSz] = (paraFnSizeCounts[rSz] || 0) + len;
+              if (!protectedRun) seenFnSizesInPara.add(rSz);
+            }
+            if (rFont && !protectedRun) {
+              seenFnFontsInPara.add(rFont);
             }
           });
+
+          const fnSample = fnParaText.trim() || `Dipnot ${footnoteCount}`;
+          if (seenFnSizesInPara.size > 0) {
+            seenFnSizesInPara.forEach((sz) => fnSizeDist.add(sz, fnSample));
+          } else if (pSz !== undefined) {
+            fnSizeDist.add(pSz, fnSample);
+          }
+
+          if (seenFnFontsInPara.size > 0) {
+            seenFnFontsInPara.forEach((fontName) => fnFontDist.add(fontName, fnSample));
+          } else if (pFont) {
+            fnFontDist.add(pFont, fnSample);
+          }
 
           if (sp && sp.getAttribute('w:line')) {
             const lineVal = parseInt(sp.getAttribute('w:line') || '240', 10);
@@ -1137,10 +1456,14 @@ export async function parseDocxFile(
                 ? getDominant<number>(paraFnSizeCounts, pSz || 10)
                 : pSz || 10;
             const mult = resolveLineSpacingMultiplier(lineVal, lineRule, effectiveFnPt);
-            if (mult > 0) fnSpacingCounts[mult] = (fnSpacingCounts[mult] || 0) + 1;
+            if (mult > 0) {
+              fnSpacingCounts[mult] = (fnSpacingCounts[mult] || 0) + 1;
+              fnSpacingDist.add(mult, fnSample);
+            }
           } else if (fnStyleDefaults.lineSpacingMultiplier) {
             const mult = fnStyleDefaults.lineSpacingMultiplier;
             fnSpacingCounts[mult] = (fnSpacingCounts[mult] || 0) + 1;
+            fnSpacingDist.add(mult, fnSample);
           }
         });
       }
@@ -1168,6 +1491,9 @@ export async function parseDocxFile(
     fontSizePt: footnoteCount > 0 ? footnoteSizePt ?? 10.0 : undefined,
     lineSpacing: footnoteSpacing,
     fontFamily: footnoteFont,
+    sizeDistribution: footnoteCount > 0 ? fnSizeDist.toArray() : undefined,
+    lineSpacingDistribution: footnoteCount > 0 ? fnSpacingDist.toArray() : undefined,
+    fontDistribution: footnoteCount > 0 ? fnFontDist.toArray() : undefined,
   };
 
   // 7. Page Numbering & Footers/Headers Detection (Relationship + PAGE Field + Tab/Alignment)
@@ -1319,6 +1645,9 @@ export async function parseDocxFile(
       blockQuoteCount > 0
         ? blockQuoteItalicWeight >= blockQuoteNonItalicWeight
         : undefined,
+    sizeDistribution: blockQuoteCount > 0 ? bqSizeDist.toArray() : undefined,
+    lineSpacingDistribution: blockQuoteCount > 0 ? bqSpacingDist.toArray() : undefined,
+    leftIndentDistribution: blockQuoteCount > 0 ? bqIndentDist.toArray() : undefined,
   };
 
   return {
@@ -1355,6 +1684,7 @@ export async function parseDocxFile(
           : undefined,
         hasDistinctFirstPage: hasDistinctFirstPage || explicitBreakCount > 0,
       },
+      sectionSetupConsistency,
     },
   };
 }

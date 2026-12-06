@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   VIEWER_CONTAINER_PADDING_PX,
   VIEWER_PAGE_GAP_PX,
+  applyGeometricPageScale,
   computePageAnchoredScrollTarget,
   computeZoomPreviewTransform,
   ensureShadowZoomLayoutStyle,
@@ -265,7 +266,110 @@ describe('viewerDomUtils', () => {
       appended[0].textContent.includes(`padding: ${VIEWER_CONTAINER_PADDING_PX}px !important`)
     );
     assert.ok(appended[0].textContent.includes('margin-top: 0 !important'));
-    assert.ok(appended[0].textContent.includes('margin-bottom: 0 !important'));
+    assert.ok(appended[0].textContent.includes('margin-left: 0 !important'));
+    assert.ok(appended[0].textContent.includes('transform-origin: top left !important'));
+    assert.ok(appended[0].textContent.includes('will-change: auto !important'));
+    assert.ok(!appended[0].textContent.includes('margin-bottom: 0 !important'));
+  });
+
+  it('applyGeometricPageScale scales active pages with 2D transform and margins, clears zoom, skips inert, and ignores invalid inputs', () => {
+    // Safely ignores null and invalid scale values
+    applyGeometricPageScale(null, 1.5);
+
+    const makeMockPage = (opts: {
+      offsetWidth: number;
+      offsetHeight: number;
+      styleWidth?: string;
+      styleHeight?: string;
+      inert?: boolean;
+    }) => {
+      const properties: Record<string, { value: string; priority: string }> = {};
+      const style = {
+        zoom: '1.25',
+        transform: 'none',
+        transformOrigin: 'center',
+        width: opts.styleWidth ?? '',
+        height: opts.styleHeight ?? '',
+        setProperty: (prop: string, value: string, priority = '') => {
+          properties[prop] = { value, priority };
+        },
+      };
+      return {
+        offsetWidth: opts.offsetWidth,
+        offsetHeight: opts.offsetHeight,
+        style,
+        properties,
+        closest: (selector: string) => (opts.inert && selector === '[inert]' ? {} : null),
+      };
+    };
+
+    const inertPage = makeMockPage({ offsetWidth: 800, offsetHeight: 1100, inert: true });
+    const page1 = makeMockPage({ offsetWidth: 800, offsetHeight: 1100 });
+    // Fallback to pt->px when offsetWidth/offsetHeight are 0 (600pt = 800px, 900pt = 1200px)
+    const page2 = makeMockPage({
+      offsetWidth: 0,
+      offsetHeight: 0,
+      styleWidth: '600pt',
+      styleHeight: '900pt',
+    });
+    const lightFallbackPage = makeMockPage({ offsetWidth: 700, offsetHeight: 1000 });
+
+    const mockShadow = {
+      querySelectorAll: (selector: string) =>
+        selector === '[data-page-number]' ? [inertPage, page1, page2] : [],
+    } as unknown as ShadowRoot;
+
+    const childHost = { shadowRoot: mockShadow };
+    const paginatedHost = {
+      shadowRoot: null,
+      querySelectorAll: (selector: string) => (selector === '*' ? [childHost] : []),
+    };
+    const root = {
+      querySelector: (selector: string) =>
+        selector === '.rdv-paginated-document' ? paginatedHost : null,
+      querySelectorAll: (selector: string) =>
+        selector === '[data-page-number]' ? [lightFallbackPage] : [],
+    } as unknown as ParentNode;
+
+    // Invalid scales are ignored without touching pages
+    applyGeometricPageScale(root, 0);
+    applyGeometricPageScale(root, -1);
+    applyGeometricPageScale(root, Number.NaN);
+    assert.equal(page1.style.zoom, '1.25');
+
+    // Scale > 1 (1.5x)
+    applyGeometricPageScale(root, 1.5);
+    assert.equal(page1.style.zoom, '');
+    assert.equal(page1.style.transformOrigin, 'top left');
+    assert.equal(page1.style.transform, 'scale(1.5)');
+    assert.deepEqual(page1.properties['margin-right'], { value: '400px', priority: 'important' });
+    assert.deepEqual(page1.properties['margin-bottom'], { value: '550px', priority: 'important' });
+
+    // pt->px fallback page2: 600pt -> 800px (+400px), 900pt -> 1200px (+600px)
+    assert.equal(page2.style.zoom, '');
+    assert.equal(page2.style.transform, 'scale(1.5)');
+    assert.deepEqual(page2.properties['margin-right'], { value: '400px', priority: 'important' });
+    assert.deepEqual(page2.properties['margin-bottom'], { value: '600px', priority: 'important' });
+
+    // Inert clone untouched, and light DOM fallback not double-walked when shadow pages were scaled
+    assert.equal(inertPage.style.zoom, '1.25');
+    assert.equal(inertPage.style.transform, 'none');
+    assert.equal(lightFallbackPage.style.zoom, '1.25');
+
+    // Scale < 1 (0.75x) -> negative compensating margins
+    applyGeometricPageScale(root, 0.75);
+    assert.equal(page1.style.zoom, '');
+    assert.equal(page1.style.transform, 'scale(0.75)');
+    assert.deepEqual(page1.properties['margin-right'], { value: '-200px', priority: 'important' });
+    assert.deepEqual(page1.properties['margin-bottom'], { value: '-275px', priority: 'important' });
+
+    // Identity scale (1.0) -> transform cleared and 0px margins
+    applyGeometricPageScale(root, 1);
+    assert.equal(page1.style.zoom, '');
+    assert.equal(page1.style.transformOrigin, 'top left');
+    assert.equal(page1.style.transform, '');
+    assert.deepEqual(page1.properties['margin-right'], { value: '0px', priority: 'important' });
+    assert.deepEqual(page1.properties['margin-bottom'], { value: '0px', priority: 'important' });
   });
 
   it('findAnchorPageElement skips inert staging pages, matches containing page, and falls back to nearest page in gaps', () => {

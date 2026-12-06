@@ -19,6 +19,7 @@ import {
   SCROLL_TARGET_SELECTOR,
   VIEWER_CONTAINER_PADDING_PX,
   VIEWER_PAGE_GAP_PX,
+  applyGeometricPageScale,
   ensureShadowZoomLayoutStyle,
   findFirstPageElement,
   getPaginatedShadowRoot,
@@ -219,6 +220,8 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
   zoomPercentRef.current = zoomPercent;
   const committedZoomPercentRef = useRef(committedZoomPercent);
   committedZoomPercentRef.current = committedZoomPercent;
+  const effectiveScaleRef = useRef(effectiveScale);
+  effectiveScaleRef.current = effectiveScale;
 
   // Estimate locked 1-page panel height strictly at 100% (fitScale)
   const estimatedOnePageHeight = useMemo(() => {
@@ -484,6 +487,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
     if (!root) return;
 
     attachShadowObserverIfReady();
+    applyGeometricPageScale(root, effectiveScaleRef.current);
     patchScrollTargets();
 
     const page1 = findFirstPageElement(root);
@@ -505,6 +509,18 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
   useEffect(() => {
     syncDomEnhancementsRef.current = syncDomEnhancements;
   }, [syncDomEnhancements]);
+
+  // Re-measure locked 1-page height when fitScale/effectiveScale changes at 100% zoom
+  useEffect(() => {
+    if (!isPaginatedReady || isFullscreen) return;
+    if (
+      Math.abs(zoomPercentRef.current - DEFAULT_ZOOM_PERCENT) >= 0.5 ||
+      Math.abs(committedZoomPercentRef.current - DEFAULT_ZOOM_PERCENT) >= 0.5
+    ) {
+      return;
+    }
+    measureSinglePageHeight();
+  }, [effectiveScale, isFullscreen, isPaginatedReady, measureSinglePageHeight]);
 
   // Observe wrapper width, DOM mutations, and capture-phase events for anchor scroll locking
   useEffect(() => {
@@ -731,6 +747,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
         !isPaginatedReadyRef.current || nextTotal !== totalPagesRef.current;
 
       if (!isInitialOrRepaginated) {
+        applyGeometricPageScale(wrapperRef.current, effectiveScaleRef.current);
         // Skip heavy DOM scans during zoom settle updates (DOM nodes are unchanged)
         if (
           measuredHeightRef.current === null &&
@@ -748,6 +765,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
       setCurrentPage((prev) => (nextTotal > 0 ? clamp(prev, 1, nextTotal) : 1));
       setIsPaginatedReady(true);
 
+      applyGeometricPageScale(wrapperRef.current, effectiveScaleRef.current);
       syncDomEnhancements();
       requestAnimationFrame(() => {
         syncDomEnhancements();
@@ -916,7 +934,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
             {html && (
               <MemoizedPaginatedDocument
                 html={html}
-                scale={effectiveScale}
+                scale={1}
                 showPageNumbers={true}
                 pageGap={PAGE_GAP_PX}
                 fragmentParagraphs={true}
@@ -936,7 +954,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
               onClick={resetZoom}
               title="Genişliğe Sığdır (%100)"
               aria-label={`Yakınlaştırma %${roundedZoomPercent}, Genişliğe Sığdır`}
-              className="absolute bottom-3 right-3 z-10 inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-white/95 dark:bg-[#161D2B]/95 border border-slate-200/90 dark:border-[#232D3F] text-xs font-medium tabular-nums text-[#1E3A5F] dark:text-[#9FC0E6] hover:bg-[#F3F5F8] dark:hover:bg-[#1E283A] shadow-md backdrop-blur-xs transition-colors cursor-pointer"
+              className="absolute top-3 left-3 z-10 inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-white/95 dark:bg-[#161D2B]/95 border border-slate-200/90 dark:border-[#232D3F] text-xs font-medium tabular-nums text-[#1E3A5F] dark:text-[#9FC0E6] hover:bg-[#F3F5F8] dark:hover:bg-[#1E283A] shadow-md backdrop-blur-xs transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5 shrink-0" />
               <span>
