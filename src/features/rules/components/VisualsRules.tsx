@@ -1,6 +1,7 @@
 import React from 'react';
 import { ManualRuleFormState } from '../../../types/document';
 import { SwitchToggle } from './SwitchToggle';
+import { AnimatedSubPanel } from './CollapsibleSection';
 
 interface VisualsRulesProps {
   form: ManualRuleFormState;
@@ -32,7 +33,7 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
         onChange={(checked) => onChange({ visualsEnabled: checked })}
       />
 
-      {form.visualsEnabled && (
+      <AnimatedSubPanel isOpen={form.visualsEnabled}>
         <div className="rounded-lg border border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8]/80 dark:bg-[#161D2B]/55 p-3.5 space-y-3.5">
           {/* Alt Grup 1: Tablo Kuralları */}
           <div className="space-y-3">
@@ -220,15 +221,15 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
                 className={INPUT_CLS}
               >
                 <option value="">Belirtilmedi</option>
-                <option value="1.0">1.0 (Tek)</option>
+                <option value="1">1.0 (Tek)</option>
                 <option value="1.15">1.15</option>
                 <option value="1.5">1.5</option>
-                <option value="2.0">2.0 (Çift)</option>
+                <option value="2">2.0 (Çift)</option>
               </select>
             </div>
           </div>
         </div>
-      )}
+      </AnimatedSubPanel>
     </div>
   );
 };

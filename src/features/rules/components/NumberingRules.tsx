@@ -1,6 +1,7 @@
 import React from 'react';
 import { ManualRuleFormState } from '../../../types/document';
 import { SwitchToggle } from './SwitchToggle';
+import { AnimatedSubPanel } from './CollapsibleSection';
 
 interface NumberingRulesProps {
   form: ManualRuleFormState;
@@ -28,7 +29,7 @@ export const NumberingRules: React.FC<NumberingRulesProps> = ({ form, onChange }
         onChange={(checked) => onChange({ pageNumberingEnabled: checked })}
       />
 
-      {form.pageNumberingEnabled && (
+      <AnimatedSubPanel isOpen={form.pageNumberingEnabled}>
         <div className="rounded-lg border border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8]/80 dark:bg-[#161D2B]/55 p-3.5 space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -81,7 +82,7 @@ export const NumberingRules: React.FC<NumberingRulesProps> = ({ form, onChange }
             </select>
           </div>
         </div>
-      )}
+      </AnimatedSubPanel>
     </div>
   );
 };

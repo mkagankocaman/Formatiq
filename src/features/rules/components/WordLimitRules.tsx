@@ -1,6 +1,7 @@
 import React from 'react';
 import { ManualRuleFormState } from '../../../types/document';
 import { SwitchToggle } from './SwitchToggle';
+import { AnimatedSubPanel } from './CollapsibleSection';
 
 interface WordLimitRulesProps {
   form: ManualRuleFormState;
@@ -32,7 +33,7 @@ export const WordLimitRules: React.FC<WordLimitRulesProps> = ({ form, onChange }
         onChange={(checked) => onChange({ wordLimitEnabled: checked })}
       />
 
-      {form.wordLimitEnabled && (
+      <AnimatedSubPanel isOpen={form.wordLimitEnabled}>
         <div className="rounded-lg border border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8]/80 dark:bg-[#161D2B]/55 p-3.5 grid grid-cols-2 gap-3">
           <div>
             <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">En Az</span>
@@ -62,7 +63,7 @@ export const WordLimitRules: React.FC<WordLimitRulesProps> = ({ form, onChange }
             />
           </div>
         </div>
-      )}
+      </AnimatedSubPanel>
     </div>
   );
 };

@@ -1,7 +1,7 @@
 # System Patterns: Formatiq
 
 ## Mimari Genel Bakış
-Formatiq; %100 istemci tarafında (pure client-side) çalışan, Web Worker destekli OpenXML ayrıştırma ve onarım motoruna sahip, Zustand durum yönetimiyle ve MIT lisanslı WASM tabanlı paylaşımlı tekil Worker mimarili `react-docxodus-viewer` (`useDocxodusRuntime` + `PaginatedDocument`) özel önizleyicisiyle desteklenen, mobil odaklı (mobile-first) bir Web Studio mimarisidir. Sunucu, backend API, yapay zekâ ve PDF/Markdown dışa aktarma bağımlılıkları bulunmamaktadır.
+Formatiq; %100 istemci tarafında (pure client-side) çalışan, Web Worker destekli OpenXML ayrıştırma ve onarım motoruna sahip, MIT lisanslı WASM tabanlı paylaşımlı tekil Worker mimarili `react-docxodus-viewer` önizleyicisiyle ve isteğe bağlı **BYOK (Bring Your Own Key)** tarayıcı içi AI yazım kılavuzu çıkarıcısıyla desteklenen, mobil odaklı (mobile-first) bir Web Studio mimarisidir. Hiçbir Formatiq sunucusu veya gömülü API anahtarı bulunmaz; AI çağrıları yalnızca kullanıcının kendi anahtarıyla doğrudan tarayıcıdan Gemini/OpenAI API'lerine yapılır.
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
@@ -9,49 +9,28 @@ Formatiq; %100 istemci tarafında (pure client-side) çalışan, Web Worker dest
 │                  ("Mürekkep Laciverti & Sıcak Arduvaz" Tasarım Sistemi)                │
 │  ┌───────────────────────────────┐  ┌────────────────────────────────────────────────┐  │
 │  │   RuleBuilderPanel            │  │        DocumentAuditView (Sağ Çalışma Alanı)    │  │
-│  │  - Mobil: %100 Tam Ekran      │  │  - DocumentUploadArea (.docx, uploadPhase,      │  │
-│  │    (44px / 16px Formlar)      │  │    aşamalı Türkçe durum & inline hata)          │  │
-│  │  - Masaüstü: Akıcı Genişlik   │  │  - Mobil Odaklı Belge & Orijinal/Düzeltilmiş   │  │
-│  │    Animasyonu (Zero-Reflow)   │  │    Canlı Rapor/Ölçüm Geçiş Çubuğu              │  │
-│  │  - 01 Sayfa Yapısı & Marjlar  │  │  - AuditTabsNav (Eşit 3'lü Mobil Sekme Barı)  │  │
-│  │  - 02 Gövde Tipografisi       │  │  - AuditIssueCard (01–06 + Madde İşaretli Liste)│ │
-│  │  - 03 H1-H4 Başlık Formatları │  │  - MetricsComparison (01–06 Madde İşaretli)    │  │
-│  │  - 04 Sayfa Numaralandırma    │  │  - DocxPreviewProvider (Tek Paylaşımlı Worker) │  │
-│  │  - 05 Tablo, Şekil & Alıntı   │  │    └─ DocxDocumentViewer (PaginatedDocument)   │  │
-│  │  - 06 Kelime Sınırları        │  │       * React.memo(ViewerToolbar) (@container) │  │
-│  │                               │  │       * WeakMap Ölçekleme & <=3 GPU Katmanı    │  │
-│  │                               │  │       * useSmoothZoom (rAF) + Genişliğe Sığdır │  │
-│  └───────────────┬───────────────┘  └───────────────────────┬────────────────────────┘  │
+│  │  - Tümü Varsayılan Kapalı     │  │  - DocumentUploadArea (.docx, uploadPhase,      │  │
+│  │    (motion/react Akordeon)    │  │    aşamalı Türkçe durum & inline hata)          │  │
+│  │  - BYOK AI Kılavuz Çıkarıcı   │  │  - AuditTabsNav, AuditIssueCard,               │  │
+│  │    (AiGuideRuleImporter)      │  │    MetricsComparison (01–06 Madde İşaretli)    │  │
+│  │  - 01–06 Aktif Noktalı Grup   │  │  - DocxPreviewProvider (Tek Paylaşımlı Worker) │  │
+│  │  - AnimatedSubPanel Alt Form  │  │    └─ DocxDocumentViewer (WeakMap + <=3 GPU)   │  └───────────────┬───────────────┘  └───────────────────────┬────────────────────────┘  │
 │                  │                                          │                           │
-│  ┌───────────────▼──────────────────────────────────────────▼────────────────────────┐  │
-│  │              Zustand Store (useDocumentStore) + persist(localStorage)             │  │
-│  │              - ruleForm (localStorage'a kaydedilir, migratePersistedRuleForm)     │  │
-│  │              - uploadPhase ('idle' | 'reading' | 'analyzing'), errorMessage       │  │
-│  │              - isDesktopRulePanelCollapsed, isRulePanelOpen                       │  │
-│  │              - docxSource, fileDetails, fixedDocxBlob, fixedFileDetails (RAM)     │  │
-│  └──────────────────────────────────────┬────────────────────────────────────────────┘  │
-│                                         │                                               │
-│  ┌──────────────────────────────────────▼────────────────────────────────────────────┐  │
-│  │               Web Worker Katmanı (docxWorkerService / Comlink / Zero-Copy)        │  │
-│  │  ┌─────────────────────────────────────────────────────────────────────────────┐  │  │
-│  │  │ docx.worker.ts (Arka Plan İş Parçacığı - Zero-Copy ArrayBuffer IPC)         │  │  │
-│  │  │  ┌─────────────────────────┐         ┌───────────────────────────────────┐  │  │  │
-│  │  │  │   OpenXML Parser AST    │         │   docxAutoFixer (XML Rewriter)    │  │  │  │
-│  │  │  └─────────────────────────┘         └───────────────────────────────────┘  │  │  │
-│  │  └─────────────────────────────────────────────────────────────────────────────┘  │  │
-│  │  *(Worker desteklenmediğinde dinamik Main-Thread Fallback otomatik devreye girer)*│  │
-│  └──────────────────────────────────────┬────────────────────────────────────────────┘  │
-│                                         │                                               │
-│  ┌──────────────────────────────────────▼────────────────────────────────────────────┐  │
-│  │               Saf Çekirdek Motor (Core Engine / Pure TypeScript)                  │  │
-│  │  ┌────────────────────────┐ ┌────────────────────────┐ ┌────────────────────────┐  │
-│  │  │ ruleCompiler.ts (<1ms) │ │ headingClassifier.ts   │ │ distributionFormatter  │  │
-│  │  ├────────────────────────┼────────────────────────┼────────────────────────┤  │
-│  │  │ marginChecker.ts       │ │ typographyChecker.ts   │ │ headingChecker.ts      │  │
-│  │  ├────────────────────────┼────────────────────────┼────────────────────────┤  │
-│  │  │ numberingChecker.ts    │ │ visualsChecker.ts      │ │ contentChecker.ts      │  │
-│  │  └────────────────────────┴────────────────────────┴────────────────────────┘  │
-│  └───────────────────────────────────────────────────────────────────────────────────┘
+│  ┌───────────────▼────────────────┐  ┌──────────────────────▼────────────────────────┐  │
+│  │ BYOK AI Servis Katmanı         │  │ Zustand Store (useDocumentStore) + persist    │  │
+│  │ (src/services/ai/ — Pure TS)   │  │ - ruleForm (localStorage), uploadPhase        │  │
+│  │ - aiKeyStorage (session/local) │  │ - docxSource, fixedDocxBlob (RAM)             │  │
+│  │ - guideDocumentReader          │  └──────────────────────┬────────────────────────┘  │
+│  │ - aiRuleSchema (strict+ground) │                         │                           │
+│  │ - aiRuleExtractor (Gemini/OAI) │  ┌──────────────────────▼────────────────────────┐  │
+│  └────────────────────────────────┘  │ Web Worker Katmanı (Comlink / Zero-Copy)      │  │
+│                                      │ - docx.worker.ts: OpenXML Parser + AutoFixer  │  │
+│                                      └──────────────────────┬────────────────────────┘  │
+│                                                             │                           │
+│                                      ┌──────────────────────▼────────────────────────┐  │
+│                                      │ Saf Çekirdek Motor (Core Engine / Pure TS)    │  │
+│                                      │ - ruleCompiler, *Checker, distributionFormatter│ │
+│                                      └───────────────────────────────────────────────┘  │
 └─────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -66,45 +45,39 @@ Core katmanı sıfır React bağımlılığına sahip, tamamen saf TypeScript i�
 * `countActiveRules(form: ManualRuleFormState): number`: Aktif kural sayısını döner.
 
 ### B. Parser Katmanı (`src/core/parser/`)
-* **`headingClassifier.ts`**: Parser ve AutoFixer tarafından ortak kullanılan `classifyHeadingCase` (Türkçe Title Case bağlaç duyarlı kontrol), `detectHeadingLevel`, `collectVisibleParagraphRuns` (`w:del` / `w:moveFrom` hariç tutma), `isProtectedRun`, `hasPrecedingPageBreak`, `getDirectChildElement` ile ortak `BlockQuoteDetectInput` ve `isBlockQuoteParagraph` (`hangingCm > 0.05` olan asılı girintili Kaynakça/liste girişlerini blok alıntı dışında tutar) yardımcıları.
-* **`styleResolver.ts`**: Stil hiyerarşisini, tema fontlarını ve kalıtımı (`w:basedOn`, `pPrDefault`, `rPrDefault`) çözümler. `<w:docDefaults>`, `<w:style>`, `<w:pPr>` ve `<w:rPr>` düğümlerinde `getDirectChildElement` kullanarak tablo koşullu stilleri (`<w:tblStylePr>`) ve revizyon geçmişinin (`<w:pPrChange>`, `<w:rPrChange>`) temel paragraf/run stillerini ezmesini önler; `styleId` çakışmasında paragraf stillerine öncelik verir ve stil punto bilgisini kullanarak `exact`/`atLeast` satır aralığını çözer.
-* **`openXmlParser.ts`**: Word (.docx) arşivindeki XML dosyalarını açar; `word/_rels/document.xml.rels` üzerinden üst/altbilgi `PAGE` alanlarını (`<w:jc>`, `<w:ptab>`, `<w:tab/>`) ve sayfa numarası stilini kesin olarak çözer.
-  - `ValueCountTracker<T>` ve `SectionSetupAccumulator` yardımcılarıyla tüm farklı değerlerin adetli dağılımlarını (`ValueCountItem<T>`) ve çok bölümlü sayfa yapısını (`fileInfo.sectionSetupConsistency`: `allSections` / `excludingFirstSection`) üretir.
-  - `w:lineRule="exact"` / `"atLeast"` satır aralığı çarpanını etkin paragraf/stil puntosu (`effectiveFontSizePt * 20` twips) üzerinden hesaplar (`auto` için `twipsToLineMultiplier` korunur).
-  - Başlık italik tespitini görünür korumasız run'lar üzerindeki ağırlıklandırılmış `italicCharWeight` / `nonItalicCharWeight` karşılaştırmasıyla belirler.
-  - Tablo (`withVerticalBordersCount`, `withoutVerticalBordersCount`, `fontSizeDistribution`, `captionSizeDistribution`, `captionPositionCounts`), şekil (`captionSizeDistribution`, `captionPositionCounts`, satır içi şekil+başlık dahil), dipnot (`sizeDistribution`, `lineSpacingDistribution`, `fontDistribution`) ve blok alıntı (`sizeDistribution`, `lineSpacingDistribution`, `leftIndentDistribution`; ortak `isBlockQuoteParagraph` ile) tam dağılımlarını toplar.
+* **`headingClassifier.ts`**: `classifyHeadingCase`, `detectHeadingLevel`, `collectVisibleParagraphRuns`, `isProtectedRun`, `hasPrecedingPageBreak`, `getDirectChildElement` ve ortak `isBlockQuoteParagraph` yardımcıları.
+* **`styleResolver.ts`**: Stil hiyerarşisini, tema fontlarını ve kalıtımı (`w:basedOn`, `pPrDefault`, `rPrDefault`) `getDirectChildElement` korumasıyla çözümler; `exact`/`atLeast` satır aralığı için etkin puntoyu sağlar.
+* **`openXmlParser.ts`**: `ValueCountTracker<T>` ve `SectionSetupAccumulator` ile tüm farklı değerlerin adetli dağılımlarını (`ValueCountItem<T>`) ve çok bölümlü sayfa yapısını (`allSections` / `excludingFirstSection`) üretir; başlık italik ağırlıklandırmasını, tablo/şekil/dipnot/blok alıntı dağılımlarını toplar.
 * **`units.ts` & `DocxZip.ts`**: OpenXML birim dönüşümleri ve `fflate` tabanlı hafif ZIP sarmalayıcısı.
 
 ### C. Auditor Katmanı (`src/core/auditor/`) & Yapılandırılmış Çoklu Değer Modeli
-* **Dağılım Biçimlendirme & Yapılandırılmış Liste (`distributionFormatter.ts` & `src/types/document.ts`):**
-  - `DetectedValueListItem` (`{ text: string; matchState?: 'match' | 'mismatch' | 'neutral' }`) ve `AuditIssue.actualItems?: DetectedValueListItem[]` tüm denetleyiciler, `AuditIssueCard` ve `MetricsComparison` arasında ortak veri sözleşmesini oluşturur (`actualValue: string` geriye dönük olarak korunur).
-  - `buildCountedValueItems` ve `buildHeadingProfileItems` öğeleri azalan adede göre sıralar ve aktif kural yüklemleri (`isMatch`) ile `'match' | 'mismatch' | 'neutral'` durumlarını hesaplar; `formatCountedValues` ve `summarizeHeadingProfiles` aynı `formatHeadingProfileLabel` / adetleme mantığını paylaşır.
-  - `fromTypographyDistribution` ve `resolveProportionalSeverity`, baskın değerin tekil aykırılıkları maskelemesini önler.
-* **Eşitlenmiş `01–06` Kategorileri:** `RuleBuilderPanel`, `AuditIssueCard` (`CATEGORY_LABELS`) ve `MetricsComparison` aynı 6 kategoriyi kullanır: `01 · Sayfa Yapısı ve Boşluklar` (`margins`), `02 · Gövde Tipografisi ve Dipnot` (`typography`), `03 · Başlık Formatları (H1–H4)` (`headings`), `04 · Sayfa Numaralandırma` (`page_numbering`), `05 · Tablo, Şekil ve Blok Alıntı` (`visuals`), `06 · Kelime Sınırı` (`content`).
-* **`marginChecker.ts`**: `fileInfo.sectionSetupConsistency` üzerinden (`protect_first_page` aktifse `excludingFirstSection`, değilse `allSections`) kağıt boyutu, yönelim ve tüm 7 kenar boşluğunu (`bölüm` birimi) çok bölümlü olarak denetler; `actualItems` ve `formatCountedValues` ile tek bölümlük aykırılıkları dahi bildirir.
-* **`typographyChecker.ts`**: Gövde tipografisinde (`paragraf`), dipnotta (`dipnot`) ve blok alıntıda (`alıntı`; çoklu alt kural aktifken `Yazı Boyutu:`, `Satır Aralığı:`, `Sol Girinti:` ön ekleriyle) `actualItems` üretir; tek aykırı öğede dahi kesin adetli uyarı verir. Dipnot ve blok alıntı satır aralığı toleransı (`0.06`) gövdeyle hizalıdır; blok alıntı maddeleri `'visuals'` kategorisinde raporlanır.
-* **`headingChecker.ts`**: H1–H4 düzeylerindeki tüm 8 kuralda `.filter()`, `resolveProportionalSeverity`, `buildHeadingProfileItems` / `buildCountedValueItems` (`adet`) ile `actualItems` doldurur; `page_break_before?.exact === false` yasaklı sayfa sonu denetimini işletir.
-* **`numberingChecker.ts`**: Sayfa numarası konumu (`top/bottom` + `left/center/right`), biçim stili ve `hide_on_first_page` denetimi.
-* **`visualsChecker.ts`**: Tablo dikey kenarlıkları / yazı boyutu (`tablo`) ile tablo ve şekil başlık boyutu / konumu (`adet`) için `actualItems` doldurur; başlık kuralı aktifken başlık yoksa `table_caption_missing_warn` / `figure_caption_missing_warn` üretir.
-* **`contentChecker.ts`**: Toplam kelime sınırları (min/max).
+* **`distributionFormatter.ts` & `src/types/document.ts`**: `DetectedValueListItem` ve `AuditIssue.actualItems`, `buildCountedValueItems`, `buildHeadingProfileItems`, `fromTypographyDistribution` ve `resolveProportionalSeverity` ile azalan adet sıralı, renk kodlu tam dağılım üretir.
+* **Eşitlenmiş `01–06` Kategorileri (`marginChecker`, `typographyChecker`, `headingChecker`, `numberingChecker`, `visualsChecker`, `contentChecker`):** `RuleBuilderPanel`, `AuditIssueCard` ve `MetricsComparison` aynı 6 kategoriyi ve 29 kural alanını paylaşır.
 
 ### D. Auto-Fixer Katmanı (`src/core/autofixer/`) & Canlı Düzeltilmiş Denetim
-* **`docxAutoFixer.ts` & `headerFooterHelpers.ts`**: Orijinal `.docx` içindeki XML düğümlerini ECMA-376 çocuk sıralamasına (`SECTPR_SEQUENCE`, `PPR_SEQUENCE`, `RPR_SEQUENCE`, `TBLPR_SEQUENCE`) sadık kalarak günceller:
-  - Ortak `isBlockQuoteParagraph` ile asılı girintili Kaynakça koruması, tek sayfalık kapak koruması (`coverEndIdx >= directBodyParagraphs.length`), `firstLineIndentCm: 0` için açık `w:firstLine="0"`, başlık `page_break_before: false` için `<w:pageBreakBefore w:val="0"/>` + `<w:br w:type="page"/>` temizliği ve tablo hücre bazında kalıtsal stil font çözümlemesi.
-  - Marj/cilt payı, karışık font onarımı, Türkçe Title Case/BÜYÜK HARF, açık `w:val="0"` ile kalıtsal bold/italic kapatma, tablo `tblBorders`/`tcBorders`, güvenli bitişik başlık taşıma, dipnot `w:id > 0` korumalı onarım ve kayıpsız sayfa numaralandırma.
-* **Tek Turlu Düzeltme + Yeniden Ayrıştırma (`docx.worker.ts` + `useDocumentStore.ts` + `DocumentAuditView.tsx`):** `docx.worker.ts` içinde `autoFixDocx` tamamlanır tamamlanmaz üretilen `fixedArrayBuffer` aynı Worker turunda `parseDocxFile` ile yeniden ayrıştırılıp `reparsed` alanında döner.
+* **`docxAutoFixer.ts` & `headerFooterHelpers.ts`**: ECMA-376 çocuk sıralamasına sadık kalarak asılı girintili Kaynakça ve tek sayfalık kapak koruması, `w:firstLine="0"`, `page_break_before: false`, tablo hücre kalıtsal font çözümlemesi ve tek turlu Worker `reparsed` akışını uygular.
 
 ---
 
-## 2. Tasarım Sistemi, Denetim Görünümü ve Pinch-Zoom Önizleme Mimarisi
-* **Mürekkep Laciverti & Sıcak Arduvaz Paleti (`public/favicon.svg`, `index.html`, `src/index.css`, `Navbar.tsx`):** Mat mürekkep laciverti (`#1E3A5F`, koyu temada `#264A78`), Tailwind v4 `@theme` `--color-ink-*` tokenları, `#F7F8FA`/`#0C1017` yüzeyler, `40×40px` köşe rozetli mobil `Kurallar` butonu, senkron `LegalModal` ve `.formatiq-viewer-transition` View Transitions kuralları.
-* **Aşamalı Türkçe Yükleme & `.docx` Doğrulama (`useDocumentStore.ts`, `DocumentUploadArea.tsx`, `DocumentAuditView.tsx`):** `uploadPhase: 'idle' | 'reading' | 'analyzing'` akışı, yalnızca `.docx` kabulü, kapatılabilir inline Türkçe hata banner'ı (`0` `alert()`) ve üst konumlu tema uyumlu yükleme kartları (`PreviewLoadingFallback`).
-* **Madde İşaretli Değerler Tablosu & Sorun Kartları (`DocumentAuditView.tsx`, `MetricsComparison.tsx`, `AuditIssueCard.tsx`):**
-  - `DocumentAuditView.tsx`: `01`–`06` grup alt başlıkları altında **29 kural alanı** karşılaştırılır; `buildNumericMetricRow`, `buildHeadingLevelRow` (ilk olmayan `page_break_before` indeks muafiyetiyle) ve ortak `buildCaptionPositionRow` yardımcısıyla `01`–`05` kategorilerinde `detectedItems` doldurulur.
-  - `MetricsComparison.tsx` & `AuditIssueCard.tsx`: Ortak `resolveDetectedItemStyle` yardımcısıyla `'match'` (`emerald`), `'mismatch'` (`fail`/`critical` için `rose`, `warning` için `amber`) ve `'neutral'` (`zinc`) göstergeleri üretir. `<= 1` değerde tek satır (`break-words`) görünüm korunur; `>= 2` değerde `MetricsComparison` hücresi (`align-top`) ve `AuditIssueCard` açıklaması altında (`Hedef: {issue.ruleExpected}` üst rozetiyle) düzenli madde işaretli `<ul>` liste gösterilir.
-* **Paylaşımlı Tekil WASM Worker & Anında rAF Ön-Isıtma (`DocxPreviewProvider.tsx`, `DocumentAuditView.tsx`):** Tek `<DocxPreviewProvider>` hem `Orijinal` hem `Düzeltilmiş` slotları için tek WASM Worker paylaşır; belge yüklendiğinde anında `requestAnimationFrame` ile `warmDocxodusRuntime()` tetiklenir.
-* **Geometrik 2D Ölçekleme ve Bütçeli GPU Pinch-Zoom Mimarisi (`DocxDocumentViewer.tsx`, `ViewerToolbar.tsx`, `useSmoothZoom.ts`, `viewerDomUtils.ts`, `src/index.css`):**
-  - **Sıfır Reflow & Üst Düzey `.page-box` Hedefleme:** `<MemoizedPaginatedDocument scale={1} />` sabitlenerek kelime/satır düzeni korunur. `queryActivePageBoxes` yalnızca üst düzey `.page-box` elemanlarını hedefler (`[inert]` atlanır, shadow/light DOM çift dolaşımı önlenir).
-  - **`WeakMap` Boyut Önbelleği & `<= 3` GPU Katman Bütçesi:** `resolvePageBaseDimensions` ölçeksiz sayfa boyutlarını `WeakMap<HTMLElement, PageBaseDimensions>` içinde önbelleğe alır. `ensureShadowZoomLayoutStyle` opak `#ffffff !important` sayfa arka planı, `:not([data-formatiq-zoom-active="true"])` üzerinde `will-change: auto !important` ve yalnızca `[data-formatiq-zoom-active="true"]` üzerinde `will-change: transform !important; backface-visibility: hidden;` uygular. Jest süresince `setZoomActivePages(..., 1)` görünür `<= 3` sayfayı GPU'ya terfi ettirir; bitişte `clearZoomActivePages` ile temizler.
-  - **60fps rAF Birleştirilmiş Doğrudan Ölçekleme (`useSmoothZoom.ts`):** `.rdv-pages` üzerinde `touch-action: pan-x pan-y` ve `overscroll-behavior: contain` tanımlıdır. `ZoomGestureSession` (`beginZoomSession` / `applyZoomFrame`) jest başında tek ölçüm yapıp kare içinde sıfır DOM okuması ve sıfır `gap`/`padding` mutasyonu ile `scalePageBoxes` + O(1) `computeDirectZoomScrollTarget` uygular. `handleTouchMove` tek rAF ile birleştirilir; `setZoomPercent` `100ms` throttle edilir ve `React.memo(ViewerToolbar)` ile araç çubuğu izole edilir.
-  - **Araç Çubuğu, Sayfa Kilidi & Tam Ekran:** `@container` tabanlı `h-12` `ViewerToolbar`, `.rdv-content` sol üstünde (`top-3 left-3`) `"Genişliğe Sığdır"` butonu, 700ms `ProgrammaticPageLock`, `%100` zoom yeniden boyutlandırma ölçümü, View Transitions tam ekran geçişi ve her zaman beyaz `.rdv-paginated-document` (`color-scheme: light`).
+## 2. BYOK AI Kural Çıkarıcı Mimarisi (`src/services/ai/` & `AiGuideRuleImporter.tsx`)
+* **İstemci Taraflı Anahtar Yönetimi (`src/services/ai/aiKeyStorage.ts`):** `AiProviderId` (`'gemini'` → `'gemini-2.5-flash'`, `'openai'` → `'gpt-4.1-mini'`), `AI_PROVIDER_CONFIG`, `sessionStorage` (`formatiq_ai_session_v1`) varsayılan ve `localStorage` (`formatiq_ai_prefs_v1`) opt-in anahtar saklama, `clearStoredAiKey`, `sanitizeApiKey` ve `redactSecrets` (SSR/Node güvenli korumalarla). `.env.example` sıfır gömülü `VITE_*` sırrı ilkesini belgeler.
+* **Çoklu Format Kılavuz Okuyucu (`src/services/ai/guideDocumentReader.ts`):** `readGuideFile` ve `prepareGuideTextInput`:
+  - `.docx`: `DocxZip` + `SafeDOMParser` ile paragrafları ve `<w:tbl>` tablolarını Markdown formatında okur.
+  - `.html`/`.htm` ve `.txt`/`.md`/`.markdown`: Yapılandırılmış metin çıkarımı (`5 MB` / `160.000` karakter sınırı).
+  - `.pdf` (`<= 20 MB`) ve `.png`/`.jpg`/`.jpeg`/`.webp` (`<= 10 MB`): Parçalı `arrayBufferToBase64` kodlaması.
+  - `.doc` ikili formatı anlaşılır Türkçe hata ile reddedilir.
+* **Anti-Halüsinasyon Şema & Birim Dönüşümü (`src/services/ai/aiRuleSchema.ts`):**
+  - Ortak kural kataloğundan `buildGeminiResponseSchema()` ve `buildOpenAiStrictJsonSchema()` üretilir.
+  - `validateAndBuildRuleProposals(rawJson, sourceTextForGrounding?)`: Boş/jenerik alıntı kara listesi, Türkçe uyumlu metin temellendirme (grounding), sayısal sınır/enum/satır aralığı doğrulaması ve `minWords <= maxWords` tutarlılık denetimi uygular.
+  - `convertLength(value, fromUnit, toUnit)` ile `mm`/`cm`/`in` dönüşümleri deterministik hesaplanır; `compileProposalsToRuleForm(proposals, baseForm?)` ilgili modül anahtarlarını (`headingNEnabled`, `pageNumberEnabled`, `visualsEnabled` vb.) otomatik etkinleştirerek formu günceller.
+* **Sağlayıcı İstemcisi (`src/services/ai/aiRuleExtractor.ts`):** `extractRulesFromGuide`, `SYSTEM_PROMPT`, Gemini `v1beta` (`x-goog-api-key`, `temperature: 0`, `responseSchema`) ve OpenAI `chat/completions` (`strict: true`, `file`/`image_url`/`text` blokları), `AbortSignal` iptali ve `redactSecrets` korumalı Türkçe HTTP hata eşlemesi içerir.
+* **Seçmeli Onay Arayüzü & Yasal Şeffaflık (`AiGuideRuleImporter.tsx`, `src/data/legalDocuments.ts`):** Analiz edilen kurallar doğrudan forma yazılmaz; her öneri hedef değer rozeti ve `evidenceQuote` kanıt alıntısıyla önizlenir, kullanıcı seçip `Seçili Kuralları Uygula (N)` ile onaylar. `legalDocuments.ts` (`kvkk`, `privacy`) harici BYOK çağrısını açıkça bildirir.
+
+---
+
+## 3. Akordeon Kurallar Paneli, Tasarım Sistemi ve Önizleme Mimarisi
+* **Varsayılan Kapalı Akordeon & Alt Panel Animasyonu (`CollapsibleSection.tsx`, `RuleBuilderPanel.tsx`, `*Rules.tsx`):**
+  - `RuleBuilderPanel.tsx` tüm 7 bölümü (`aiGuide` + `01`–`06`) başlangıçta `false` açar; `hasPageSetupRule` ve `hasTypographyRule` ile `01`–`06` kategorilerinin tümünde aktif gösterge noktası bulunur.
+  - `AccordionCategory` ve `AnimatedSubPanel` (`HeadingRules`, `NumberingRules`, `VisualsRules`, `WordLimitRules`) `motion/react` `AnimatePresence initial={false}` + `height: 0 -> 'auto'` (`0.22s`, `[0.22, 1, 0.36, 1]`) + `useReducedMotion` anlık geri dönüşüyle çalışır.
+  - `TypographyRules` ve `VisualsRules` satır aralığı `<select>` seçenekleri `"1"` / `"2"` sayısal state ile uyumludur.
+* **Tasarım Sistemi, Denetim Görünümü & Pinch-Zoom Önizleyici:** "Mürekkep Laciverti & Sıcak Arduvaz" paleti, madde işaretli `MetricsComparison` & `AuditIssueCard`, tekil paylaşımlı `DocxPreviewProvider`, `<MemoizedPaginatedDocument scale={1} />` ile `WeakMap` boyut önbellekli ve `<= 3` aktif GPU katman bütçeli `useSmoothZoom` (`touch-action: pan-x pan-y`), `React.memo(ViewerToolbar)` ve View Transitions tam ekran geçişi korunmaktadır.

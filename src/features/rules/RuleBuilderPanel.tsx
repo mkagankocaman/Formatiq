@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
-import { PanelLeftClose, X, Check, SlidersHorizontal, ChevronDown } from 'lucide-react';
+import { PanelLeftClose, X, Check, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { useDocumentStore } from '../../store/useDocumentStore';
 import { countActiveRules } from '../../core/rules/ruleCompiler';
+import {
+  ExtractedRuleProposal,
+  compileProposalsToRuleForm,
+} from '../../services/ai/aiRuleSchema';
+import { AccordionCategory } from './components/CollapsibleSection';
+import { AiGuideRuleImporter } from './components/AiGuideRuleImporter';
 import { PageSetupRules } from './components/PageSetupRules';
 import { TypographyRules } from './components/TypographyRules';
 import { HeadingRules } from './components/HeadingRules';
@@ -19,9 +25,11 @@ export const RuleBuilderPanel: React.FC = () => {
   } = useDocumentStore();
   const activeCount = countActiveRules(ruleForm);
 
+  // All rule sections start collapsed by default; active indicator dots surface populated categories.
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
-    pageSetup: true,
-    typography: true,
+    aiGuide: false,
+    pageSetup: false,
+    typography: false,
     headings: false,
     numbering: false,
     visuals: false,
@@ -30,6 +38,32 @@ export const RuleBuilderPanel: React.FC = () => {
 
   const toggleSection = (key: string) => {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const hasPageSetupRule =
+    ruleForm.paperSize !== '' ||
+    ruleForm.orientation !== '' ||
+    ruleForm.marginTopMm !== '' ||
+    ruleForm.marginBottomMm !== '' ||
+    ruleForm.marginLeftMm !== '' ||
+    ruleForm.marginRightMm !== '' ||
+    ruleForm.marginHeaderMm !== '' ||
+    ruleForm.marginFooterMm !== '' ||
+    ruleForm.marginGutterMm !== '';
+
+  const hasTypographyRule =
+    ruleForm.allowedFonts.length > 0 ||
+    ruleForm.fontSizePt !== '' ||
+    ruleForm.lineSpacing !== '' ||
+    ruleForm.spaceBeforePt !== '' ||
+    ruleForm.spaceAfterPt !== '' ||
+    ruleForm.firstLineIndentCm !== '' ||
+    ruleForm.alignment !== '' ||
+    ruleForm.footnoteFontSizePt !== '' ||
+    ruleForm.footnoteLineSpacing !== '';
+
+  const handleApplyAiProposals = (selectedProposals: ExtractedRuleProposal[]) => {
+    setRuleForm((prev) => compileProposalsToRuleForm(selectedProposals, prev));
   };
 
   return (
@@ -90,161 +124,88 @@ export const RuleBuilderPanel: React.FC = () => {
 
       {/* Akordeon Bölümleri */}
       <div className="flex-1 overflow-y-auto overscroll-y-contain divide-y divide-slate-100 dark:divide-[#1D2636] px-4">
+        {/* AI Yazım Kılavuzu Okuyucu */}
+        <AccordionCategory
+          id="aiGuide"
+          isOpen={Boolean(openSections.aiGuide)}
+          onToggle={() => toggleSection('aiGuide')}
+          badge={<Sparkles className="w-3.5 h-3.5 text-[#1E3A5F] dark:text-[#7BA3D6]" />}
+          title="Kılavuzdan Otomatik Doldur (AI)"
+        >
+          <AiGuideRuleImporter onApplyProposals={handleApplyAiProposals} />
+        </AccordionCategory>
+
         {/* 1. Sayfa Yapısı */}
-        <section className="py-1.5">
-          <button
-            type="button"
-            onClick={() => toggleSection('pageSetup')}
-            className="flex items-center justify-between w-full min-h-12 text-left py-2.5 group cursor-pointer"
-          >
-            <span className="text-sm font-medium text-slate-800 dark:text-slate-200 group-hover:text-[#141A23] dark:group-hover:text-white transition-colors flex items-center gap-2.5">
-              <span className="text-xs font-mono text-slate-400 dark:text-slate-500">01</span>
-              Sayfa Yapısı ve Boşluklar
-            </span>
-            <ChevronDown
-              className={`w-4 h-4 text-slate-400 dark:text-slate-500 transition-transform duration-150 ${
-                openSections.pageSetup ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
-          {openSections.pageSetup && (
-            <div className="mt-1 pb-3">
-              <PageSetupRules form={ruleForm} onChange={setRuleForm} />
-            </div>
-          )}
-        </section>
+        <AccordionCategory
+          id="pageSetup"
+          isOpen={Boolean(openSections.pageSetup)}
+          onToggle={() => toggleSection('pageSetup')}
+          badge={<span className="text-xs font-mono text-slate-400 dark:text-slate-500">01</span>}
+          title="Sayfa Yapısı ve Boşluklar"
+          hasActiveIndicator={hasPageSetupRule}
+        >
+          <PageSetupRules form={ruleForm} onChange={setRuleForm} />
+        </AccordionCategory>
 
         {/* 2. Gövde Tipografisi */}
-        <section className="py-1.5">
-          <button
-            type="button"
-            onClick={() => toggleSection('typography')}
-            className="flex items-center justify-between w-full min-h-12 text-left py-2.5 group cursor-pointer"
-          >
-            <span className="text-sm font-medium text-slate-800 dark:text-slate-200 group-hover:text-[#141A23] dark:group-hover:text-white transition-colors flex items-center gap-2.5">
-              <span className="text-xs font-mono text-slate-400 dark:text-slate-500">02</span>
-              Gövde Tipografisi ve Dipnot
-            </span>
-            <ChevronDown
-              className={`w-4 h-4 text-slate-400 dark:text-slate-500 transition-transform duration-150 ${
-                openSections.typography ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
-          {openSections.typography && (
-            <div className="mt-1 pb-3">
-              <TypographyRules form={ruleForm} onChange={setRuleForm} />
-            </div>
-          )}
-        </section>
+        <AccordionCategory
+          id="typography"
+          isOpen={Boolean(openSections.typography)}
+          onToggle={() => toggleSection('typography')}
+          badge={<span className="text-xs font-mono text-slate-400 dark:text-slate-500">02</span>}
+          title="Gövde Tipografisi ve Dipnot"
+          hasActiveIndicator={hasTypographyRule}
+        >
+          <TypographyRules form={ruleForm} onChange={setRuleForm} />
+        </AccordionCategory>
 
         {/* 3. Başlıklar */}
-        <section className="py-1.5">
-          <button
-            type="button"
-            onClick={() => toggleSection('headings')}
-            className="flex items-center justify-between w-full min-h-12 text-left py-2.5 group cursor-pointer"
-          >
-            <span className="text-sm font-medium text-slate-800 dark:text-slate-200 group-hover:text-[#141A23] dark:group-hover:text-white transition-colors flex items-center gap-2.5">
-              <span className="text-xs font-mono text-slate-400 dark:text-slate-500">03</span>
-              Başlık Formatları (H1–H4)
-              {ruleForm.headingsEnabled && (
-                <span className="h-2 w-2 rounded-full bg-[#1E3A5F] dark:bg-[#7BA3D6]" />
-              )}
-            </span>
-            <ChevronDown
-              className={`w-4 h-4 text-slate-400 dark:text-slate-500 transition-transform duration-150 ${
-                openSections.headings ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
-          {openSections.headings && (
-            <div className="mt-1 pb-3">
-              <HeadingRules form={ruleForm} onChange={setRuleForm} />
-            </div>
-          )}
-        </section>
+        <AccordionCategory
+          id="headings"
+          isOpen={Boolean(openSections.headings)}
+          onToggle={() => toggleSection('headings')}
+          badge={<span className="text-xs font-mono text-slate-400 dark:text-slate-500">03</span>}
+          title="Başlık Formatları (H1–H4)"
+          hasActiveIndicator={ruleForm.headingsEnabled}
+        >
+          <HeadingRules form={ruleForm} onChange={setRuleForm} />
+        </AccordionCategory>
 
         {/* 4. Sayfa Numaralandırma */}
-        <section className="py-1.5">
-          <button
-            type="button"
-            onClick={() => toggleSection('numbering')}
-            className="flex items-center justify-between w-full min-h-12 text-left py-2.5 group cursor-pointer"
-          >
-            <span className="text-sm font-medium text-slate-800 dark:text-slate-200 group-hover:text-[#141A23] dark:group-hover:text-white transition-colors flex items-center gap-2.5">
-              <span className="text-xs font-mono text-slate-400 dark:text-slate-500">04</span>
-              Sayfa Numaralandırma
-              {ruleForm.pageNumberingEnabled && (
-                <span className="h-2 w-2 rounded-full bg-[#1E3A5F] dark:bg-[#7BA3D6]" />
-              )}
-            </span>
-            <ChevronDown
-              className={`w-4 h-4 text-slate-400 dark:text-slate-500 transition-transform duration-150 ${
-                openSections.numbering ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
-          {openSections.numbering && (
-            <div className="mt-1 pb-3">
-              <NumberingRules form={ruleForm} onChange={setRuleForm} />
-            </div>
-          )}
-        </section>
+        <AccordionCategory
+          id="numbering"
+          isOpen={Boolean(openSections.numbering)}
+          onToggle={() => toggleSection('numbering')}
+          badge={<span className="text-xs font-mono text-slate-400 dark:text-slate-500">04</span>}
+          title="Sayfa Numaralandırma"
+          hasActiveIndicator={ruleForm.pageNumberingEnabled}
+        >
+          <NumberingRules form={ruleForm} onChange={setRuleForm} />
+        </AccordionCategory>
 
         {/* 5. Tablo, Şekil & Alıntı */}
-        <section className="py-1.5">
-          <button
-            type="button"
-            onClick={() => toggleSection('visuals')}
-            className="flex items-center justify-between w-full min-h-12 text-left py-2.5 group cursor-pointer"
-          >
-            <span className="text-sm font-medium text-slate-800 dark:text-slate-200 group-hover:text-[#141A23] dark:group-hover:text-white transition-colors flex items-center gap-2.5">
-              <span className="text-xs font-mono text-slate-400 dark:text-slate-500">05</span>
-              Tablo, Şekil ve Blok Alıntı
-              {ruleForm.visualsEnabled && (
-                <span className="h-2 w-2 rounded-full bg-[#1E3A5F] dark:bg-[#7BA3D6]" />
-              )}
-            </span>
-            <ChevronDown
-              className={`w-4 h-4 text-slate-400 dark:text-slate-500 transition-transform duration-150 ${
-                openSections.visuals ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
-          {openSections.visuals && (
-            <div className="mt-1 pb-3">
-              <VisualsRules form={ruleForm} onChange={setRuleForm} />
-            </div>
-          )}
-        </section>
+        <AccordionCategory
+          id="visuals"
+          isOpen={Boolean(openSections.visuals)}
+          onToggle={() => toggleSection('visuals')}
+          badge={<span className="text-xs font-mono text-slate-400 dark:text-slate-500">05</span>}
+          title="Tablo, Şekil ve Blok Alıntı"
+          hasActiveIndicator={ruleForm.visualsEnabled}
+        >
+          <VisualsRules form={ruleForm} onChange={setRuleForm} />
+        </AccordionCategory>
 
         {/* 6. Kelime Sınırı */}
-        <section className="py-1.5">
-          <button
-            type="button"
-            onClick={() => toggleSection('wordLimits')}
-            className="flex items-center justify-between w-full min-h-12 text-left py-2.5 group cursor-pointer"
-          >
-            <span className="text-sm font-medium text-slate-800 dark:text-slate-200 group-hover:text-[#141A23] dark:group-hover:text-white transition-colors flex items-center gap-2.5">
-              <span className="text-xs font-mono text-slate-400 dark:text-slate-500">06</span>
-              Kelime Sınırı
-              {ruleForm.wordLimitEnabled && (
-                <span className="h-2 w-2 rounded-full bg-[#1E3A5F] dark:bg-[#7BA3D6]" />
-              )}
-            </span>
-            <ChevronDown
-              className={`w-4 h-4 text-slate-400 dark:text-slate-500 transition-transform duration-150 ${
-                openSections.wordLimits ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
-          {openSections.wordLimits && (
-            <div className="mt-1 pb-3">
-              <WordLimitRules form={ruleForm} onChange={setRuleForm} />
-            </div>
-          )}
-        </section>
+        <AccordionCategory
+          id="wordLimits"
+          isOpen={Boolean(openSections.wordLimits)}
+          onToggle={() => toggleSection('wordLimits')}
+          badge={<span className="text-xs font-mono text-slate-400 dark:text-slate-500">06</span>}
+          title="Kelime Sınırı"
+          hasActiveIndicator={ruleForm.wordLimitEnabled}
+        >
+          <WordLimitRules form={ruleForm} onChange={setRuleForm} />
+        </AccordionCategory>
       </div>
 
       {/* Alt Bilgi & Mobil Geri Dönüş */}

@@ -1,51 +1,46 @@
 # Active Context: Formatiq
 
 ## Mevcut Odak (Current Focus)
-* **Pinch-Zoom GPU Katman Optimizasyonu & Akıcı Doğrudan Ölçekleme (`src/index.css`, `viewerDomUtils.ts`, `useSmoothZoom.ts`, `ViewerToolbar.tsx`, `DocxDocumentViewer.tsx`, `viewerDomUtils.spec.ts`):**
-  * `.rdv-paginated-document` üzerindeki iç içe önizleme dönüşümleri, `computeZoomPreviewTransform` ve kare içi `gap`/`padding` mutasyonları ile `getBoundingClientRect()` düzen (layout) okumaları tamamen kaldırıldı.
-  * `.rdv-pages` üzerine `touch-action: pan-x pan-y` ve `overscroll-behavior: contain` eklenerek tarayıcı yerel pan kaydırması korunurken çift parmak pinch-zoom çakışması engellendi.
-  * `resolvePageBaseDimensions` ile ölçeksiz sayfa boyutları `WeakMap<HTMLElement, PageBaseDimensions>` içinde önbelleğe alındı; `ZoomGestureSession` (`beginZoomSession` / `applyZoomFrame`) jest süresince `setZoomActivePages(..., 1)` ile yalnızca görünür `<= 3` sayfayı GPU katmanına (`[data-formatiq-zoom-active="true"]`) terfi ettirir ve `computeDirectZoomScrollTarget` ile O(1) kaydırma hedefini sıfır DOM okumasıyla hesaplar.
-  * `handleTouchMove` tek `requestAnimationFrame` ile birleştirildi (rAF coalescing), React `setZoomPercent` güncellemeleri `100ms` ile sınırlandırıldı (kapanışta son değer + `clearZoomActivePages` temizliği) ve `ViewerToolbar` `React.memo` ile sarmalandı.
-* **Yapılandırılmış Madde İşaretli Çoklu Değer Gösterimi (`document.ts`, `distributionFormatter.ts`, `*Checker.ts`, `DocumentAuditView.tsx`, `MetricsComparison.tsx`, `AuditIssueCard.tsx`, `accuracyImprovements.spec.ts`):**
-  * `DetectedValueListItem` (`{ text: string; matchState?: 'match' | 'mismatch' | 'neutral' }`) ve `AuditIssue.actualItems?: DetectedValueListItem[]` modeli eklendi (`actualValue: string` korundu).
-  * `distributionFormatter.ts` içinde `buildCountedValueItems` ve `buildHeadingProfileItems` yardımcıları oluşturuldu; mevcut `formatCountedValues` ve `summarizeHeadingProfiles` ortak `formatHeadingProfileLabel` mantığını paylaşacak şekilde birleştirildi.
-  * Tüm 4 denetleyici (`marginChecker`, `typographyChecker`, `headingChecker`, `visualsChecker`) ve `DocumentAuditView` (`01`–`05` kategorileri) aktif kural eşleşme (`isMatch`) belirteçleriyle `actualItems` / `detectedItems` üretecek şekilde güncellendi.
-  * Hem `MetricsComparison` hem `AuditIssueCard` ortak `resolveDetectedItemStyle` stil çözücüsünü kullanır; `<= 1` değerde tek satır (`break-words`) görünümü korurken `>= 2` değerde `'match'` (`emerald`), `'mismatch'` (`fail`/`critical` için `rose`, `warning` için `amber`) ve `'neutral'` (`zinc`) noktalı madde işaretli `<ul>` liste sunar.
-* **Doğrulama Sonuçları (`@qa-final`):**
+* **Varsayılan Kapalı Kurallar Paneli & Akıcı `motion/react` Akordeon Geçişleri (`CollapsibleSection.tsx`, `RuleBuilderPanel.tsx`, `*Rules.tsx`):**
+  * `RuleBuilderPanel.tsx` içindeki tüm 7 bölüm (`aiGuide` ve `01`–`06`) varsayılan olarak kapalı (`false`) başlar; `hasPageSetupRule` ve `hasTypographyRule` ile `01`–`02` başlıklarına da `03`–`06` ile uyumlu aktif nokta göstergesi eklendi.
+  * `CollapsibleSection.tsx` içinde `motion/react` (`AnimatePresence initial={false}`, `height: 0 -> 'auto'`, `opacity`, `duration: 0.22`, `ease: [0.22, 1, 0.36, 1]`, `useReducedMotion` anlık geri dönüşü, `overflow-hidden`) tabanlı `AccordionCategory` ve `AnimatedSubPanel` bileşenleri oluşturuldu.
+  * `HeadingRules.tsx`, `NumberingRules.tsx`, `VisualsRules.tsx` ve `WordLimitRules.tsx` içindeki koşullu alt paneller `<AnimatedSubPanel>` ile sarıldı; `TypographyRules.tsx` ve `VisualsRules.tsx` satır aralığı `<option>` değerleri (`"1"`/`"2"`) sayısal state ile hizalandı.
+* **%100 İstemci Taraflı BYOK AI Yazım Kılavuzu Kural Çıkarıcı (`src/services/ai/`, `AiGuideRuleImporter.tsx`, `legalDocuments.ts`, `.env.example`):**
+  * Google Gemini (`gemini-2.5-flash`) ve OpenAI (`gpt-4.1-mini`) destekli BYOK (Bring Your Own Key) mimarisi kuruldu. API anahtarı varsayılan olarak `sessionStorage` (`formatiq_ai_session_v1`) içinde tutulur, yalnızca kullanıcı onayıyla `localStorage` (`formatiq_ai_prefs_v1`) üzerine kaydedilir; `redactSecrets` tüm hata mesajlarını temizler.
+  * `guideDocumentReader.ts` çoklu format desteği sağlar: `.docx` (`DocxZip` + `SafeDOMParser` ile paragraflar + `<w:tbl>` Markdown tabloları), `.html/.htm`, `.txt/.md/.markdown` (5 MB / 160 bin karakter sınırı), `.pdf` (`<= 20 MB`) ve `.png/.jpg/.jpeg/.webp` (`<= 10 MB`); eski `.doc` biçimini Türkçe hatayla reddeder.
+  * `aiRuleSchema.ts` ve `aiRuleExtractor.ts`, ortak strict şema DSL'i, anti-halüsinasyon alıntı doğrulaması (`validateAndBuildRuleProposals`: kara liste + Türkçe uyumlu metin eşleme + sayısal aralık/`minWords <= maxWords` kontrolü) ve deterministik `convertLength` (`mm`/`cm`/`in`) dönüşümü uygular; `AiGuideRuleImporter.tsx` seçmeli onay önizlemesi ve `compileProposalsToRuleForm` ile kuralları doldurur.
+  * `.env.example` gömülü/sunucu `VITE_*` anahtarı olmadığını belgeler; `legalDocuments.ts` içindeki `kvkk` ve `privacy` metinleri şeffaf BYOK bilgilendirmesiyle güncellendi.
+* **Doğrulama Sonuçları (`@qa-rules`):**
   * `npm run lint` (`tsc --noEmit`): **0 hata** (exit 0)
-  * `npm test`: **55/55** başarılı (`8` paket, `0` başarısız, `0` atlanan, `883.34ms`; `viewerDomUtils`: **14/14**, `accuracyImprovements`: **12/12**)
-  * `npm run build` (`copy:docxodus` + `vite build`): **0 hata**, `7.14s` (`2186` modül; Docxodus 17.0.0 — 45 doğrulanmış varlık; `index`: `447.19 kB` / gzip `124.39 kB`, `index.css`: `65.19 kB` / gzip `11.27 kB`, `DocxPreviewProvider`: `394.01 kB` / gzip `114.71 kB`, `DocxDocumentViewer`: `36.90 kB` / gzip `12.23 kB`, `DocxDocumentViewer.css`: `36.87 kB` / gzip `7.98 kB`)
-* Canlı tarayıcı (görsel/dokunmatik pinch-zoom ve madde işaretli liste etkileşimi) doğrulaması için kullanıcının `npm run dev` ile manuel kontrolü beklenmektedir.
+  * `npm test` (`node --import tsx --test src/test/*.spec.ts`): **69/69** başarılı (`12` paket, `0` başarısız, `0` atlanan, `1229.20ms`; `aiRuleExtractor.spec.ts`: **14/14**)
+  * `npm run build` (`copy:docxodus` + `vite build`): **0 hata**, `10.56s` (`2191` modül; Docxodus 17.0.0 — 45 doğrulanmış varlık; `dist/index.html`: `3.22 kB`, `index`: `605.02 kB` / gzip `181.05 kB`, `motion`: `96.82 kB` / gzip `32.34 kB`, `DocxPreviewProvider`: `394.01 kB` / gzip `114.72 kB`, `DocxDocumentViewer`: `36.90 kB` / gzip `12.23 kB`, `index.css`: `68.85 kB` / gzip `11.82 kB`)
+  * Gizlilik/GitHub Güvenlik Taraması: `src/`, `dist/`, `.env*` ve `.gitignore` üzerinde **0** gömülü API anahtarı veya `VITE_*` sırrı doğrulandı.
+* Canlı tarayıcı görsel/etkileşim (akordeon animasyonları, BYOK kılavuz yükleme/çıkarım akışı, pinch-zoom) doğrulaması için kullanıcının `npm run dev` ile manuel kontrolü beklenmektedir.
 
 ---
 
 ## Son Değişiklikler ve Geliştirmeler (Recent Changes)
 
-### 1. Pinch-Zoom GPU Katmanı ve 60fps Doğrudan Ölçekleme (`src/index.css`, `viewerDomUtils.ts`, `useSmoothZoom.ts`, `ViewerToolbar.tsx`, `DocxDocumentViewer.tsx`)
-- **`src/index.css` & `DocxDocumentViewer.tsx`:** `.formatiq-docxodus-host .rdv-pages` üzerinde `touch-action: pan-x pan-y;` ve `overscroll-behavior: contain;` tanımlandı (`scrollBehavior: 'auto'` yanında).
-- **`src/features/viewer/viewerDomUtils.ts`:**
-  - `resolvePageBaseDimensions` ile ölçeksiz sayfa boyutları `WeakMap<HTMLElement, PageBaseDimensions>` içinde önbelleğe alındı.
-  - `ensureShadowZoomLayoutStyle` opak `#ffffff !important` sayfa arka planı, `:not([data-formatiq-zoom-active="true"])` için `will-change: auto !important` ve yalnızca `[data-formatiq-zoom-active="true"]` için `will-change: transform !important; backface-visibility: hidden;` kurallarıyla güncellendi.
-  - `getActivePageBoxes`, `scalePageBoxes`, `setZoomActivePages`, `clearZoomActivePages`, `findAnchorPageFromList` ve `computeDirectZoomScrollTarget` dışa aktarıldı; `computeZoomPreviewTransform` kaldırıldı.
-- **`src/features/viewer/useSmoothZoom.ts`:** `ZoomGestureSession` (`beginZoomSession` / `applyZoomFrame`) ile jest başında tek seferlik ölçüm + `<= 3` aktif sayfa GPU terfisi, kare içinde sıfır DOM okuması ve sıfır `gap`/`padding` mutasyonu, rAF birleştirilmiş `touchmove` (`pendingPinchSampleRef` + `pinchRafIdRef`), `100ms` throttled `setZoomPercent` ve jest bitiminde / unmount / `enabled=false` / `setZoomImmediate` anlarında `clearZoomActivePages` temizliği sağlandı.
-- **`src/features/viewer/ViewerToolbar.tsx`:** `ViewerToolbar` `React.memo` ile sarmalanarak zoom jesti sırasındaki araç çubuğu yeniden çizimleri engellendi.
-- **`src/test/viewerDomUtils.spec.ts`:** ShadowDOM CSS beklentileri güncellendi; `computeDirectZoomScrollTarget`, `WeakMap` boyut önbelleği ve `setZoomActivePages`/`clearZoomActivePages` testleri eklendi (**14/14** başarılı).
+### 1. Varsayılan Kapalı Kurallar Paneli ve `motion/react` Akordeonlar
+- **`src/features/rules/components/CollapsibleSection.tsx` (YENİ):** `AccordionCategory` (`aria-expanded`, `aria-controls`, dönen `ChevronDown`, aktif gösterge noktası) ve `AnimatedSubPanel` bileşenleri `motion/react` + `useReducedMotion` ile eklendi.
+- **`src/features/rules/RuleBuilderPanel.tsx`:** `aiGuide` ve `01`–`06` bölümleri başlangıçta `false` (kapalı) yapıldı; `01` üzerine `AiGuideRuleImporter` akordeonu eklendi; `01` (`hasPageSetupRule`) ve `02` (`hasTypographyRule`) dahil tüm kategorilerde aktif kural noktası gösterildi.
+- **`HeadingRules.tsx`, `NumberingRules.tsx`, `VisualsRules.tsx`, `WordLimitRules.tsx`, `TypographyRules.tsx`:** Koşullu alt paneller `<AnimatedSubPanel>` ile sarıldı; `lineSpacing`, `footnoteLineSpacing` ve `blockQuoteLineSpacing` `<option>` değerleri `"1"` / `"2"` olarak düzeltildi.
 
-### 2. Yapılandırılmış Madde İşaretli Çoklu Değer Gösterimi (`document.ts`, `distributionFormatter.ts`, `*Checker.ts`, `DocumentAuditView.tsx`, `MetricsComparison.tsx`, `AuditIssueCard.tsx`)
-- **`src/types/document.ts` & `src/core/auditor/distributionFormatter.ts`:** `DetectedValueListItem` ve `AuditIssue.actualItems` eklendi; `buildCountedValueItems` ve `buildHeadingProfileItems` (azalan adet sıralaması ve `'match' | 'mismatch' | 'neutral'` durumuyla) dışa aktarıldı; `formatHeadingProfileLabel` ortaklaştırıldı.
-- **`marginChecker.ts`, `typographyChecker.ts`, `headingChecker.ts`, `visualsChecker.ts`:** Kağıt boyutu, yönelim, 7 kenar boşluğu (`bölüm`), gövde tipografisi (`paragraf`), dipnot (`dipnot`), blok alıntı (`alıntı`; çoklu alt kuralda `Yazı Boyutu:`, `Satır Aralığı:`, `Sol Girinti:` ön ekleriyle), H1–H4 başlıkları (`adet`), tablo kenarlık/punto (`tablo`) ve tablo/şekil başlıkları (`adet`) için `actualItems` üretildi; çok öğeli `description` metinlerindeki yinelenen `Algılanan: ...` dizgeleri temizlendi.
-- **`src/features/audit/DocumentAuditView.tsx`:** `buildNumericMetricRow`, `buildHeadingLevelRow` (ilk olmayan `page_break_before` indeks muafiyetiyle) ve `01`–`05` kategorilerindeki tüm dağılım satırları (`buildCaptionPositionRow` ortak yardımcısıyla) `detectedItems` üretecek şekilde güncellendi.
-- **`src/features/audit/components/MetricsComparison.tsx` & `AuditIssueCard.tsx`:** Ortak `resolveDetectedItemStyle` kullanıldı; `<= 1` öğede tek satır (`break-words`), `>= 2` öğede ise `MetricsComparison` hücresinde (`align-top`) ve `AuditIssueCard` açıklaması altında `Hedef: {issue.ruleExpected}` rozetiyle birlikte madde işaretli `<ul>` liste sunumu uygulandı.
-- **`src/test/accuracyImprovements.spec.ts`:** `buildCountedValueItems`, `buildHeadingProfileItems` ve `runDocumentAuditEngine` `issue.actualItems` sıralama/eşleşme durumları için yeni birim testler eklendi (**12/12** başarılı).
+### 2. İstemci Taraflı BYOK AI Kural Çıkarıcı (`src/services/ai/` & `AiGuideRuleImporter.tsx`)
+- **`src/services/ai/aiKeyStorage.ts`:** `AiProviderId` (`gemini` `'gemini-2.5-flash'`, `openai` `'gpt-4.1-mini'`), `AI_PROVIDER_CONFIG`, `sessionStorage` varsayılan / `localStorage` opt-in saklama, `clearStoredAiKey`, `sanitizeApiKey` ve `redactSecrets` eklendi.
+- **`src/services/ai/guideDocumentReader.ts`:** `readGuideFile` ve `prepareGuideTextInput` ile `.docx`, `.html/.htm`, `.txt/.md/.markdown`, `.pdf` ve görsel (`.png/.jpg/.jpeg/.webp`) okuma + `.doc` reddi sağlandı.
+- **`src/services/ai/aiRuleSchema.ts` & `src/services/ai/aiRuleExtractor.ts`:** `buildGeminiResponseSchema`, `buildOpenAiStrictJsonSchema`, `convertLength`, `validateAndBuildRuleProposals`, `compileProposalsToRuleForm`, `SYSTEM_PROMPT` ve `extractRulesFromGuide` (`AbortSignal`, `x-goog-api-key` / OpenAI `strict: true`, `redactSecrets`) implemente edildi.
+- **`src/features/rules/components/AiGuideRuleImporter.tsx` (YENİ):** Sağlayıcı seçimi, maskeli API anahtarı + hatırla/sil kontrolleri, dosya yükleme veya metin yapıştırma, `İptal Et` desteği, kanıt alıntılı (`evidenceQuote`) ve seçmeli onaylı öneri listesi oluşturuldu.
+- **`src/data/legalDocuments.ts` & `.env.example`:** Açık kaynak GitHub güvenliği ve BYOK veri akışı şeffaflığı (`kvkk` ve `privacy`) dokümante edildi.
+- **`src/test/aiRuleExtractor.spec.ts` (YENİ):** Alıntı doğrulama, birim dönüşümü, şema derleme, `.docx`/HTML çıkarımı ve sağlayıcı mock/redaksiyon testleri (**14/14** başarılı).
 
 ### 3. Korunan Önceki Kilometre Taşları
-- Sıfır kelime/satır kaymalı `<MemoizedPaginatedDocument scale={1} />` geometrik 2D ölçekleme ve üst düzey `.page-box` ayrımı (`isTopLevelActivePageBox`), sol üst `"Genişliğe Sığdır"` butonu, AutoFixer 5 hedefli onarım (asılı girintili Kaynakça ve tek sayfalık kapak koruması, `w:firstLine="0"`, `page_break_before: false`, tablo hücre kalıtsal font çözümlemesi), tek turlu Worker `reparsed` akışı, "Mürekkep Laciverti & Sıcak Arduvaz" tasarım sistemi, 700ms programatik sayfa kilidi ve View Transitions tam ekran geçişi eksiksiz korunmuştur.
+- Bütçeli `<= 3` aktif GPU katmanlı `WeakMap` pinch-zoom önizleyici, madde işaretli çoklu değer gösterimi (`MetricsComparison` + `AuditIssueCard`), AutoFixer 5 hedefli kayıpsız onarım, tek turlu Worker `reparsed` akışı ve "Mürekkep Laciverti & Sıcak Arduvaz" tasarım sistemi eksiksiz korunmuştur.
 
 ---
 
 ## Aktif Kararlar ve İlkeler
-1. **Bütçeli GPU Katmanlı Pinch-Zoom:** `<MemoizedPaginatedDocument scale={1} />` sabit kalır; pinch/wheel jestlerinde yalnızca görünür `<= 3` sayfa `setZoomActivePages` ile GPU katmanına çıkarılır, `WeakMap` boyut önbelleği sayesinde kare içinde sıfır DOM okuması ve sıfır `gap`/`padding` mutasyonu yapılır, `.rdv-pages` üzerinde `touch-action: pan-x pan-y` korunur.
-2. **Yapılandırılmış Çoklu Değer Gösterimi:** Tek değerler tek satır (`break-words`) kalırken, `>= 2` farklı değer tespit edildiğinde hem Değerler Tablosu (`MetricsComparison`) hem Sorun Kartları (`AuditIssueCard`) adetli ve kural eşleşme durumuna göre renklendirilmiş madde işaretli liste gösterir.
-3. **Adetli Tam Dağılım & Orantılı Ciddiyet:** Tüm farklı değerler adetleriyle listelenir; tek bir aykırı öğe bile (`resolveProportionalSeverity`) sessizce gizlenmeden raporlanır.
-4. **Kayıpsız & Güvenli AutoFixer:** Asılı girintili Kaynakça girişleri, tek sayfalık belgeler, kalıtsal stil girintileri/sayfa sonları ve tablo hücre stilleri deterministik olarak korunur veya açık OpenXML öznitelikleriyle düzeltilir.
-5. **Görsel Tarayıcı Doğrulaması:** Son canlı tarayıcı görsel/etkileşim kontrolü kullanıcının yerel `npm run dev` oturumuyla yapılacaktır.
+1. **Varsayılan Kapalı & Erişilebilir Akordeonlar:** `RuleBuilderPanel` tüm kategorileri başlangıçta kapalı açar; kapanan paneller DOM'dan kalkarak gizli alanların klavye odağı almasını önler ve `useReducedMotion` tercihine saygı duyar.
+2. **Sıfır Gömülü Sır (GitHub-Safe BYOK):** Kod tabanında ve `dist/` çıktısında hiçbir AI anahtarı veya `VITE_*` gizli değişkeni bulunmaz; anahtarlar varsayılan olarak yalnızca `sessionStorage` içinde tutulur.
+3. **Alıntı Temelli Anti-Halüsinasyon & Deterministik Birim Dönüşümü:** Yalnızca kılavuzda kanıt alıntısıyla (`evidenceQuote`) desteklenen ve şema/aralık doğrulamasından geçen kurallar önerilir; birim dönüşümleri (`mm`/`cm`/`in`) istemci kodunda deterministik hesaplanır ve kullanıcı seçimi olmadan forma yazılmaz.
+4. **Görsel Tarayıcı Doğrulaması:** Son canlı tarayıcı akordeon/BYOK/pinch-zoom kontrolü kullanıcının yerel `npm run dev` oturumuyla yapılacaktır.

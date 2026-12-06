@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ManualRuleFormState, HeadingFormDetail } from '../../../types/document';
 import { SwitchToggle } from './SwitchToggle';
+import { AnimatedSubPanel } from './CollapsibleSection';
 
 interface HeadingRulesProps {
   form: ManualRuleFormState;
@@ -61,8 +62,9 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
         onChange={(checked) => onChange({ headingsEnabled: checked })}
       />
 
-      {form.headingsEnabled && currentHeading && (
-        <div className="rounded-lg border border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8]/80 dark:bg-[#161D2B]/55 p-3.5 space-y-3.5">
+      <AnimatedSubPanel isOpen={form.headingsEnabled && Boolean(currentHeading)}>
+        {currentHeading && (
+          <div className="rounded-lg border border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8]/80 dark:bg-[#161D2B]/55 p-3.5 space-y-3.5">
           {/* Düzey Sekmeleri */}
           <div className="grid grid-cols-4 gap-1 bg-slate-200/70 dark:bg-[#0C1017]/80 p-1 rounded-md border border-slate-200/60 dark:border-[#232D3F]">
             {([1, 2, 3, 4] as const).map((lvl) => (
@@ -206,8 +208,9 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
               />
             </div>
           </div>
-        </div>
-      )}
+          </div>
+        )}
+      </AnimatedSubPanel>
     </div>
   );
 };
