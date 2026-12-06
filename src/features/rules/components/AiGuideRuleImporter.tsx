@@ -19,11 +19,13 @@ import {
   AiProviderId,
   clearStoredAiKey,
   getStoredAiKey,
+  getStoredAiModel,
   getStoredAiPrefs,
   redactSecrets,
   sanitizeApiKey,
   setRememberAiKey,
   setStoredAiKey,
+  setStoredAiModel,
   setStoredAiProvider,
 } from '../../../services/ai/aiKeyStorage';
 import {
@@ -55,6 +57,9 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
 }) => {
   const initialPrefs = useMemo(() => getStoredAiPrefs(), []);
   const [provider, setProvider] = useState<AiProviderId>(initialPrefs.provider);
+  const [selectedModel, setSelectedModel] = useState<string>(() =>
+    getStoredAiModel(initialPrefs.provider)
+  );
   const [rememberOnDevice, setRememberOnDevice] = useState<boolean>(
     initialPrefs.rememberOnDevice
   );
@@ -78,6 +83,7 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
   const abortControllerRef = useRef<AbortController | null>(null);
 
   const rememberId = useId();
+  const modelSelectId = useId();
   const keyInputId = useId();
   const pasteInputId = useId();
 
@@ -96,9 +102,16 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
     if (nextProvider === provider) return;
     setProvider(nextProvider);
     setStoredAiProvider(nextProvider);
+    setSelectedModel(getStoredAiModel(nextProvider));
     setApiKeyInput(getStoredAiKey(nextProvider));
     setErrorMsg(null);
     setAppliedNotice(null);
+  };
+
+  const handleModelChange = (nextModel: string) => {
+    setSelectedModel(nextModel);
+    setStoredAiModel(provider, nextModel);
+    setErrorMsg(null);
   };
 
   const handleApiKeyChange = (raw: string) => {
@@ -172,6 +185,7 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
 
       const result = await extractRulesFromGuide({
         provider,
+        model: selectedModel,
         apiKey: cleanKey,
         input: preparedInput,
         signal: controller.signal,
@@ -291,6 +305,31 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
             );
           })}
         </div>
+      </div>
+
+      {/* Aktif Model Seçici */}
+      <div className="space-y-1.5">
+        <label
+          htmlFor={modelSelectId}
+          className="block text-xs font-medium text-slate-600 dark:text-slate-300"
+        >
+          Model
+        </label>
+        <select
+          id={modelSelectId}
+          value={selectedModel}
+          onChange={(e) => handleModelChange(e.target.value)}
+          className="w-full h-11 rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#111620] px-3 text-base sm:text-xs text-[#141A23] dark:text-[#E6ECF5] focus:border-[#1E3A5F] dark:focus:border-[#6B93C6] focus:outline-none transition-colors"
+        >
+          {providerMeta.models.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label} — {m.description}
+            </option>
+          ))}
+        </select>
+        <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+          Seçili model kodu: {selectedModel}
+        </p>
       </div>
 
       {/* API Anahtarı Girişi */}

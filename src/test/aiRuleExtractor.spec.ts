@@ -6,11 +6,14 @@ import {
   AI_PROVIDER_CONFIG,
   clearStoredAiKey,
   getStoredAiKey,
+  getStoredAiModel,
   getStoredAiPrefs,
   redactSecrets,
+  resolveProviderModel,
   sanitizeApiKey,
   setRememberAiKey,
   setStoredAiKey,
+  setStoredAiModel,
   setStoredAiProvider,
 } from '../services/ai/aiKeyStorage';
 import {
@@ -428,10 +431,123 @@ describe('Bölüm 4: AI Sağlayıcı İstekleri (Mock Fetch), Anahtar Temizliği
     assert.equal(prefs.provider, 'gemini');
     assert.equal(prefs.rememberOnDevice, false);
     assert.equal(getStoredAiKey('gemini'), '');
+    assert.equal(getStoredAiModel('gemini'), AI_PROVIDER_CONFIG.gemini.defaultModel);
     setStoredAiProvider('openai');
+    setStoredAiModel('openai', 'gpt-6.1-terra');
     setRememberAiKey(true);
     setStoredAiKey('openai', 'sk-test-1234567890', true);
     clearStoredAiKey();
+  });
+
+  it('yalnızca güncel aktif Gemini ve OpenAI modellerini sunar ve eski/geçersiz model kodlarını varsayılana düşürür', () => {
+    const geminiIds = AI_PROVIDER_CONFIG.gemini.models.map((m) => m.id);
+    const openaiIds = AI_PROVIDER_CONFIG.openai.models.map((m) => m.id);
+
+    assert.deepEqual(geminiIds, [
+      'gemini-4-hydrogen',
+      'gemini-4-neon',
+      'gemini-4-carbon',
+      'gemini-3.8-flash',
+      'gemini-3.5-flash-lite',
+    ]);
+    assert.deepEqual(openaiIds, [
+      'gpt-6.2-sol',
+      'gpt-6.1-terra',
+      'gpt-6.2-astra',
+      'gpt-6-luna',
+    ]);
+
+    for (const id of [...geminiIds, ...openaiIds]) {
+      assert.equal(/2\.0|2\.5|argon|4\.1|4o|gpt-5|\bo3\b/i.test(id), false);
+    }
+
+    assert.equal(resolveProviderModel('gemini', 'gemini-4-carbon'), 'gemini-4-carbon');
+    assert.equal(resolveProviderModel('gemini', 'gemini-2.5-flash'), 'gemini-4-hydrogen');
+    assert.equal(resolveProviderModel('openai', 'gpt-6.1-terra'), 'gpt-6.1-terra');
+    assert.equal(resolveProviderModel('openai', 'gpt-4.1-mini'), 'gpt-6.2-sol');
+  });
+
+  it('seçilen modeli (gemini-4-carbon ve gpt-6.1-terra) kullanır, carbon için temperature atlar ve thought parçalarını filtreler', async () => {
+    const guideInput = prepareGuideTextInput('Kağıt boyutu A4 olmalıdır.');
+
+    let geminiUrl = '';
+    let geminiBody: Record<string, any> = {};
+    const geminiMock: typeof fetch = async (input, init) => {
+      geminiUrl = String(input);
+      geminiBody = JSON.parse(String(init?.body));
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { thought: true, text: 'Internal thinking...' },
+                  {
+                    text: JSON.stringify({
+                      pageSetup: {
+                        paperSize: {
+                          value: 'A4',
+                          evidenceQuote: 'Kağıt boyutu A4 olmalıdır.',
+                        },
+                      },
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    const gRes = await extractRulesFromGuide({
+      provider: 'gemini',
+      model: 'gemini-4-carbon',
+      apiKey: 'AIzaSyMockCarbonKey123',
+      input: guideInput,
+      fetchImpl: geminiMock,
+    });
+    assert.ok(geminiUrl.includes('/v1beta/models/gemini-4-carbon:generateContent'));
+    assert.equal('temperature' in geminiBody.generationConfig, false);
+    assert.equal(geminiBody.generationConfig.maxOutputTokens, 16384);
+    assert.equal(gRes.model, 'gemini-4-carbon');
+    assert.equal(gRes.proposals.length, 1);
+
+    let openAiBody: Record<string, any> = {};
+    const openAiMock: typeof fetch = async (_input, init) => {
+      openAiBody = JSON.parse(String(init?.body));
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  pageSetup: {
+                    paperSize: {
+                      value: 'A4',
+                      evidenceQuote: 'Kağıt boyutu A4 olmalıdır.',
+                    },
+                  },
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    const oRes = await extractRulesFromGuide({
+      provider: 'openai',
+      model: 'gpt-6.1-terra',
+      apiKey: 'sk-proj-MockTerraKey123',
+      input: guideInput,
+      fetchImpl: openAiMock,
+    });
+    assert.equal(openAiBody.model, 'gpt-6.1-terra');
+    assert.equal(oRes.model, 'gpt-6.1-terra');
+    assert.equal(oRes.proposals.length, 1);
   });
 
   it('Gemini isteğini doğru başlık, şema ve sıcaklık=0 ile gönderir ve kuralları çıkarır', async () => {

@@ -6,10 +6,17 @@
 
 export type AiProviderId = 'gemini' | 'openai';
 
+export interface AiModelOption {
+  id: string;
+  label: string;
+  description: string;
+}
+
 export interface AiProviderMetadata {
   id: AiProviderId;
   label: string;
   defaultModel: string;
+  models: readonly AiModelOption[];
   keyHint: string;
   consoleUrl: string;
   consoleLabel: string;
@@ -19,7 +26,34 @@ export const AI_PROVIDER_CONFIG: Record<AiProviderId, AiProviderMetadata> = {
   gemini: {
     id: 'gemini',
     label: 'Google Gemini',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-4-hydrogen',
+    models: [
+      {
+        id: 'gemini-4-hydrogen',
+        label: 'Gemini 4 Hydrogen',
+        description: 'Hızlı ve dengeli analiz (Önerilen)',
+      },
+      {
+        id: 'gemini-4-neon',
+        label: 'Gemini 4 Neon',
+        description: 'Hızlı uç seviye muhakeme',
+      },
+      {
+        id: 'gemini-4-carbon',
+        label: 'Gemini 4 Carbon',
+        description: 'En güçlü muhakeme ve karmaşık tablo hassasiyeti',
+      },
+      {
+        id: 'gemini-3.8-flash',
+        label: 'Gemini 3.8 Flash',
+        description: 'Yüksek verimli Flash modeli',
+      },
+      {
+        id: 'gemini-3.5-flash-lite',
+        label: 'Gemini 3.5 Flash-Lite',
+        description: 'En hızlı ve ekonomik seçenek',
+      },
+    ],
     keyHint: 'AIza...',
     consoleUrl: 'https://aistudio.google.com/apikey',
     consoleLabel: 'Ücretsiz anahtar al (AI Studio)',
@@ -27,7 +61,29 @@ export const AI_PROVIDER_CONFIG: Record<AiProviderId, AiProviderMetadata> = {
   openai: {
     id: 'openai',
     label: 'OpenAI',
-    defaultModel: 'gpt-4.1-mini',
+    defaultModel: 'gpt-6.2-sol',
+    models: [
+      {
+        id: 'gpt-6.2-sol',
+        label: 'GPT-6.2 Sol',
+        description: 'Dengeli ve yüksek doğruluk (Önerilen)',
+      },
+      {
+        id: 'gpt-6.1-terra',
+        label: 'GPT-6.1 Terra',
+        description: 'Hızlı görsel ve belge analizi',
+      },
+      {
+        id: 'gpt-6.2-astra',
+        label: 'GPT-6.2 Astra',
+        description: 'En güçlü amiral gemisi muhakeme',
+      },
+      {
+        id: 'gpt-6-luna',
+        label: 'GPT-6 Luna',
+        description: 'Hızlı ve ekonomik seçenek',
+      },
+    ],
     keyHint: 'sk-...',
     consoleUrl: 'https://platform.openai.com/api-keys',
     consoleLabel: 'API anahtarı al (OpenAI)',
@@ -49,6 +105,7 @@ interface SessionKeyPayload {
 interface PersistedPrefsPayload {
   provider?: AiProviderId;
   rememberOnDevice?: boolean;
+  models?: Partial<Record<AiProviderId, string>>;
   keys?: Partial<Record<AiProviderId, string>>;
 }
 
@@ -152,6 +209,36 @@ export function getStoredAiPrefs(): StoredAiPrefs {
   };
 }
 
+export function resolveProviderModel(provider: AiProviderId, candidate?: string | null): string {
+  const config = AI_PROVIDER_CONFIG[provider];
+  if (typeof candidate === 'string') {
+    const trimmed = candidate.trim();
+    if (config.models.some((m) => m.id === trimmed)) {
+      return trimmed;
+    }
+  }
+  return config.defaultModel;
+}
+
+export function getStoredAiModel(provider: AiProviderId): string {
+  const local = getSafeStorage('local');
+  const data = readJson<PersistedPrefsPayload>(local, AI_PERSISTED_STORAGE_KEY);
+  return resolveProviderModel(provider, data?.models?.[provider]);
+}
+
+export function setStoredAiModel(provider: AiProviderId, modelId: string): void {
+  const local = getSafeStorage('local');
+  const existing = readJson<PersistedPrefsPayload>(local, AI_PERSISTED_STORAGE_KEY) || {};
+  const validModel = resolveProviderModel(provider, modelId);
+  writeJson(local, AI_PERSISTED_STORAGE_KEY, {
+    ...existing,
+    models: {
+      ...(existing.models || {}),
+      [provider]: validModel,
+    },
+  });
+}
+
 export function setStoredAiProvider(provider: AiProviderId): void {
   const local = getSafeStorage('local');
   const existing = readJson<PersistedPrefsPayload>(local, AI_PERSISTED_STORAGE_KEY) || {};
@@ -176,6 +263,7 @@ export function setRememberAiKey(remember: boolean): void {
     writeJson(local, AI_PERSISTED_STORAGE_KEY, {
       provider: isValidProvider(persisted.provider) ? persisted.provider : 'gemini',
       rememberOnDevice: true,
+      ...(persisted.models ? { models: persisted.models } : {}),
       ...(Object.keys(mergedKeys).length > 0 ? { keys: mergedKeys } : {}),
     });
     removeStorageItem(session, AI_SESSION_STORAGE_KEY);
@@ -192,6 +280,7 @@ export function setRememberAiKey(remember: boolean): void {
     writeJson(local, AI_PERSISTED_STORAGE_KEY, {
       provider: isValidProvider(persisted.provider) ? persisted.provider : 'gemini',
       rememberOnDevice: false,
+      ...(persisted.models ? { models: persisted.models } : {}),
     });
   }
 }
@@ -237,6 +326,7 @@ export function setStoredAiKey(
     writeJson(local, AI_PERSISTED_STORAGE_KEY, {
       provider: isValidProvider(persisted.provider) ? persisted.provider : provider,
       rememberOnDevice: true,
+      ...(persisted.models ? { models: persisted.models } : {}),
       keys: nextKeys,
     });
 
@@ -266,6 +356,7 @@ export function setStoredAiKey(
       writeJson(local, AI_PERSISTED_STORAGE_KEY, {
         provider: isValidProvider(persisted.provider) ? persisted.provider : provider,
         rememberOnDevice: false,
+        ...(persisted.models ? { models: persisted.models } : {}),
         ...(Object.keys(rest).length > 0 ? { keys: rest } : {}),
       });
     }
@@ -283,6 +374,7 @@ export function clearStoredAiKey(provider?: AiProviderId): void {
       writeJson(local, AI_PERSISTED_STORAGE_KEY, {
         provider: isValidProvider(persisted.provider) ? persisted.provider : 'gemini',
         rememberOnDevice: Boolean(persisted.rememberOnDevice),
+        ...(persisted.models ? { models: persisted.models } : {}),
       });
     }
     return;
@@ -306,6 +398,7 @@ export function clearStoredAiKey(provider?: AiProviderId): void {
     writeJson(local, AI_PERSISTED_STORAGE_KEY, {
       provider: isValidProvider(persisted.provider) ? persisted.provider : 'gemini',
       rememberOnDevice: Boolean(persisted.rememberOnDevice),
+      ...(persisted.models ? { models: persisted.models } : {}),
       ...(Object.keys(rest).length > 0 ? { keys: rest } : {}),
     });
   }

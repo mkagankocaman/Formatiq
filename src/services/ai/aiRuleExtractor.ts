@@ -3,7 +3,12 @@
  * Connects directly from the browser to Google Gemini or OpenAI using the user's own API key (BYOK).
  */
 
-import { AI_PROVIDER_CONFIG, AiProviderId, redactSecrets, sanitizeApiKey } from './aiKeyStorage';
+import {
+  AiProviderId,
+  redactSecrets,
+  resolveProviderModel,
+  sanitizeApiKey,
+} from './aiKeyStorage';
 import { PreparedGuideInput } from './guideDocumentReader';
 import {
   ExtractedRuleProposal,
@@ -125,7 +130,8 @@ async function extractWithGemini(
         },
       ],
       generationConfig: {
-        temperature: 0,
+        ...(model === 'gemini-4-carbon' ? {} : { temperature: 0 }),
+        maxOutputTokens: 16384,
         responseMimeType: 'application/json',
         responseSchema: buildGeminiResponseSchema(),
       },
@@ -150,9 +156,13 @@ async function extractWithGemini(
     );
   }
 
-  const parts: Array<{ text?: string }> =
+  const parts: Array<{ text?: string; thought?: boolean }> =
     payload?.candidates?.[0]?.content?.parts || [];
-  const rawText = parts.map((p) => p.text || '').join('').trim();
+  const rawText = parts
+    .filter((p) => !p.thought && typeof p.text === 'string')
+    .map((p) => p.text || '')
+    .join('')
+    .trim();
   if (!rawText) {
     throw new Error('Gemini servisinden geçerli bir JSON yanıtı alınamadı.');
   }
@@ -268,7 +278,7 @@ export async function extractRulesFromGuide(
     throw new Error('Lütfen geçerli bir API anahtarı girin.');
   }
 
-  const model = options.model || AI_PROVIDER_CONFIG[options.provider].defaultModel;
+  const model = resolveProviderModel(options.provider, options.model);
   const fetchImpl = options.fetchImpl ?? fetch;
 
   try {
