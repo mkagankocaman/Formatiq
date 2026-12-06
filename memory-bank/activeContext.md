@@ -1,15 +1,14 @@
 # Active Context: Formatiq
 
 ## Mevcut Odak (Current Focus)
-* **Geometrik 2D sayfa ölçekleme (sıfır kelime/satır kayması), sol üst `"Genişliğe Sığdır"` butonu ve Çıkarım → Kıyaslama → Değerler Tablosu → AutoFixer doğruluk iyileştirmeleri** tamamlandı:
-  * Önizleyicide CSS `zoom` yerine `<MemoizedPaginatedDocument scale={1} />` üzerinde 2D `transform: scale(...)` + telafi edici `margin-right`/`margin-bottom` (`applyGeometricPageScale`) uygulanarak tüm yakınlaştırma seviyelerinde kelime/satır yeniden akışı (reflow) tamamen sıfırlandı.
-  * Yüzen `"Genişliğe Sığdır"` butonu `.rdv-content` içinde `<ViewerToolbar />` hemen altına, sol üst (`top-3 left-3`) köşeye taşındı.
-  * Parser, Auditor ve Değerler Tablosu (`MetricsComparison` / `DocumentAuditView`) tüm farklı değerleri adetleriyle (`ValueCountItem<T>`, `formatCountedValues`) ve orantılı ciddiyetle (`resolveProportionalSeverity`) gösterecek şekilde yenilendi; eksik tablo/şekil başlığı uyarıları, çok bölümlü sayfa yapısı denetimi ve `page_break_before: false` kontrolü eklendi.
-  * `docxAutoFixer.ts` üzerinde 5 hedefli onarım (asılı girintili Kaynakça koruması, tek sayfalık kapak koruması, açık `w:firstLine="0"` sıfırlaması, `page_break_before: false` onarımı ve tablo hücresi kalıtsal stil font çözümlemesi) tamamlandı.
+* **Önizleme içi parça ölçekleme bozulması giderildi (`viewerDomUtils.ts`, `useSmoothZoom.ts`, `viewerDomUtils.spec.ts`):**
+  * Docxodus HTML çıktısında `[data-page-number]` özniteliğinin yalnızca üst düzey `.page-box` sayfalarında değil, sayfa içindeki paragraf parçalarında (`data-page-fragment-id`) ve kenar yorumlarında (`.page-comment-margin`) da yer alması nedeniyle oluşan sayfa içi bozulma düzeltildi.
+  * `ensureShadowZoomLayoutStyle` içindeki ShadowDOM CSS seçicisi yalnızca üst düzey sayfa kutularına (`.page-box`, `#pagination-container > [data-page-number]`, `.page-container > [data-page-number]`) ve `flex-shrink: 0 !important` kuralına daraltıldı; iç parçaların `margin-top`/`margin-left` değerlerinin sıfırlanması durduruldu.
+  * `viewerDomUtils.ts` içinde `isTopLevelActivePageBox`, `queryActivePageBoxes`, `parseDimensionToPx` ve dışa aktarılan `countActivePageBoxes` eklendi; `applyGeometricPageScale`, `findAnchorPageElement`, `findPageElement`, `patchElementScrollIntoView` ve `useSmoothZoom.ts` içindeki sayfa sayımı artık iç parçaları ve `[inert]` klonları kesin olarak dışlayarak yalnızca üst düzey `.page-box` elemanlarını hedefliyor.
 * Doğrulama sonuçları:
   * `npm run lint` (`tsc --noEmit`): **0 hata**
-  * `npm test`: **50/50** başarılı (`8` paket, `0` başarısız, `0` atlanan, `1459.15ms`)
-  * `npm run build` (`copy:docxodus` + `vite build`): **0 hata**, `12.44s` (Docxodus 17.0.0 45 varlık; `index`: `436.97 kB` / gzip `122.27 kB`, `index.css`: `63.99 kB` / gzip `11.15 kB`, `DocxPreviewProvider`: `394.01 kB` / gzip `114.71 kB`, `DocxDocumentViewer`: `35.49 kB` / gzip `11.64 kB`)
+  * `npm test`: **51/51** başarılı (`8` paket, `0` başarısız, `0` atlanan, `878.71ms`)
+  * `npm run build` (`copy:docxodus` + `vite build`): **0 hata**, `10.31s` (Docxodus 17.0.0 45 varlık; `index`: `436.97 kB` / gzip `122.27 kB`, `index.css`: `64.31 kB` / gzip `11.17 kB`, `DocxPreviewProvider`: `394.01 kB` / gzip `114.71 kB`, `DocxDocumentViewer`: `36.06 kB` / gzip `11.85 kB`)
 * Canlı tarayıcı (görsel/etkileşimli) doğrulaması için kullanıcının `npm run dev` ile manuel kontrolü beklenmektedir.
 
 ---

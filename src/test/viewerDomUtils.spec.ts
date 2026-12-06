@@ -6,9 +6,11 @@ import {
   applyGeometricPageScale,
   computePageAnchoredScrollTarget,
   computeZoomPreviewTransform,
+  countActivePageBoxes,
   ensureShadowZoomLayoutStyle,
   findAnchorPageElement,
   findFirstPageElement,
+  findPageElement,
   getPaginatedShadowRoot,
   parseAndClampPageInput,
   patchElementScrollIntoView,
@@ -267,9 +269,18 @@ describe('viewerDomUtils', () => {
     );
     assert.ok(appended[0].textContent.includes('margin-top: 0 !important'));
     assert.ok(appended[0].textContent.includes('margin-left: 0 !important'));
+    assert.ok(appended[0].textContent.includes('flex-shrink: 0 !important'));
     assert.ok(appended[0].textContent.includes('transform-origin: top left !important'));
     assert.ok(appended[0].textContent.includes('will-change: auto !important'));
     assert.ok(!appended[0].textContent.includes('margin-bottom: 0 !important'));
+    assert.ok(
+      !appended[0].textContent.includes('.rdv-document-html:not([inert]) [data-page-number]')
+    );
+    assert.ok(
+      appended[0].textContent.includes(
+        '.rdv-document-html:not([inert]) #pagination-container > [data-page-number]'
+      )
+    );
   });
 
   it('applyGeometricPageScale scales active pages with 2D transform and margins, clears zoom, skips inert, and ignores invalid inputs', () => {
@@ -370,6 +381,181 @@ describe('viewerDomUtils', () => {
     assert.equal(page1.style.transform, '');
     assert.deepEqual(page1.properties['margin-right'], { value: '0px', priority: 'important' });
     assert.deepEqual(page1.properties['margin-bottom'], { value: '0px', priority: 'important' });
+  });
+
+  it('ignores inner [data-page-number] fragments and .page-comment-margin nodes inside .page-box', () => {
+    const makeNode = (opts: {
+      pageNum: string;
+      top: number;
+      width: number;
+      height: number;
+      isPageBox?: boolean;
+      fragmentId?: string;
+      commentMargin?: boolean;
+      nestedInsidePageBox?: boolean;
+      inert?: boolean;
+    }) => {
+      const properties: Record<string, { value: string; priority: string }> = {};
+      return {
+        offsetWidth: opts.width,
+        offsetHeight: opts.height,
+        style: {
+          zoom: '',
+          transform: '',
+          transformOrigin: '',
+          width: '',
+          height: '',
+          setProperty: (prop: string, value: string, priority = '') => {
+            properties[prop] = { value, priority };
+          },
+        },
+        properties,
+        getAttribute: (name: string) => (name === 'data-page-number' ? opts.pageNum : null),
+        hasAttribute: (name: string) => Boolean(opts.fragmentId && name === 'data-page-fragment-id'),
+        classList: {
+          contains: (cls: string) =>
+            (opts.isPageBox ? cls === 'page-box' : false) ||
+            (opts.commentMargin ? cls === 'page-comment-margin' : false),
+        },
+        parentElement: {
+          closest: (selector: string) =>
+            opts.nestedInsidePageBox && selector === '[data-page-number]' ? {} : null,
+        },
+        closest: (selector: string) => (opts.inert && selector === '[inert]' ? {} : null),
+        getBoundingClientRect: () => ({
+          top: opts.top,
+          bottom: opts.top + opts.height,
+          width: opts.width,
+          height: opts.height,
+        }),
+      };
+    };
+
+    const inertClone = makeNode({
+      pageNum: '1',
+      top: 0,
+      width: 794,
+      height: 1123,
+      isPageBox: true,
+      inert: true,
+    });
+    const page1Box = makeNode({
+      pageNum: '1',
+      top: 16,
+      width: 794,
+      height: 1123,
+      isPageBox: true,
+    });
+    const innerParagraphFragment = makeNode({
+      pageNum: '1',
+      top: 120,
+      width: 600,
+      height: 24,
+      fragmentId: 'p1-f0-body:0',
+      nestedInsidePageBox: true,
+    });
+    const innerNestedWithoutFragmentAttr = makeNode({
+      pageNum: '1',
+      top: 160,
+      width: 580,
+      height: 24,
+      nestedInsidePageBox: true,
+    });
+    const commentMargin = makeNode({
+      pageNum: '1',
+      top: 200,
+      width: 120,
+      height: 60,
+      commentMargin: true,
+      nestedInsidePageBox: true,
+    });
+    const page2Box = makeNode({
+      pageNum: '2',
+      top: 1153,
+      width: 794,
+      height: 1123,
+      isPageBox: true,
+    });
+
+    const allNodes = [
+      inertClone,
+      innerParagraphFragment,
+      commentMargin,
+      innerNestedWithoutFragmentAttr,
+      page1Box,
+      page2Box,
+    ];
+
+    const matchPageFilter = (selector: string, node: ReturnType<typeof makeNode>) => {
+      const m = selector.match(/\[data-page-number="(\d+)"\]/);
+      if (m && node.getAttribute('data-page-number') !== m[1]) return false;
+      return true;
+    };
+
+    const mockShadow = {
+      querySelectorAll: (selector: string) => {
+        if (selector.includes('.page-box')) {
+          return allNodes.filter((n) => n.classList.contains('page-box') && matchPageFilter(selector, n));
+        }
+        return allNodes.filter((n) => matchPageFilter(selector, n));
+      },
+    } as unknown as ShadowRoot;
+
+    const childHost = { shadowRoot: mockShadow };
+    const paginatedHost = {
+      shadowRoot: null,
+      querySelectorAll: (selector: string) => (selector === '*' ? [childHost] : []),
+    };
+    const root = {
+      querySelector: (selector: string) =>
+        selector === '.rdv-paginated-document' ? paginatedHost : null,
+      querySelectorAll: () => [],
+    } as unknown as ParentNode;
+
+    // 1. Strict .page-box path + descendant guards
+    applyGeometricPageScale(root, 0.75);
+    assert.equal(page1Box.style.transform, 'scale(0.75)');
+    assert.equal(page2Box.style.transform, 'scale(0.75)');
+    assert.equal(inertClone.style.transform, '');
+    for (const inner of [innerParagraphFragment, innerNestedWithoutFragmentAttr, commentMargin]) {
+      assert.equal(inner.style.transform, '');
+      assert.equal(inner.style.zoom, '');
+      assert.equal(inner.properties['margin-right'], undefined);
+      assert.equal(inner.properties['margin-bottom'], undefined);
+    }
+
+    assert.equal(countActivePageBoxes(root), 2);
+    assert.equal(findPageElement(root, 1), page1Box as unknown as HTMLElement);
+    assert.equal(findAnchorPageElement(root, 400), page1Box as unknown as HTMLElement);
+
+    // 2. Fallback [data-page-number] path (when strict selectors return empty) must still exclude inner fragments
+    const fallbackShadow = {
+      querySelectorAll: (selector: string) => {
+        if (selector.includes('.page-box')) return [];
+        return allNodes.filter((n) => matchPageFilter(selector, n));
+      },
+    } as unknown as ShadowRoot;
+    const fallbackHost = {
+      shadowRoot: null,
+      querySelectorAll: (selector: string) => (selector === '*' ? [{ shadowRoot: fallbackShadow }] : []),
+    };
+    const fallbackRoot = {
+      querySelector: (selector: string) =>
+        selector === '.rdv-paginated-document' ? fallbackHost : null,
+      querySelectorAll: () => [],
+    } as unknown as ParentNode;
+
+    // Reset page1Box styles to test fallback cleanly
+    page1Box.style.transform = '';
+    applyGeometricPageScale(fallbackRoot, 1.25);
+    assert.equal(page1Box.style.transform, 'scale(1.25)');
+    for (const inner of [innerParagraphFragment, innerNestedWithoutFragmentAttr, commentMargin]) {
+      assert.equal(inner.style.transform, '');
+      assert.equal(inner.properties['margin-right'], undefined);
+      assert.equal(inner.properties['margin-bottom'], undefined);
+    }
+    assert.equal(countActivePageBoxes(fallbackRoot), 2);
+    assert.equal(findPageElement(fallbackRoot, 1), page1Box as unknown as HTMLElement);
   });
 
   it('findAnchorPageElement skips inert staging pages, matches containing page, and falls back to nearest page in gaps', () => {

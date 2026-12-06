@@ -7,6 +7,59 @@ export const VIEWER_CONTAINER_PADDING_PX = 16;
 const ZOOM_LAYOUT_STYLE_ATTR = 'data-formatiq-zoom-layout';
 
 /**
+ * Check whether an element is an active top-level page box rather than an `[inert]`
+ * staging clone, internal fragment (`data-page-fragment-id`), or `.page-comment-margin`.
+ */
+function isTopLevelActivePageBox(el: HTMLElement): boolean {
+  if (el.closest?.('[inert]')) return false;
+  if (el.hasAttribute?.('data-page-fragment-id')) return false;
+  if (el.classList?.contains?.('page-comment-margin')) return false;
+  if (el.parentElement?.closest?.('[data-page-number]')) return false;
+  return true;
+}
+
+/**
+ * Query active top-level page-box elements within `searchRoot`, preferring explicit
+ * `.page-box` / direct container child selectors before falling back to filtered `[data-page-number]`.
+ */
+function queryActivePageBoxes(searchRoot: ParentNode, pageNumber?: number): HTMLElement[] {
+  const attrSelector =
+    pageNumber !== undefined ? `[data-page-number="${pageNumber}"]` : '[data-page-number]';
+  const strictSelector = `.page-box${attrSelector}, #pagination-container > ${attrSelector}, .page-container > ${attrSelector}`;
+
+  const strictMatches = Array.from(
+    searchRoot.querySelectorAll<HTMLElement>(strictSelector) ?? []
+  ).filter(isTopLevelActivePageBox);
+  if (strictMatches.length > 0) {
+    return strictMatches;
+  }
+
+  return Array.from(searchRoot.querySelectorAll<HTMLElement>(attrSelector) ?? []).filter(
+    isTopLevelActivePageBox
+  );
+}
+
+/**
+ * Count active top-level paginated page boxes inside `root` (or nested ShadowRoot),
+ * returning at least `1` when none are mounted yet.
+ */
+export function countActivePageBoxes(root: ParentNode | null): number {
+  if (!root) return 1;
+
+  const shadow = getPaginatedShadowRoot(root);
+  const searchRoots: ParentNode[] = shadow ? [shadow, root] : [root];
+
+  for (const searchRoot of searchRoots) {
+    const pages = queryActivePageBoxes(searchRoot);
+    if (pages.length > 0) {
+      return pages.length;
+    }
+  }
+
+  return 1;
+}
+
+/**
  * Inject ShadowDOM CSS ensuring `#pagination-container` / `.page-container`
  * expands to `width: max-content` (while at least `100%`) with `safe center`,
  * constant unscaled gap (`14px`) & padding (`16px`), and geometric top-left scaling
@@ -31,9 +84,11 @@ export function ensureShadowZoomLayoutStyle(shadow: ShadowRoot | null): void {
     `  padding: ${VIEWER_CONTAINER_PADDING_PX}px !important;`,
     '}',
     '.rdv-document-html:not([inert]) .page-box,',
-    '.rdv-document-html:not([inert]) [data-page-number] {',
+    '.rdv-document-html:not([inert]) #pagination-container > [data-page-number],',
+    '.rdv-document-html:not([inert]) .page-container > [data-page-number] {',
     '  margin-top: 0 !important;',
     '  margin-left: 0 !important;',
+    '  flex-shrink: 0 !important;',
     '  transform-origin: top left !important;',
     '  will-change: auto !important;',
     '}',
@@ -43,6 +98,14 @@ export function ensureShadowZoomLayoutStyle(shadow: ShadowRoot | null): void {
 }
 
 const PT_TO_PX = 96 / 72;
+
+function parseDimensionToPx(raw: string): number {
+  const normalized = raw.trim().toLowerCase();
+  if (!normalized) return 0;
+  const value = Number.parseFloat(normalized);
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return normalized.endsWith('px') ? value : value * PT_TO_PX;
+}
 
 /**
  * Scale active paginated page boxes geometrically with 2D `transform: scale(...)`
@@ -58,21 +121,16 @@ export function applyGeometricPageScale(root: ParentNode | null, scale: number):
   const deltaScale = isIdentity ? 0 : scale - 1;
 
   for (const searchRoot of searchRoots) {
-    const pageElements = searchRoot.querySelectorAll<HTMLElement>('[data-page-number]');
-    let scaledAny = false;
+    const pageElements = queryActivePageBoxes(searchRoot);
+    if (pageElements.length === 0) continue;
 
     for (const pageEl of pageElements) {
-      if (pageEl.closest('[inert]')) continue;
-      scaledAny = true;
-
       const baseWidthPx =
-        pageEl.offsetWidth > 0
-          ? pageEl.offsetWidth
-          : (parseFloat(pageEl.style.width || '0') || 0) * PT_TO_PX;
+        pageEl.offsetWidth > 0 ? pageEl.offsetWidth : parseDimensionToPx(pageEl.style.width || '');
       const baseHeightPx =
         pageEl.offsetHeight > 0
           ? pageEl.offsetHeight
-          : (parseFloat(pageEl.style.height || '0') || 0) * PT_TO_PX;
+          : parseDimensionToPx(pageEl.style.height || '');
 
       pageEl.style.zoom = '';
       pageEl.style.transformOrigin = 'top left';
@@ -86,14 +144,12 @@ export function applyGeometricPageScale(root: ParentNode | null, scale: number):
       }
     }
 
-    if (scaledAny) {
-      return;
-    }
+    return;
   }
 }
 
 /**
- * Find the active rendered `[data-page-number]` element containing `focalClientY`,
+ * Find the active rendered top-level page box containing `focalClientY`,
  * or the closest active page vertically when `focalClientY` lies in a page gap.
  */
 export function findAnchorPageElement(
@@ -109,9 +165,8 @@ export function findAnchorPageElement(
   let closestDistance = Number.POSITIVE_INFINITY;
 
   for (const searchRoot of searchRoots) {
-    const candidates = searchRoot.querySelectorAll<HTMLElement>('[data-page-number]');
+    const candidates = queryActivePageBoxes(searchRoot);
     for (const candidate of candidates) {
-      if (candidate.closest('[inert]')) continue;
       const rect = candidate.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) continue;
 
@@ -319,14 +374,11 @@ export function findPageElement(root: ParentNode | null, pageNum: number): HTMLE
 
   const shadow = getPaginatedShadowRoot(root);
   const searchRoots: ParentNode[] = shadow ? [shadow, root] : [root];
-  const selector = `[data-page-number="${pageNum}"]`;
 
   for (const searchRoot of searchRoots) {
-    const candidates = searchRoot.querySelectorAll<HTMLElement>(selector);
-    for (const candidate of candidates) {
-      if (!candidate.closest('[inert]')) {
-        return candidate;
-      }
+    const candidates = queryActivePageBoxes(searchRoot, pageNum);
+    if (candidates.length > 0) {
+      return candidates[0];
     }
   }
 
@@ -431,7 +483,11 @@ export function patchElementScrollIntoView(
         ? arg.block
         : 'start';
 
-    if (el.getAttribute('data-page-number') === '1' && block === 'start') {
+    if (
+      isTopLevelActivePageBox(el) &&
+      el.getAttribute('data-page-number') === '1' &&
+      block === 'start'
+    ) {
       pagesEl.scrollTo({ top: 0, behavior });
       return;
     }

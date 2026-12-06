@@ -5,6 +5,7 @@ import {
   applyGeometricPageScale,
   computePageAnchoredScrollTarget,
   computeZoomPreviewTransform,
+  countActivePageBoxes,
   findAnchorPageElement,
   getPaginatedShadowRoot,
 } from './viewerDomUtils';
@@ -88,22 +89,6 @@ function findPaginationContainer(pagesEl: HTMLElement): HTMLElement | null {
     (shadow?.querySelector(ACTIVE_PAGINATION_CONTAINER_SELECTOR) as HTMLElement | null) ??
     (pagesEl.querySelector(ACTIVE_PAGINATION_CONTAINER_SELECTOR) as HTMLElement | null)
   );
-}
-
-function countActivePages(pagesEl: HTMLElement): number {
-  const shadow = getPaginatedShadowRoot(pagesEl);
-  const searchRoots: ParentNode[] = shadow ? [shadow, pagesEl] : [pagesEl];
-  for (const root of searchRoots) {
-    const nodes = root.querySelectorAll<HTMLElement>('[data-page-number]');
-    let count = 0;
-    for (const node of nodes) {
-      if (!node.closest('[inert]')) {
-        count += 1;
-      }
-    }
-    if (count > 0) return count;
-  }
-  return 1;
 }
 
 function resolveAnchorPageIndex(anchor: FocalAnchor): number {
@@ -293,7 +278,7 @@ export function useSmoothZoom({
         if (!existing.paginationContainerEl || !existing.paginationContainerEl.isConnected) {
           existing.paginationContainerEl = findPaginationContainer(pagesEl);
         }
-        existing.pageCount = countActivePages(pagesEl);
+        existing.pageCount = countActivePageBoxes(pagesEl);
 
         const hasContainer = Boolean(
           existing.paginationContainerEl && existing.paginationContainerEl.isConnected
@@ -324,7 +309,7 @@ export function useSmoothZoom({
       if (!anchor) return null;
 
       const paginationContainerEl = findPaginationContainer(pagesEl);
-      const pageCount = countActivePages(pagesEl);
+      const pageCount = countActivePageBoxes(pagesEl);
       const pageIndex = resolveAnchorPageIndex(anchor);
 
       const layerRect = layerEl.getBoundingClientRect();
