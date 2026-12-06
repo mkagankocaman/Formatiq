@@ -5,7 +5,11 @@ import {
   ValueCountItem,
 } from '../../types/document';
 import { normalizeCaptionPosition } from './ruleNormalizer';
-import { formatCountedValues, resolveProportionalSeverity } from './distributionFormatter';
+import {
+  buildCountedValueItems,
+  formatCountedValues,
+  resolveProportionalSeverity,
+} from './distributionFormatter';
 
 function sumCounts<T extends string | number>(items: ValueCountItem<T>[]): number {
   return items.reduce((acc, it) => acc + it.count, 0);
@@ -42,6 +46,9 @@ export function checkVisualElements(
     const actualBorderSummary = formatCountedValues(borderItems, (v) => v, 'tablo');
 
     if (tableVerticalBorders === false) {
+      const actualItems = buildCountedValueItems(borderItems, (v) => v, 'tablo', {
+        isMatch: (v) => v === 'Dikey Çizgisiz',
+      });
       if (withCount > 0) {
         issues.push({
           id: 'table_vertical_borders_error',
@@ -51,6 +58,7 @@ export function checkVisualElements(
           description: `${tableCount} tablodan ${withCount} tanesinde dikey kenarlık tespit edildi. Belirlenen kurala göre tablolarda dikey çizgi kullanılmamalıdır.`,
           ruleExpected: 'Dikey Çizgisiz (No Vertical Borders)',
           actualValue: actualBorderSummary || 'Dikey Çizgiler Var',
+          actualItems,
           fixInstructions:
             "Word'de: Tabloyu seçin > Tablo Tasarımı sekmesi > Kenarlıklar > 'İç Dikey Kenarlık' seçeneğini kaldırın.",
         });
@@ -63,10 +71,14 @@ export function checkVisualElements(
           description: `Tablolarda (${tableCount} adet) dikey çizgi bulunmamaktadır, kurala uygundur.`,
           ruleExpected: 'Dikey Çizgisiz',
           actualValue: actualBorderSummary || 'Dikey Çizgisiz',
+          actualItems,
           fixInstructions: 'Değişiklik gerekmiyor.',
         });
       }
     } else if (tableVerticalBorders === true) {
+      const actualItems = buildCountedValueItems(borderItems, (v) => v, 'tablo', {
+        isMatch: (v) => v === 'Dikey Çizgili',
+      });
       if (withoutCount > 0) {
         issues.push({
           id: 'table_vertical_borders_missing_warn',
@@ -76,6 +88,7 @@ export function checkVisualElements(
           description: `${tableCount} tablodan ${withoutCount} tanesinde dikey kenarlık eksik. Belirlenen kural tüm tablolarda dikey çizgilerin bulunmasını şart koşmaktadır.`,
           ruleExpected: 'Tüm Kenarlıklar / Dikey Çizgili',
           actualValue: actualBorderSummary || 'Dikey Çizgiler Eksik',
+          actualItems,
           fixInstructions:
             "Word'de: Tablo Tasarımı sekmesinden 'Tüm Kenarlıklar' seçeneğini uygulayın.",
         });
@@ -88,6 +101,7 @@ export function checkVisualElements(
           description: `Tablolarda (${tableCount} adet) dikey kenarlıklar mevcuttur.`,
           ruleExpected: 'Dikey Çizgili',
           actualValue: actualBorderSummary || 'Dikey Çizgili',
+          actualItems,
           fixInstructions: 'Değişiklik gerekmiyor.',
         });
       }
@@ -104,11 +118,13 @@ export function checkVisualElements(
 
     if (tblSizeDist && tblSizeDist.length > 0) {
       const totalItems = sumCounts(tblSizeDist);
-      const violating = tblSizeDist.filter(
-        (it) => Math.abs(it.value - expectedTableSize) > 0.1
-      );
+      const isMatch = (v: number) => Math.abs(v - expectedTableSize) <= 0.1;
+      const violating = tblSizeDist.filter((it) => !isMatch(it.value));
       const violatingCount = sumCounts(violating);
       const actualSummary = formatCountedValues(tblSizeDist, (v) => `${v} pt`, 'adet');
+      const actualItems = buildCountedValueItems(tblSizeDist, (v) => `${v} pt`, 'tablo', {
+        isMatch,
+      });
 
       if (violatingCount > 0) {
         issues.push({
@@ -117,11 +133,12 @@ export function checkVisualElements(
           severity: resolveProportionalSeverity(totalItems, violatingCount, 'warning'),
           title: 'Tablo İçi Yazı Boyutu (Punto) Uyuşmazlığı',
           description:
-            tblSizeDist.length > 1
-              ? `${totalItems} tablodan ${violatingCount} tanesinde yazı boyutu ${expectedTableSize} pt kuralına uymuyor. Algılanan: ${actualSummary}.`
+            actualItems.length > 1
+              ? `${totalItems} tablodan ${violatingCount} tanesinde yazı boyutu ${expectedTableSize} pt kuralına uymuyor.`
               : `Tablo içi metinler ${expectedTableSize} pt olmalıdır. Algılanan: ${actualSummary}.`,
           ruleExpected: `${expectedTableSize} pt`,
           actualValue: actualSummary,
+          actualItems,
           location: 'Tablo Hücreleri',
           fixInstructions: `Word'de: Tablo içeriğini seçip yazı boyutunu ${expectedTableSize} pt olarak ayarlayın.`,
         });
@@ -131,14 +148,25 @@ export function checkVisualElements(
           category: 'visuals',
           severity: 'success',
           title: 'Tablo İçi Yazı Boyutu Uygun',
-          description: `Tablo içi metin boyutu (${actualSummary}) kuraldaki ${expectedTableSize} pt standardına uygundur.`,
+          description:
+            actualItems.length > 1
+              ? `Tablo içi metin boyutu kuraldaki ${expectedTableSize} pt standardına uygundur.`
+              : `Tablo içi metin boyutu (${actualSummary}) kuraldaki ${expectedTableSize} pt standardına uygundur.`,
           ruleExpected: `${expectedTableSize} pt`,
           actualValue: actualSummary,
+          actualItems,
           fixInstructions: 'Değişiklik gerekmiyor.',
         });
       }
     } else if (actualTblSize !== undefined) {
-      if (Math.abs(actualTblSize - expectedTableSize) > 0.1) {
+      const isMatch = (v: number) => Math.abs(v - expectedTableSize) <= 0.1;
+      const actualItems = buildCountedValueItems(
+        [{ value: actualTblSize, count: tableCount }],
+        (v) => `${v} pt`,
+        'tablo',
+        { isMatch }
+      );
+      if (!isMatch(actualTblSize)) {
         issues.push({
           id: 'table_font_size_diff',
           category: 'visuals',
@@ -147,6 +175,7 @@ export function checkVisualElements(
           description: `Tablo içi metinler ${expectedTableSize} pt olmalıdır. Algılanan: ${actualTblSize} pt.`,
           ruleExpected: `${expectedTableSize} pt`,
           actualValue: `${actualTblSize} pt`,
+          actualItems,
           location: 'Tablo Hücreleri',
           fixInstructions: `Word'de: Tablo içeriğini seçip yazı boyutunu ${expectedTableSize} pt olarak ayarlayın.`,
         });
@@ -159,6 +188,7 @@ export function checkVisualElements(
           description: `Tablo içi metin boyutu (${actualTblSize} pt) kuraldaki ${expectedTableSize} pt standardına uygundur.`,
           ruleExpected: `${expectedTableSize} pt`,
           actualValue: `${actualTblSize} pt`,
+          actualItems,
           fixInstructions: 'Değişiklik gerekmiyor.',
         });
       }
@@ -177,11 +207,13 @@ export function checkVisualElements(
     const tblCapSizeDist = detectedTables?.captionSizeDistribution;
     if (tblCapSizeDist && tblCapSizeDist.length > 0) {
       const totalItems = sumCounts(tblCapSizeDist);
-      const violating = tblCapSizeDist.filter(
-        (it) => Math.abs(it.value - expectedTableCaptionSize) > 0.1
-      );
+      const isMatch = (v: number) => Math.abs(v - expectedTableCaptionSize) <= 0.1;
+      const violating = tblCapSizeDist.filter((it) => !isMatch(it.value));
       const violatingCount = sumCounts(violating);
       const actualSummary = formatCountedValues(tblCapSizeDist, (v) => `${v} pt`, 'adet');
+      const actualItems = buildCountedValueItems(tblCapSizeDist, (v) => `${v} pt`, 'adet', {
+        isMatch,
+      });
 
       if (violatingCount > 0) {
         issues.push({
@@ -190,11 +222,12 @@ export function checkVisualElements(
           severity: resolveProportionalSeverity(totalItems, violatingCount, 'warning'),
           title: 'Tablo Başlık Yazı Boyutu Uyuşmazlığı',
           description:
-            tblCapSizeDist.length > 1
-              ? `${totalItems} tablo başlığından ${violatingCount} tanesi ${expectedTableCaptionSize} pt kuralına uymuyor. Algılanan: ${actualSummary}.`
+            actualItems.length > 1
+              ? `${totalItems} tablo başlığından ${violatingCount} tanesi ${expectedTableCaptionSize} pt kuralına uymuyor.`
               : `Tablo başlıkları ${expectedTableCaptionSize} pt olmalıdır. Algılanan: ${actualSummary}.`,
           ruleExpected: `${expectedTableCaptionSize} pt`,
           actualValue: actualSummary,
+          actualItems,
           location: 'Tablo Başlıkları',
           fixInstructions: `Tablo başlıklarının puntosunu ${expectedTableCaptionSize} pt yapın.`,
         });
@@ -204,14 +237,25 @@ export function checkVisualElements(
           category: 'visuals',
           severity: 'success',
           title: 'Tablo Başlık Puntosu Uygun',
-          description: `Tablo başlık puntosu (${actualSummary}) kuraldaki ${expectedTableCaptionSize} pt standardına uygundur.`,
+          description:
+            actualItems.length > 1
+              ? `Tablo başlık puntosu kuraldaki ${expectedTableCaptionSize} pt standardına uygundur.`
+              : `Tablo başlık puntosu (${actualSummary}) kuraldaki ${expectedTableCaptionSize} pt standardına uygundur.`,
           ruleExpected: `${expectedTableCaptionSize} pt`,
           actualValue: actualSummary,
+          actualItems,
           fixInstructions: 'Değişiklik gerekmiyor.',
         });
       }
     } else if (detectedTableCaptionSize !== undefined) {
-      if (Math.abs(detectedTableCaptionSize - expectedTableCaptionSize) > 0.1) {
+      const isMatch = (v: number) => Math.abs(v - expectedTableCaptionSize) <= 0.1;
+      const actualItems = buildCountedValueItems(
+        [{ value: detectedTableCaptionSize, count: 1 }],
+        (v) => `${v} pt`,
+        'adet',
+        { isMatch }
+      );
+      if (!isMatch(detectedTableCaptionSize)) {
         issues.push({
           id: 'table_caption_font_size_diff',
           category: 'visuals',
@@ -220,6 +264,7 @@ export function checkVisualElements(
           description: `Tablo başlıkları ${expectedTableCaptionSize} pt olmalıdır. Algılanan: ${detectedTableCaptionSize} pt.`,
           ruleExpected: `${expectedTableCaptionSize} pt`,
           actualValue: `${detectedTableCaptionSize} pt`,
+          actualItems,
           location: 'Tablo Başlıkları',
           fixInstructions: `Tablo başlıklarının puntosunu ${expectedTableCaptionSize} pt yapın.`,
         });
@@ -232,6 +277,7 @@ export function checkVisualElements(
           description: `Tablo başlık puntosu (${detectedTableCaptionSize} pt) kuraldaki ${expectedTableCaptionSize} pt standardına uygundur.`,
           ruleExpected: `${expectedTableCaptionSize} pt`,
           actualValue: `${detectedTableCaptionSize} pt`,
+          actualItems,
           fixInstructions: 'Değişiklik gerekmiyor.',
         });
       }
@@ -250,11 +296,13 @@ export function checkVisualElements(
     const figCapSizeDist = detectedFigures?.captionSizeDistribution;
     if (figCapSizeDist && figCapSizeDist.length > 0) {
       const totalItems = sumCounts(figCapSizeDist);
-      const violating = figCapSizeDist.filter(
-        (it) => Math.abs(it.value - expectedFigureCaptionSize) > 0.1
-      );
+      const isMatch = (v: number) => Math.abs(v - expectedFigureCaptionSize) <= 0.1;
+      const violating = figCapSizeDist.filter((it) => !isMatch(it.value));
       const violatingCount = sumCounts(violating);
       const actualSummary = formatCountedValues(figCapSizeDist, (v) => `${v} pt`, 'adet');
+      const actualItems = buildCountedValueItems(figCapSizeDist, (v) => `${v} pt`, 'adet', {
+        isMatch,
+      });
 
       if (violatingCount > 0) {
         issues.push({
@@ -263,11 +311,12 @@ export function checkVisualElements(
           severity: resolveProportionalSeverity(totalItems, violatingCount, 'warning'),
           title: 'Şekil Başlık Yazı Boyutu Uyuşmazlığı',
           description:
-            figCapSizeDist.length > 1
-              ? `${totalItems} şekil başlığından ${violatingCount} tanesi ${expectedFigureCaptionSize} pt kuralına uymuyor. Algılanan: ${actualSummary}.`
+            actualItems.length > 1
+              ? `${totalItems} şekil başlığından ${violatingCount} tanesi ${expectedFigureCaptionSize} pt kuralına uymuyor.`
               : `Şekil başlıkları ${expectedFigureCaptionSize} pt olmalıdır. Algılanan: ${actualSummary}.`,
           ruleExpected: `${expectedFigureCaptionSize} pt`,
           actualValue: actualSummary,
+          actualItems,
           location: 'Şekil Başlıkları',
           fixInstructions: `Şekil başlıklarının puntosunu ${expectedFigureCaptionSize} pt yapın.`,
         });
@@ -277,14 +326,25 @@ export function checkVisualElements(
           category: 'visuals',
           severity: 'success',
           title: 'Şekil Başlık Puntosu Uygun',
-          description: `Şekil başlık puntosu (${actualSummary}) kuraldaki ${expectedFigureCaptionSize} pt standardına uygundur.`,
+          description:
+            actualItems.length > 1
+              ? `Şekil başlık puntosu kuraldaki ${expectedFigureCaptionSize} pt standardına uygundur.`
+              : `Şekil başlık puntosu (${actualSummary}) kuraldaki ${expectedFigureCaptionSize} pt standardına uygundur.`,
           ruleExpected: `${expectedFigureCaptionSize} pt`,
           actualValue: actualSummary,
+          actualItems,
           fixInstructions: 'Değişiklik gerekmiyor.',
         });
       }
     } else if (detectedFigureCaptionSize !== undefined) {
-      if (Math.abs(detectedFigureCaptionSize - expectedFigureCaptionSize) > 0.1) {
+      const isMatch = (v: number) => Math.abs(v - expectedFigureCaptionSize) <= 0.1;
+      const actualItems = buildCountedValueItems(
+        [{ value: detectedFigureCaptionSize, count: 1 }],
+        (v) => `${v} pt`,
+        'adet',
+        { isMatch }
+      );
+      if (!isMatch(detectedFigureCaptionSize)) {
         issues.push({
           id: 'figure_caption_font_size_diff',
           category: 'visuals',
@@ -293,6 +353,7 @@ export function checkVisualElements(
           description: `Şekil başlıkları ${expectedFigureCaptionSize} pt olmalıdır. Algılanan: ${detectedFigureCaptionSize} pt.`,
           ruleExpected: `${expectedFigureCaptionSize} pt`,
           actualValue: `${detectedFigureCaptionSize} pt`,
+          actualItems,
           location: 'Şekil Başlıkları',
           fixInstructions: `Şekil başlıklarının puntosunu ${expectedFigureCaptionSize} pt yapın.`,
         });
@@ -305,6 +366,7 @@ export function checkVisualElements(
           description: `Şekil başlık puntosu (${detectedFigureCaptionSize} pt) kuraldaki ${expectedFigureCaptionSize} pt standardına uygundur.`,
           ruleExpected: `${expectedFigureCaptionSize} pt`,
           actualValue: `${detectedFigureCaptionSize} pt`,
+          actualItems,
           fixInstructions: 'Değişiklik gerekmiyor.',
         });
       }
@@ -362,6 +424,11 @@ export function checkVisualElements(
         const wrongBelow = !tableCaptionPosAllowed.includes('below') ? posCounts.below : 0;
         const violatingCount = wrongAbove + wrongBelow + posCounts.missing;
         const actualSummary = formatCountedValues(posItems, (v) => v, 'adet');
+        const actualItems = buildCountedValueItems(posItems, (v) => v, 'adet', {
+          isMatch: (v) =>
+            (v === 'Üstte' && tableCaptionPosAllowed.includes('above')) ||
+            (v === 'Altta' && tableCaptionPosAllowed.includes('below')),
+        });
 
         if (violatingCount > 0) {
           issues.push({
@@ -373,9 +440,13 @@ export function checkVisualElements(
               'warning'
             ),
             title: 'Tablo Başlık Konumu Uyuşmazlığı',
-            description: `${totalChecked} tablodan ${violatingCount} tanesinde tablo başlığı ${expectedPosLabel} kuralına uymuyor (${actualSummary}).`,
+            description:
+              actualItems.length > 1
+                ? `${totalChecked} tablodan ${violatingCount} tanesinde tablo başlığı ${expectedPosLabel} kuralına uymuyor.`
+                : `${totalChecked} tablodan ${violatingCount} tanesinde tablo başlığı ${expectedPosLabel} kuralına uymuyor (${actualSummary}).`,
             ruleExpected: expectedPosLabel,
             actualValue: actualSummary,
+            actualItems,
             location: 'Tablo Başlıkları',
             fixInstructions: `Word'de tüm tablo başlıklarını eksiksiz biçimde tablonun ${
               tableCaptionPosAllowed.includes('above') ? 'üstüne' : 'altına'
@@ -390,11 +461,20 @@ export function checkVisualElements(
             description: `Tablo başlıkları (${totalChecked} adet) ${expectedPosLabel} yer almaktadır.`,
             ruleExpected: expectedPosLabel,
             actualValue: actualSummary || expectedPosLabel,
+            actualItems,
             fixInstructions: 'Değişiklik gerekmiyor.',
           });
         }
       } else if (detectedTblCaption && detectedTblCaption !== 'none') {
         const isOk = tableCaptionPosAllowed.includes(detectedTblCaption);
+        const label =
+          detectedTblCaption === 'below' ? 'Tablonun Altında' : 'Tablonun Üstünde';
+        const actualItems = [
+          {
+            text: isOk ? expectedPosLabel : label,
+            matchState: (isOk ? 'match' : 'mismatch') as 'match' | 'mismatch',
+          },
+        ];
         if (isOk) {
           issues.push({
             id: 'table_caption_pos_ok',
@@ -404,6 +484,7 @@ export function checkVisualElements(
             description: `Tablo başlıkları (${tableCount} adet) ${expectedPosLabel} yer almaktadır.`,
             ruleExpected: expectedPosLabel,
             actualValue: expectedPosLabel,
+            actualItems,
             fixInstructions: 'Değişiklik gerekmiyor.',
           });
         } else {
@@ -412,12 +493,10 @@ export function checkVisualElements(
             category: 'visuals',
             severity: 'warning',
             title: 'Tablo Başlık Konumu Uyuşmazlığı',
-            description: `Tablo başlığı ${expectedPosLabel} olmalıdır. Algılanan: Tablonun ${
-              detectedTblCaption === 'below' ? 'Altında' : 'Üstünde'
-            }.`,
+            description: `Tablo başlığı ${expectedPosLabel} olmalıdır. Algılanan: ${label}.`,
             ruleExpected: expectedPosLabel,
-            actualValue:
-              detectedTblCaption === 'below' ? 'Tablonun Altında' : 'Tablonun Üstünde',
+            actualValue: label,
+            actualItems,
             fixInstructions: `Word'de tablo başlığını tablonun ${
               tableCaptionPosAllowed.includes('above') ? 'üstüne' : 'altına'
             } taşıyın.`,
@@ -478,6 +557,11 @@ export function checkVisualElements(
         const wrongBelow = !figCaptionPosAllowed.includes('below') ? posCounts.below : 0;
         const violatingCount = wrongAbove + wrongBelow + posCounts.missing;
         const actualSummary = formatCountedValues(posItems, (v) => v, 'adet');
+        const actualItems = buildCountedValueItems(posItems, (v) => v, 'adet', {
+          isMatch: (v) =>
+            (v === 'Üstte' && figCaptionPosAllowed.includes('above')) ||
+            (v === 'Altta' && figCaptionPosAllowed.includes('below')),
+        });
 
         if (violatingCount > 0) {
           issues.push({
@@ -489,9 +573,13 @@ export function checkVisualElements(
               'warning'
             ),
             title: 'Şekil Başlık Konumu Uyuşmazlığı',
-            description: `${totalChecked} şekilden ${violatingCount} tanesinde şekil başlığı ${expectedPosLabel} kuralına uymuyor (${actualSummary}).`,
+            description:
+              actualItems.length > 1
+                ? `${totalChecked} şekilden ${violatingCount} tanesinde şekil başlığı ${expectedPosLabel} kuralına uymuyor.`
+                : `${totalChecked} şekilden ${violatingCount} tanesinde şekil başlığı ${expectedPosLabel} kuralına uymuyor (${actualSummary}).`,
             ruleExpected: expectedPosLabel,
             actualValue: actualSummary,
+            actualItems,
             location: 'Şekil Başlıkları',
             fixInstructions: `Word'de tüm şekil başlıklarını eksiksiz biçimde şeklin ${
               figCaptionPosAllowed.includes('below') ? 'altına' : 'üstüne'
@@ -506,11 +594,20 @@ export function checkVisualElements(
             description: `Şekil başlıkları (${totalChecked} adet) ${expectedPosLabel} yer almaktadır.`,
             ruleExpected: expectedPosLabel,
             actualValue: actualSummary || expectedPosLabel,
+            actualItems,
             fixInstructions: 'Değişiklik gerekmiyor.',
           });
         }
       } else if (detectedFigCaption && detectedFigCaption !== 'none') {
         const isOk = figCaptionPosAllowed.includes(detectedFigCaption);
+        const label =
+          detectedFigCaption === 'above' ? 'Şeklin Üstünde' : 'Şeklin Altında';
+        const actualItems = [
+          {
+            text: isOk ? expectedPosLabel : label,
+            matchState: (isOk ? 'match' : 'mismatch') as 'match' | 'mismatch',
+          },
+        ];
         if (isOk) {
           issues.push({
             id: 'fig_caption_pos_ok',
@@ -520,6 +617,7 @@ export function checkVisualElements(
             description: `Şekil başlıkları (${figureCount} adet) ${expectedPosLabel} yer almaktadır.`,
             ruleExpected: expectedPosLabel,
             actualValue: expectedPosLabel,
+            actualItems,
             fixInstructions: 'Değişiklik gerekmiyor.',
           });
         } else {
@@ -528,12 +626,10 @@ export function checkVisualElements(
             category: 'visuals',
             severity: 'warning',
             title: 'Şekil Başlık Konumu Uyuşmazlığı',
-            description: `Şekil başlığı ${expectedPosLabel} olmalıdır. Algılanan: Şeklin ${
-              detectedFigCaption === 'above' ? 'Üstünde' : 'Altında'
-            }.`,
+            description: `Şekil başlığı ${expectedPosLabel} olmalıdır. Algılanan: ${label}.`,
             ruleExpected: expectedPosLabel,
-            actualValue:
-              detectedFigCaption === 'above' ? 'Şeklin Üstünde' : 'Şeklin Altında',
+            actualValue: label,
+            actualItems,
             fixInstructions: `Word'de görsel/şekil başlığını şeklin ${
               figCaptionPosAllowed.includes('below') ? 'altına' : 'üstüne'
             } taşıyın.`,

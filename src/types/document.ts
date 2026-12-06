@@ -142,6 +142,11 @@ export type IssueCategory =
   | 'visuals'
   | 'content';
 
+export interface DetectedValueListItem {
+  text: string;
+  matchState?: 'match' | 'mismatch' | 'neutral';
+}
+
 export interface AuditIssue {
   id: string;
   category: IssueCategory;
@@ -150,6 +155,7 @@ export interface AuditIssue {
   description: string;
   ruleExpected: string;
   actualValue: string;
+  actualItems?: DetectedValueListItem[];
   location?: string;
   fixInstructions: string;
 }

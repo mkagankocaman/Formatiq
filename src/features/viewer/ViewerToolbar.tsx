@@ -30,7 +30,7 @@ export interface ViewerToolbarProps {
 const iconBtnClass =
   'inline-flex items-center justify-center rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-200/75 dark:hover:bg-[#232D3F] hover:text-slate-900 dark:hover:text-white transition-colors disabled:opacity-40 disabled:pointer-events-none shrink-0 cursor-pointer';
 
-export const ViewerToolbar: React.FC<ViewerToolbarProps> = ({
+const ViewerToolbarComponent: React.FC<ViewerToolbarProps> = ({
   currentPage,
   totalPages,
   zoomPercent,
@@ -225,3 +225,6 @@ export const ViewerToolbar: React.FC<ViewerToolbarProps> = ({
     </div>
   );
 };
+
+export const ViewerToolbar = React.memo(ViewerToolbarComponent);
+ViewerToolbar.displayName = 'ViewerToolbar';

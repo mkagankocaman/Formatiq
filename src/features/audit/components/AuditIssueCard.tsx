@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { XCircle, AlertTriangle, CheckCircle2, Info, ChevronRight } from 'lucide-react';
 import { AuditIssue } from '../../../types/document';
+import { resolveDetectedItemStyle } from './MetricsComparison';
 
 export const CATEGORY_LABELS: Record<string, string> = {
   margins: '01 · Sayfa Yapısı ve Boşluklar',
@@ -18,6 +19,7 @@ export interface AuditIssueCardProps {
 export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue }) => {
   const [expanded, setExpanded] = useState(false);
   const canExpand = issue.severity !== 'success' && Boolean(issue.fixInstructions);
+  const hasMultiActualItems = Boolean(issue.actualItems && issue.actualItems.length > 1);
 
   return (
     <div className="bg-white dark:bg-zinc-950 transition-colors hover:bg-zinc-50/70 dark:hover:bg-zinc-900/40">
@@ -56,21 +58,29 @@ export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue }) => {
             {/* Inline Expected vs Actual pill */}
             {issue.severity !== 'success' && (
               <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono tabular-nums shrink-0">
-                <span className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border border-zinc-200/80 dark:border-zinc-800 break-all">
-                  {issue.ruleExpected}
-                </span>
-                <span className="text-zinc-400">→</span>
-                <span
-                  className={`px-1.5 py-0.5 rounded border break-all ${
-                    issue.severity === 'critical'
-                      ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-900/50'
-                      : issue.severity === 'warning'
-                      ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200/80 dark:border-amber-900/50'
-                      : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border-zinc-200/80 dark:border-zinc-800'
-                  }`}
-                >
-                  {issue.actualValue}
-                </span>
+                {hasMultiActualItems ? (
+                  <span className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border border-zinc-200/80 dark:border-zinc-800 break-words">
+                    Hedef: {issue.ruleExpected}
+                  </span>
+                ) : (
+                  <>
+                    <span className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border border-zinc-200/80 dark:border-zinc-800 break-words">
+                      {issue.ruleExpected}
+                    </span>
+                    <span className="text-zinc-400">→</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded border break-words ${
+                        issue.severity === 'critical'
+                          ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-900/50'
+                          : issue.severity === 'warning'
+                          ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200/80 dark:border-amber-900/50'
+                          : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border-zinc-200/80 dark:border-zinc-800'
+                      }`}
+                    >
+                      {issue.actualValue}
+                    </span>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -78,6 +88,26 @@ export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue }) => {
           <p className="text-[13px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
             {issue.description}
           </p>
+
+          {hasMultiActualItems && issue.actualItems && (
+            <ul className="mt-1.5 space-y-1 rounded-md bg-zinc-50/80 dark:bg-zinc-900/50 border border-zinc-200/70 dark:border-zinc-800/80 px-2.5 py-2 font-mono text-xs tabular-nums">
+              {issue.actualItems.map((entry, idx) => {
+                const { dotClass, textClass } = resolveDetectedItemStyle(
+                  entry.matchState,
+                  issue.severity === 'critical'
+                );
+                return (
+                  <li key={`${entry.text}-${idx}`} className="flex items-start gap-2 leading-relaxed">
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 mt-1.5 ${dotClass}`}
+                      aria-hidden="true"
+                    />
+                    <span className={`break-words ${textClass}`}>{entry.text}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
 
           {issue.location && issue.severity !== 'success' && (
             <p className="text-xs text-zinc-400 dark:text-zinc-500 break-words">

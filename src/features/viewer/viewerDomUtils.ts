@@ -3,8 +3,17 @@ export const SCROLL_TARGET_SELECTOR =
 
 export const VIEWER_PAGE_GAP_PX = 14;
 export const VIEWER_CONTAINER_PADDING_PX = 16;
+export const ZOOM_ACTIVE_ATTR = 'data-formatiq-zoom-active';
 
 const ZOOM_LAYOUT_STYLE_ATTR = 'data-formatiq-zoom-layout';
+
+export interface PageBaseDimensions {
+  widthPx: number;
+  heightPx: number;
+}
+
+// Cache unscaled base dimensions per `.page-box` element so animation/pinch frames perform 0 layout reads.
+const pageBaseDimensionsCache = new WeakMap<HTMLElement, PageBaseDimensions>();
 
 /**
  * Check whether an element is an active top-level page box rather than an `[inert]`
@@ -40,11 +49,10 @@ function queryActivePageBoxes(searchRoot: ParentNode, pageNumber?: number): HTML
 }
 
 /**
- * Count active top-level paginated page boxes inside `root` (or nested ShadowRoot),
- * returning at least `1` when none are mounted yet.
+ * Return active top-level paginated page boxes inside `root` (or nested ShadowRoot).
  */
-export function countActivePageBoxes(root: ParentNode | null): number {
-  if (!root) return 1;
+export function getActivePageBoxes(root: ParentNode | null): HTMLElement[] {
+  if (!root) return [];
 
   const shadow = getPaginatedShadowRoot(root);
   const searchRoots: ParentNode[] = shadow ? [shadow, root] : [root];
@@ -52,18 +60,27 @@ export function countActivePageBoxes(root: ParentNode | null): number {
   for (const searchRoot of searchRoots) {
     const pages = queryActivePageBoxes(searchRoot);
     if (pages.length > 0) {
-      return pages.length;
+      return pages;
     }
   }
 
-  return 1;
+  return [];
+}
+
+/**
+ * Count active top-level paginated page boxes inside `root` (or nested ShadowRoot),
+ * returning at least `1` when none are mounted yet.
+ */
+export function countActivePageBoxes(root: ParentNode | null): number {
+  const pages = getActivePageBoxes(root);
+  return pages.length > 0 ? pages.length : 1;
 }
 
 /**
  * Inject ShadowDOM CSS ensuring `#pagination-container` / `.page-container`
  * expands to `width: max-content` (while at least `100%`) with `safe center`,
- * constant unscaled gap (`14px`) & padding (`16px`), and geometric top-left scaling
- * without CSS `will-change: transform` rasterization blur at rest.
+ * constant unscaled gap (`14px`) & padding (`16px`), opaque white page surfaces,
+ * and GPU layer promotion strictly limited to `[data-formatiq-zoom-active="true"]` pages.
  */
 export function ensureShadowZoomLayoutStyle(shadow: ShadowRoot | null): void {
   if (!shadow) return;
@@ -90,7 +107,18 @@ export function ensureShadowZoomLayoutStyle(shadow: ShadowRoot | null): void {
     '  margin-left: 0 !important;',
     '  flex-shrink: 0 !important;',
     '  transform-origin: top left !important;',
+    '  background-color: #ffffff !important;',
+    '}',
+    `.rdv-document-html:not([inert]) .page-box:not([${ZOOM_ACTIVE_ATTR}="true"]),`,
+    `.rdv-document-html:not([inert]) #pagination-container > [data-page-number]:not([${ZOOM_ACTIVE_ATTR}="true"]),`,
+    `.rdv-document-html:not([inert]) .page-container > [data-page-number]:not([${ZOOM_ACTIVE_ATTR}="true"]) {`,
     '  will-change: auto !important;',
+    '}',
+    `.rdv-document-html:not([inert]) .page-box[${ZOOM_ACTIVE_ATTR}="true"],`,
+    `.rdv-document-html:not([inert]) #pagination-container > [data-page-number][${ZOOM_ACTIVE_ATTR}="true"],`,
+    `.rdv-document-html:not([inert]) .page-container > [data-page-number][${ZOOM_ACTIVE_ATTR}="true"] {`,
+    '  will-change: transform !important;',
+    '  backface-visibility: hidden;',
     '}',
   ].join('\n');
 
@@ -108,44 +136,149 @@ function parseDimensionToPx(raw: string): number {
 }
 
 /**
+ * Resolve and cache the unscaled CSS pixel dimensions of a `.page-box` element
+ * in a `WeakMap` so subsequent zoom frames perform zero `offsetWidth`/`offsetHeight` reads.
+ */
+export function resolvePageBaseDimensions(pageEl: HTMLElement): PageBaseDimensions {
+  const cached = pageBaseDimensionsCache.get(pageEl);
+  if (cached && cached.widthPx > 0 && cached.heightPx > 0) {
+    return cached;
+  }
+
+  const rawWidth = pageEl.offsetWidth;
+  const rawHeight = pageEl.offsetHeight;
+  const widthPx = rawWidth > 0 ? rawWidth : parseDimensionToPx(pageEl.style?.width || '');
+  const heightPx = rawHeight > 0 ? rawHeight : parseDimensionToPx(pageEl.style?.height || '');
+
+  const dims: PageBaseDimensions = { widthPx, heightPx };
+  if (widthPx > 0 && heightPx > 0) {
+    pageBaseDimensionsCache.set(pageEl, dims);
+  }
+  return dims;
+}
+
+/**
+ * Promote only the visible neighborhood `[anchorIndex - radius, anchorIndex + radius]`
+ * (at most `2 * radius + 1`, default 3) pages onto GPU transform layers during active zoom.
+ */
+export function setZoomActivePages(
+  pages: readonly HTMLElement[],
+  anchorIndex: number,
+  radius: number = 1
+): void {
+  if (pages.length === 0) return;
+
+  const safeRadius = Math.max(0, Math.floor(radius));
+  const clampedAnchor = Math.min(pages.length - 1, Math.max(0, Math.floor(anchorIndex)));
+  const minIdx = clampedAnchor - safeRadius;
+  const maxIdx = clampedAnchor + safeRadius;
+
+  for (let i = 0; i < pages.length; i += 1) {
+    const pageEl = pages[i];
+    if (i >= minIdx && i <= maxIdx) {
+      if (pageEl.getAttribute?.(ZOOM_ACTIVE_ATTR) !== 'true') {
+        pageEl.setAttribute?.(ZOOM_ACTIVE_ATTR, 'true');
+      }
+    } else if (pageEl.hasAttribute?.(ZOOM_ACTIVE_ATTR)) {
+      pageEl.removeAttribute?.(ZOOM_ACTIVE_ATTR);
+    }
+  }
+}
+
+/**
+ * Clear `data-formatiq-zoom-active` from all pre-resolved pages or active pages under `root`
+ * when a zoom gesture settles so GPU tile memory is immediately released.
+ */
+export function clearZoomActivePages(
+  pagesOrRoot: readonly HTMLElement[] | ParentNode | null
+): void {
+  if (!pagesOrRoot) return;
+
+  const pages = Array.isArray(pagesOrRoot)
+    ? (pagesOrRoot as readonly HTMLElement[])
+    : getActivePageBoxes(pagesOrRoot as ParentNode);
+
+  for (const pageEl of pages) {
+    if (pageEl.hasAttribute?.(ZOOM_ACTIVE_ATTR)) {
+      pageEl.removeAttribute?.(ZOOM_ACTIVE_ATTR);
+    }
+  }
+}
+
+/**
+ * Apply 2D `transform: scale(...)` and compensating `margin-right`/`margin-bottom`
+ * directly to a pre-resolved list of active page boxes using `WeakMap`-cached dimensions.
+ */
+export function scalePageBoxes(pages: readonly HTMLElement[], scale: number): void {
+  if (!Number.isFinite(scale) || scale <= 0 || pages.length === 0) return;
+
+  const isIdentity = Math.abs(scale - 1) < 1e-4;
+  const deltaScale = isIdentity ? 0 : scale - 1;
+
+  for (const pageEl of pages) {
+    const { widthPx: baseWidthPx, heightPx: baseHeightPx } = resolvePageBaseDimensions(pageEl);
+
+    pageEl.style.zoom = '';
+    pageEl.style.transformOrigin = 'top left';
+    pageEl.style.transform = isIdentity ? '' : `scale(${scale})`;
+
+    if (baseWidthPx > 0) {
+      pageEl.style.setProperty('margin-right', `${baseWidthPx * deltaScale}px`, 'important');
+    }
+    if (baseHeightPx > 0) {
+      pageEl.style.setProperty('margin-bottom', `${baseHeightPx * deltaScale}px`, 'important');
+    }
+  }
+}
+
+/**
  * Scale active paginated page boxes geometrically with 2D `transform: scale(...)`
  * and compensating `margin-right` / `margin-bottom`, clearing CSS `zoom` so the
  * browser never re-runs HarfBuzz font hinting or line wrapping during zoom.
  */
-export function applyGeometricPageScale(root: ParentNode | null, scale: number): void {
-  if (!root || !Number.isFinite(scale) || scale <= 0) return;
+export function applyGeometricPageScale(
+  root: ParentNode | null,
+  scale: number,
+  preResolvedPages?: readonly HTMLElement[]
+): void {
+  if (!Number.isFinite(scale) || scale <= 0) return;
 
-  const shadow = getPaginatedShadowRoot(root);
-  const searchRoots: ParentNode[] = shadow ? [shadow, root] : [root];
-  const isIdentity = Math.abs(scale - 1) < 1e-4;
-  const deltaScale = isIdentity ? 0 : scale - 1;
+  const pageElements = preResolvedPages ?? getActivePageBoxes(root);
+  if (pageElements.length === 0) return;
 
-  for (const searchRoot of searchRoots) {
-    const pageElements = queryActivePageBoxes(searchRoot);
-    if (pageElements.length === 0) continue;
+  scalePageBoxes(pageElements, scale);
+}
 
-    for (const pageEl of pageElements) {
-      const baseWidthPx =
-        pageEl.offsetWidth > 0 ? pageEl.offsetWidth : parseDimensionToPx(pageEl.style.width || '');
-      const baseHeightPx =
-        pageEl.offsetHeight > 0
-          ? pageEl.offsetHeight
-          : parseDimensionToPx(pageEl.style.height || '');
+/**
+ * Find the active page box from a pre-resolved list containing `focalClientY`,
+ * or the closest page vertically when `focalClientY` lies in an inter-page gap.
+ */
+export function findAnchorPageFromList(
+  candidates: readonly HTMLElement[],
+  focalClientY: number
+): HTMLElement | null {
+  let closestPage: HTMLElement | null = null;
+  let closestDistance = Number.POSITIVE_INFINITY;
 
-      pageEl.style.zoom = '';
-      pageEl.style.transformOrigin = 'top left';
-      pageEl.style.transform = isIdentity ? '' : `scale(${scale})`;
+  for (const candidate of candidates) {
+    const rect = candidate.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
 
-      if (baseWidthPx > 0) {
-        pageEl.style.setProperty('margin-right', `${baseWidthPx * deltaScale}px`, 'important');
-      }
-      if (baseHeightPx > 0) {
-        pageEl.style.setProperty('margin-bottom', `${baseHeightPx * deltaScale}px`, 'important');
-      }
+    if (focalClientY >= rect.top && focalClientY <= rect.bottom) {
+      return candidate;
     }
 
-    return;
+    const distance = Math.min(
+      Math.abs(focalClientY - rect.top),
+      Math.abs(focalClientY - rect.bottom)
+    );
+    if (distance < closestDistance) {
+      closestDistance = distance;
+      closestPage = candidate;
+    }
   }
+
+  return closestPage;
 }
 
 /**
@@ -156,39 +289,9 @@ export function findAnchorPageElement(
   root: ParentNode | null,
   focalClientY: number
 ): HTMLElement | null {
-  if (!root) return null;
-
-  const shadow = getPaginatedShadowRoot(root);
-  const searchRoots: ParentNode[] = shadow ? [shadow, root] : [root];
-
-  let closestPage: HTMLElement | null = null;
-  let closestDistance = Number.POSITIVE_INFINITY;
-
-  for (const searchRoot of searchRoots) {
-    const candidates = queryActivePageBoxes(searchRoot);
-    for (const candidate of candidates) {
-      const rect = candidate.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) continue;
-
-      if (focalClientY >= rect.top && focalClientY <= rect.bottom) {
-        return candidate;
-      }
-
-      const distance = Math.min(
-        Math.abs(focalClientY - rect.top),
-        Math.abs(focalClientY - rect.bottom)
-      );
-      if (distance < closestDistance) {
-        closestDistance = distance;
-        closestPage = candidate;
-      }
-    }
-    if (closestPage) {
-      return closestPage;
-    }
-  }
-
-  return closestPage;
+  const candidates = getActivePageBoxes(root);
+  if (candidates.length === 0) return null;
+  return findAnchorPageFromList(candidates, focalClientY);
 }
 
 export interface PageAnchoredScrollInput {
@@ -238,87 +341,65 @@ export function computePageAnchoredScrollTarget(input: PageAnchoredScrollInput):
   };
 }
 
-export interface PreviewTransformInput {
-  scaleRatio: number;
-  contentWidth: number;
-  contentHeight: number;
+export interface DirectZoomScrollInput {
+  scale: number;
+  anchorIndex?: number;
+  pageCount?: number;
+  pageGapPx: number;
+  containerPaddingPx: number;
   clientWidth: number;
   clientHeight: number;
-  baseScrollLeft: number;
-  baseScrollTop: number;
-  localFocalX: number;
-  localFocalY: number;
+  maxPageWidthPx: number;
+  sumHeightBeforeAnchorPx: number;
+  totalUnscaledHeightPx: number;
+  anchorPageWidthPx: number;
+  anchorPageHeightPx: number;
+  normX: number;
+  normY: number;
   targetViewX: number;
   targetViewY: number;
-  pageIndex?: number;
-  pageCount?: number;
-  pageGapPx?: number;
-  containerPaddingPx?: number;
 }
 
 /**
- * Compute GPU compositor `translate3d(tx, ty, 0) scale(r)` (`transform-origin: 0 0`)
- * accounting for constant unscaled inter-page gaps and container padding so settling
- * to crisp `style.zoom` produces zero visual jump or vibration.
+ * Analytically compute exact `.rdv-pages` `scrollLeft` and `scrollTop` in O(1)
+ * with zero DOM queries or `getBoundingClientRect()` reads during zoom frames.
+ * Accounts for `#pagination-container` (`box-sizing: border-box`, `width: max-content`,
+ * `min-width: 100%`, `align-items: safe center`, constant `gap` and `padding`).
  */
-export function computeZoomPreviewTransform(input: PreviewTransformInput): {
-  tx: number;
-  ty: number;
-  scale: number;
+export function computeDirectZoomScrollTarget(input: DirectZoomScrollInput): {
+  scrollLeft: number;
+  scrollTop: number;
 } {
-  const r = input.scaleRatio;
-  const containerPaddingPx = input.containerPaddingPx ?? 0;
+  const safeScale = Number.isFinite(input.scale) && input.scale > 0 ? input.scale : 1;
   const pageCount = Math.max(1, Math.floor(input.pageCount ?? 1));
-  const pageIndex = Math.max(0, Math.floor(input.pageIndex ?? 0));
-  const pageGapPx =
-    input.pageGapPx ?? (input.pageCount !== undefined ? VIEWER_PAGE_GAP_PX : 0);
+  const anchorIndex = Math.min(pageCount - 1, Math.max(0, Math.floor(input.anchorIndex ?? 0)));
 
-  // Vertical: top padding + preceding inter-page gaps remain visually constant (`16px` / `14px`)
-  const unscaledTop = containerPaddingPx + pageIndex * pageGapPx;
-  const totalUnscaledH = 2 * containerPaddingPx + Math.max(0, pageCount - 1) * pageGapPx;
-  const scaledPagesH = Math.max(0, input.contentHeight - totalUnscaledH) * r;
-  const postCommitH = totalUnscaledH + scaledPagesH;
+  // Horizontal: centered narrow pages vs wide scrolling container
+  const maxScaledPageWidth = input.maxPageWidthPx * safeScale;
+  const contentWidth = maxScaledPageWidth + 2 * input.containerPaddingPx;
+  const scrollWidth = Math.max(input.clientWidth, contentWidth);
+  const innerWidth = Math.max(0, scrollWidth - 2 * input.containerPaddingPx);
+  const anchorWidthPx = input.anchorPageWidthPx * safeScale;
+  const pageLeftPx =
+    input.containerPaddingPx + Math.max(0, (innerWidth - anchorWidthPx) / 2);
+  const focalContentX = pageLeftPx + input.normX * anchorWidthPx;
+  const maxScrollLeft = Math.max(0, scrollWidth - input.clientWidth);
+  const scrollLeft = Math.min(maxScrollLeft, Math.max(0, focalContentX - input.targetViewX));
 
-  let ty =
-    input.baseScrollTop +
-    input.targetViewY -
-    unscaledTop -
-    (input.localFocalY - unscaledTop) * r;
+  // Vertical: constant unscaled padding + preceding gaps + scaled preceding page heights
+  const unscaledTopOffsetPx = input.containerPaddingPx + anchorIndex * input.pageGapPx;
+  const totalFixedHeightPx =
+    2 * input.containerPaddingPx + Math.max(0, pageCount - 1) * input.pageGapPx;
+  const anchorTopPx = unscaledTopOffsetPx + input.sumHeightBeforeAnchorPx * safeScale;
+  const focalContentY = anchorTopPx + input.normY * input.anchorPageHeightPx * safeScale;
+  const scrollHeight = Math.max(
+    input.clientHeight,
+    totalFixedHeightPx + input.totalUnscaledHeightPx * safeScale
+  );
+  const maxScrollTop = Math.max(0, scrollHeight - input.clientHeight);
+  const scrollTop = Math.min(maxScrollTop, Math.max(0, focalContentY - input.targetViewY));
 
-  if (postCommitH <= input.clientHeight) {
-    ty = input.baseScrollTop;
-  } else {
-    const minTy = input.baseScrollTop + input.clientHeight - postCommitH;
-    const maxTy = input.baseScrollTop;
-    ty = Math.min(maxTy, Math.max(minTy, ty));
-  }
-
-  // Horizontal: keep centered sheets dead-center and overflowing sheets pinned to focal X
-  const totalUnscaledW = 2 * containerPaddingPx;
-  const scaledContentW =
-    totalUnscaledW + Math.max(0, input.contentWidth - totalUnscaledW) * r;
-
-  let tx: number;
-  if (scaledContentW <= input.clientWidth) {
-    const visualW =
-      input.contentWidth > input.clientWidth && containerPaddingPx > 0
-        ? scaledContentW
-        : input.contentWidth * r;
-    tx = input.baseScrollLeft + (input.clientWidth - visualW) / 2;
-  } else {
-    const rawTx =
-      input.contentWidth > input.clientWidth && containerPaddingPx > 0
-        ? input.baseScrollLeft +
-          input.targetViewX -
-          containerPaddingPx -
-          (input.localFocalX - containerPaddingPx) * r
-        : input.baseScrollLeft + input.targetViewX - input.localFocalX * r;
-    const minTx = input.baseScrollLeft + input.clientWidth - scaledContentW;
-    const maxTx = input.baseScrollLeft;
-    tx = Math.min(maxTx, Math.max(minTx, rawTx));
-  }
-
-  return { tx, ty, scale: r };
+  return { scrollLeft, scrollTop };
 }
 
 export interface ProgrammaticPageLock {

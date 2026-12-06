@@ -5,7 +5,11 @@ import {
   RuleExactMinMax,
   ValueCountItem,
 } from '../../types/document';
-import { formatCountedValues, resolveProportionalSeverity } from './distributionFormatter';
+import {
+  buildCountedValueItems,
+  formatCountedValues,
+  resolveProportionalSeverity,
+} from './distributionFormatter';
 
 function sumCounts<T extends string | number>(items: ValueCountItem<T>[]): number {
   return items.reduce((acc, it) => acc + it.count, 0);
@@ -71,8 +75,18 @@ function evaluateMarginMetric(config: MarginCheckConfig, issues: AuditIssue[]): 
   const formattedAll = formatCountedValues(items, (v) => `${v} mm`, 'bölüm');
 
   if (expected !== null && expected !== undefined) {
-    const violating = items.filter((it) => Math.abs(it.value - expected) > toleranceMm);
+    const isMatch = (v: number) => Math.abs(v - expected) <= toleranceMm;
+    const violating = items.filter((it) => !isMatch(it.value));
     const violatingCount = sumCounts(violating);
+    const actualItems = buildCountedValueItems(
+      items,
+      (v) =>
+        items.length === 1 && includeCmInExact
+          ? `${v} mm (${(v / 10).toFixed(1)} cm)`
+          : `${v} mm`,
+      'bölüm',
+      { isMatch }
+    );
 
     if (violatingCount > 0) {
       const severity = resolveProportionalSeverity(totalSections, violatingCount, majoritySeverity);
@@ -86,10 +100,10 @@ function evaluateMarginMetric(config: MarginCheckConfig, issues: AuditIssue[]): 
           ? `${items[0].value} mm (${(items[0].value / 10).toFixed(1)} cm)`
           : `${items[0].value} mm`;
       const description =
-        items.length > 1
+        actualItems.length > 1
           ? `${totalSections} bölümden ${violatingCount} tanesinde ${labelLower} ${expected} mm (${(
               expected / 10
-            ).toFixed(1)} cm) kuralına uymuyor. Algılanan: ${formattedAll}.`
+            ).toFixed(1)} cm) kuralına uymuyor.`
           : `Belirlenen kurala göre ${labelLower} ${expected} mm (${(expected / 10).toFixed(
               1
             )} cm) olmalıdır. Algılanan: ${items[0].value} mm.`;
@@ -102,6 +116,7 @@ function evaluateMarginMetric(config: MarginCheckConfig, issues: AuditIssue[]): 
         description,
         ruleExpected: expectedStr,
         actualValue: actualStr,
+        actualItems,
         location: formatSectionLocation(violating, location),
         fixInstructions: exactFixBuilder(expected),
       });
@@ -111,21 +126,27 @@ function evaluateMarginMetric(config: MarginCheckConfig, issues: AuditIssue[]): 
         category: 'margins',
         severity: 'success',
         title: titleOk,
-        description: `${
-          labelLower.charAt(0).toUpperCase() + labelLower.slice(1)
-        } (${formattedAll}) kural standardı olan ${expected} mm ile uyumludur.`,
+        description:
+          actualItems.length > 1
+            ? `${
+                labelLower.charAt(0).toUpperCase() + labelLower.slice(1)
+              } kural standardı olan ${expected} mm ile uyumludur.`
+            : `${
+                labelLower.charAt(0).toUpperCase() + labelLower.slice(1)
+              } (${formattedAll}) kural standardı olan ${expected} mm ile uyumludur.`,
         ruleExpected: `${expected} mm`,
         actualValue: formattedAll,
+        actualItems,
         fixInstructions: 'Değişiklik gerekmiyor.',
       });
     }
   } else if (rangeErrorId && (minVal != null || maxVal != null)) {
-    const violating = items.filter(
-      (it) =>
-        (minVal != null && it.value < minVal - toleranceMm) ||
-        (maxVal != null && it.value > maxVal + toleranceMm)
-    );
+    const isMatch = (v: number) =>
+      (minVal == null || v >= minVal - toleranceMm) &&
+      (maxVal == null || v <= maxVal + toleranceMm);
+    const violating = items.filter((it) => !isMatch(it.value));
     const violatingCount = sumCounts(violating);
+    const actualItems = buildCountedValueItems(items, (v) => `${v} mm`, 'bölüm', { isMatch });
     const expRange =
       minVal != null && maxVal != null
         ? `${minVal} - ${maxVal} mm`
@@ -136,8 +157,8 @@ function evaluateMarginMetric(config: MarginCheckConfig, issues: AuditIssue[]): 
     if (violatingCount > 0) {
       const severity = resolveProportionalSeverity(totalSections, violatingCount, majoritySeverity);
       const description =
-        items.length > 1
-          ? `${totalSections} bölümden ${violatingCount} tanesinde ${labelLower} ${expRange} aralığı dışındadır. Algılanan: ${formattedAll}.`
+        actualItems.length > 1
+          ? `${totalSections} bölümden ${violatingCount} tanesinde ${labelLower} ${expRange} aralığı dışındadır.`
           : `${
               labelLower.charAt(0).toUpperCase() + labelLower.slice(1)
             } ${expRange} olmalıdır. Algılanan: ${items[0].value} mm.`;
@@ -150,6 +171,7 @@ function evaluateMarginMetric(config: MarginCheckConfig, issues: AuditIssue[]): 
         description,
         ruleExpected: expRange,
         actualValue: formattedAll,
+        actualItems,
         location: formatSectionLocation(violating, location),
         fixInstructions: rangeFixBuilder
           ? rangeFixBuilder(expRange)
@@ -161,11 +183,17 @@ function evaluateMarginMetric(config: MarginCheckConfig, issues: AuditIssue[]): 
         category: 'margins',
         severity: 'success',
         title: titleOk,
-        description: `${
-          labelLower.charAt(0).toUpperCase() + labelLower.slice(1)
-        } (${formattedAll}) belirlenen aralığa uygundur.`,
+        description:
+          actualItems.length > 1
+            ? `${
+                labelLower.charAt(0).toUpperCase() + labelLower.slice(1)
+              } belirlenen aralığa uygundur.`
+            : `${
+                labelLower.charAt(0).toUpperCase() + labelLower.slice(1)
+              } (${formattedAll}) belirlenen aralığa uygundur.`,
         ruleExpected: expRange,
         actualValue: formattedAll,
+        actualItems,
         fixInstructions: 'Değişiklik gerekmiyor.',
       });
     }
@@ -207,11 +235,14 @@ export function checkPageMargins(
         ? sectionDist.paperSizes
         : [{ value: detectedPaper, count: 1 }];
     const totalSections = sumCounts(paperItems);
-    const violating = paperItems.filter(
-      (it) => !allowedPaper.some((p) => p.toLowerCase() === it.value.toLowerCase())
-    );
+    const isPaperMatch = (v: string) =>
+      allowedPaper.some((p) => p.toLowerCase() === v.toLowerCase());
+    const violating = paperItems.filter((it) => !isPaperMatch(it.value));
     const violatingCount = sumCounts(violating);
     const formattedAll = formatCountedValues(paperItems, (v) => v, 'bölüm');
+    const actualItems = buildCountedValueItems(paperItems, (v) => v, 'bölüm', {
+      isMatch: isPaperMatch,
+    });
 
     if (violatingCount === 0) {
       issues.push({
@@ -219,9 +250,13 @@ export function checkPageMargins(
         category: 'margins',
         severity: 'success',
         title: 'Kağıt Boyutu Uygunluğu',
-        description: `Belge kağıt boyutu (${formattedAll}) kural standardına [${allowedPaper.join(', ')}] uygundur.`,
+        description:
+          actualItems.length > 1
+            ? `Belge kağıt boyutu kural standardına [${allowedPaper.join(', ')}] uygundur.`
+            : `Belge kağıt boyutu (${formattedAll}) kural standardına [${allowedPaper.join(', ')}] uygundur.`,
         ruleExpected: allowedPaper.join(', '),
         actualValue: formattedAll,
+        actualItems,
         fixInstructions: 'Değişiklik gerekmiyor.',
       });
     } else {
@@ -232,15 +267,16 @@ export function checkPageMargins(
         severity,
         title: 'Kağıt Boyutu Uyuşmazlığı',
         description:
-          paperItems.length > 1
+          actualItems.length > 1
             ? `${totalSections} bölümden ${violatingCount} tanesinde [${allowedPaper.join(
                 ', '
-              )}] dışı kağıt boyutu tespit edildi. Algılanan: ${formattedAll}.`
+              )}] dışı kağıt boyutu tespit edildi.`
             : `Belirlenen kural [${allowedPaper.join(
                 ', '
               )}] kağıt boyutunu zorunlu kılmaktadır. Algılanan boyut: ${formattedAll}.`,
         ruleExpected: allowedPaper.join(', '),
         actualValue: formattedAll,
+        actualItems,
         location: formatSectionLocation(violating, 'Sayfa Yapısı'),
         fixInstructions: `Word'de: Düzen (Layout) > Boyut (Size) > ${allowedPaper[0]} seçeneğini belirleyin.`,
       });
@@ -261,11 +297,13 @@ export function checkPageMargins(
         ? sectionDist.orientations
         : [{ value: detectedOrient, count: 1 }];
     const totalSections = sumCounts(orientItems);
-    const violating = orientItems.filter(
-      (it) => !allowedOrients.includes(it.value.toLowerCase())
-    );
+    const isOrientMatch = (v: string) => allowedOrients.includes(v.toLowerCase());
+    const violating = orientItems.filter((it) => !isOrientMatch(it.value));
     const violatingCount = sumCounts(violating);
     const formattedAll = formatCountedValues(orientItems, formatOrientLabel, 'bölüm');
+    const actualItems = buildCountedValueItems(orientItems, formatOrientLabel, 'bölüm', {
+      isMatch: isOrientMatch,
+    });
 
     if (violatingCount === 0) {
       issues.push({
@@ -273,9 +311,13 @@ export function checkPageMargins(
         category: 'margins',
         severity: 'success',
         title: 'Sayfa Yönelimi Uygun',
-        description: `Sayfa yönelimi (${formattedAll}) kural standardı ile eşleşmektedir.`,
+        description:
+          actualItems.length > 1
+            ? `Sayfa yönelimi kural standardı ile eşleşmektedir.`
+            : `Sayfa yönelimi (${formattedAll}) kural standardı ile eşleşmektedir.`,
         ruleExpected: orientLabel,
         actualValue: formattedAll,
+        actualItems,
         fixInstructions: 'Değişiklik gerekmiyor.',
       });
     } else {
@@ -286,11 +328,12 @@ export function checkPageMargins(
         severity,
         title: 'Sayfa Yönelimi Uyuşmazlığı',
         description:
-          orientItems.length > 1
-            ? `${totalSections} bölümden ${violatingCount} tanesinde ${orientLabel} kuralı ihlal edildi. Algılanan: ${formattedAll}.`
+          actualItems.length > 1
+            ? `${totalSections} bölümden ${violatingCount} tanesinde ${orientLabel} kuralı ihlal edildi.`
             : `Belirlenen kural ${orientLabel} sayfa yönelimini şart koşmaktadır. Algılanan yönelim: ${formattedAll}.`,
         ruleExpected: orientLabel,
         actualValue: formattedAll,
+        actualItems,
         location: formatSectionLocation(violating, 'Sayfa Düzeni'),
         fixInstructions: `Word'de: Düzen > Yönlendirme (Orientation) > ${orientLabel} seçeneğini ayarlayın.`,
       });

@@ -7,7 +7,11 @@ import {
   ValueCountItem,
 } from '../../types/document';
 import { normalizeCaseRule, normalizeAlignment, evaluateNumericRule } from './ruleNormalizer';
-import { formatCountedValues, resolveProportionalSeverity } from './distributionFormatter';
+import {
+  buildCountedValueItems,
+  formatCountedValues,
+  resolveProportionalSeverity,
+} from './distributionFormatter';
 
 const CASE_LABELS: Record<string, string> = {
   uppercase: 'TÜMÜ BÜYÜK',
@@ -107,9 +111,9 @@ function checkHeadingLevel(
     .filter((c): c is NonNullable<typeof c> => Boolean(c));
 
   if (allowedCases.length > 0) {
-    const violating = detectedList.filter(
-      (h) => h.caseType && !allowedCases.includes(h.caseType as any)
-    );
+    const isCaseMatch = (c: NonNullable<DetectedHeadingInfo['caseType']>) =>
+      allowedCases.includes(c as any);
+    const violating = detectedList.filter((h) => h.caseType && !isCaseMatch(h.caseType));
     const expectedCaseLabel = allowedCases.includes('uppercase')
       ? 'TAMAMI BÜYÜK HARF (UPPERCASE)'
       : allowedCases.includes('title_case')
@@ -121,6 +125,12 @@ function checkHeadingLevel(
     );
     const actualCaseSummary =
       formatCountedValues(caseCounts, (v) => CASE_LABELS[v] || v, 'adet') || expectedCaseLabel;
+    const actualItems =
+      caseCounts.length > 0
+        ? buildCountedValueItems(caseCounts, (v) => CASE_LABELS[v] || v, 'adet', {
+            isMatch: isCaseMatch,
+          })
+        : undefined;
 
     if (violating.length > 0) {
       issues.push({
@@ -131,6 +141,7 @@ function checkHeadingLevel(
         description: `${totalCount} başlıktan ${violating.length} tanesi [${expectedCaseLabel}] kuralına uymuyor. Örnek: "${violating[0].text}"`,
         ruleExpected: expectedCaseLabel,
         actualValue: actualCaseSummary,
+        actualItems,
         location: formatSampleLocations(violating),
         fixInstructions: `Word'de: Başlık metnini seçip Shift + F3 ile '${expectedCaseLabel}' düzenine getirin.`,
       });
@@ -143,6 +154,7 @@ function checkHeadingLevel(
         description: `${levelLabel} metinleri (${totalCount} adet) ${expectedCaseLabel} kuralına uygundur.`,
         ruleExpected: expectedCaseLabel,
         actualValue: actualCaseSummary,
+        actualItems,
         fixInstructions: 'Değişiklik gerekmiyor.',
       });
     }
@@ -160,6 +172,15 @@ function checkHeadingLevel(
     const actualBoldSummary =
       formatCountedValues(boldCounts, (v) => (v === 'bold' ? 'Kalın' : 'Normal'), 'adet') ||
       (expectedBold ? 'Kalın' : 'Normal');
+    const actualItems =
+      boldCounts.length > 0
+        ? buildCountedValueItems(
+            boldCounts,
+            (v) => (v === 'bold' ? 'Kalın' : 'Normal'),
+            'adet',
+            { isMatch: (v) => (v === 'bold') === expectedBold }
+          )
+        : undefined;
     const expectedBoldLabel = expectedBold ? 'Kalın (Bold)' : 'Normal (Kalın Değil)';
 
     if (violating.length > 0) {
@@ -175,6 +196,7 @@ function checkHeadingLevel(
         } kuralına uymuyor. Örnek: "${violating[0].text}"`,
         ruleExpected: expectedBoldLabel,
         actualValue: actualBoldSummary,
+        actualItems,
         location: formatSampleLocations(violating),
         fixInstructions: expectedBold
           ? "Word'de başlık metnini seçip Kalın (Ctrl + K) uygulayın."
@@ -191,6 +213,7 @@ function checkHeadingLevel(
         } kuralına uygundur.`,
         ruleExpected: expectedBoldLabel,
         actualValue: actualBoldSummary,
+        actualItems,
         fixInstructions: 'Değişiklik gerekmiyor.',
       });
     }
@@ -208,6 +231,15 @@ function checkHeadingLevel(
     const actualItalicSummary =
       formatCountedValues(italicCounts, (v) => (v === 'italic' ? 'İtalik' : 'Düz'), 'adet') ||
       (expectedItalic ? 'İtalik' : 'Düz');
+    const actualItems =
+      italicCounts.length > 0
+        ? buildCountedValueItems(
+            italicCounts,
+            (v) => (v === 'italic' ? 'İtalik' : 'Düz'),
+            'adet',
+            { isMatch: (v) => (v === 'italic') === expectedItalic }
+          )
+        : undefined;
     const expectedItalicLabel = expectedItalic ? 'İtalik (Italic)' : 'Düz (İtalik Değil)';
 
     if (violating.length > 0) {
@@ -223,6 +255,7 @@ function checkHeadingLevel(
         } kuralına uymuyor. Örnek: "${violating[0].text}"`,
         ruleExpected: expectedItalicLabel,
         actualValue: actualItalicSummary,
+        actualItems,
         location: formatSampleLocations(violating),
         fixInstructions: expectedItalic
           ? "Word'de başlığa İtalik uygulayın."
@@ -239,6 +272,7 @@ function checkHeadingLevel(
         } kuralına uygundur.`,
         ruleExpected: expectedItalicLabel,
         actualValue: actualItalicSummary,
+        actualItems,
         fixInstructions: 'Değişiklik gerekmiyor.',
       });
     }
@@ -247,8 +281,9 @@ function checkHeadingLevel(
   // 4. Check Font Size (Punto)
   if (rule.size_pt.exact !== null && rule.size_pt.exact !== undefined) {
     const expectedSize = rule.size_pt.exact;
+    const isSizeMatch = (v: number) => Math.abs(v - expectedSize) <= 0.1;
     const violating = detectedList.filter(
-      (h) => h.fontSizePt !== undefined && Math.abs(h.fontSizePt - expectedSize) > 0.1
+      (h) => h.fontSizePt !== undefined && !isSizeMatch(h.fontSizePt)
     );
     const sizeCounts = countDistinctValues(
       detectedList
@@ -257,6 +292,12 @@ function checkHeadingLevel(
     );
     const actualSizeSummary =
       formatCountedValues(sizeCounts, (v) => `${v} pt`, 'adet') || `${expectedSize} pt`;
+    const actualItems =
+      sizeCounts.length > 0
+        ? buildCountedValueItems(sizeCounts, (v) => `${v} pt`, 'adet', {
+            isMatch: isSizeMatch,
+          })
+        : undefined;
 
     if (violating.length > 0) {
       issues.push({
@@ -267,6 +308,7 @@ function checkHeadingLevel(
         description: `${totalCount} başlıktan ${violating.length} tanesi ${expectedSize} pt kuralına uymuyor. Örnek: "${violating[0].text}" (${violating[0].fontSizePt} pt)`,
         ruleExpected: `${expectedSize} pt`,
         actualValue: actualSizeSummary,
+        actualItems,
         location: formatSampleLocations(violating),
         fixInstructions: `Word'de başlık puntosunu '${expectedSize} pt' olarak ayarlayın.`,
       });
@@ -279,6 +321,7 @@ function checkHeadingLevel(
         description: `${levelLabel} metinleri (${totalCount} adet) ${expectedSize} pt kuralına uygundur.`,
         ruleExpected: `${expectedSize} pt`,
         actualValue: actualSizeSummary,
+        actualItems,
         fixInstructions: 'Değişiklik gerekmiyor.',
       });
     }
@@ -288,9 +331,10 @@ function checkHeadingLevel(
   if (rule.alignment?.allowed && rule.alignment.allowed.length > 0) {
     const targetAlign = normalizeAlignment(rule.alignment.allowed[0]);
     const alignLabel = (targetAlign && ALIGN_LABELS[targetAlign]) || 'Sola Yaslı';
+    const isAlignMatch = (v: string) => normalizeAlignment(v) === targetAlign;
 
     const violating = detectedList.filter(
-      (h) => h.alignment && normalizeAlignment(h.alignment) !== targetAlign
+      (h) => h.alignment && !isAlignMatch(h.alignment)
     );
     const alignCounts = countDistinctValues(
       detectedList
@@ -299,6 +343,12 @@ function checkHeadingLevel(
     );
     const actualAlignSummary =
       formatCountedValues(alignCounts, (v) => ALIGN_LABELS[v] || v, 'adet') || alignLabel;
+    const actualItems =
+      alignCounts.length > 0
+        ? buildCountedValueItems(alignCounts, (v) => ALIGN_LABELS[v] || v, 'adet', {
+            isMatch: isAlignMatch,
+          })
+        : undefined;
 
     if (violating.length > 0) {
       issues.push({
@@ -309,6 +359,7 @@ function checkHeadingLevel(
         description: `${totalCount} başlıktan ${violating.length} tanesi '${alignLabel}' hizalama kuralına uymuyor. Örnek: "${violating[0].text}"`,
         ruleExpected: alignLabel,
         actualValue: actualAlignSummary,
+        actualItems,
         location: formatSampleLocations(violating),
         fixInstructions: `Word'de başlık hizalamasını '${alignLabel}' yapın.`,
       });
@@ -321,6 +372,7 @@ function checkHeadingLevel(
         description: `${levelLabel} metinleri (${totalCount} adet) belirlenen '${alignLabel}' kuralına uygundur.`,
         ruleExpected: alignLabel,
         actualValue: actualAlignSummary,
+        actualItems,
         fixInstructions: 'Değişiklik gerekmiyor.',
       });
     }
@@ -329,8 +381,9 @@ function checkHeadingLevel(
   // 6. Check Space Before
   if (rule.space_before_pt?.exact !== null && rule.space_before_pt?.exact !== undefined) {
     const expBefore = rule.space_before_pt.exact;
+    const isBeforeMatch = (v: number) => Math.abs(v - expBefore) <= 1.0;
     const violating = detectedList.filter(
-      (h) => h.spaceBeforePt !== undefined && Math.abs(h.spaceBeforePt - expBefore) > 1.0
+      (h) => h.spaceBeforePt !== undefined && !isBeforeMatch(h.spaceBeforePt)
     );
     const beforeCounts = countDistinctValues(
       detectedList
@@ -339,6 +392,12 @@ function checkHeadingLevel(
     );
     const actualBeforeSummary =
       formatCountedValues(beforeCounts, (v) => `${v} pt`, 'adet') || `${expBefore} pt`;
+    const actualItems =
+      beforeCounts.length > 0
+        ? buildCountedValueItems(beforeCounts, (v) => `${v} pt`, 'adet', {
+            isMatch: isBeforeMatch,
+          })
+        : undefined;
 
     if (violating.length > 0) {
       issues.push({
@@ -349,6 +408,7 @@ function checkHeadingLevel(
         description: `${totalCount} başlıktan ${violating.length} tanesi ${expBefore} pt önceki boşluk kuralına uymuyor. Örnek: "${violating[0].text}" (${violating[0].spaceBeforePt} pt)`,
         ruleExpected: `${expBefore} pt`,
         actualValue: actualBeforeSummary,
+        actualItems,
         location: formatSampleLocations(violating),
         fixInstructions: `Word'de başlık paragraf ayarlarından Önce (Before) boşluğunu ${expBefore} pt yapın.`,
       });
@@ -361,6 +421,7 @@ function checkHeadingLevel(
         description: `${levelLabel} önceki boşlukları (${totalCount} adet) ${expBefore} pt kuralına uygundur.`,
         ruleExpected: `${expBefore} pt`,
         actualValue: actualBeforeSummary,
+        actualItems,
         fixInstructions: 'Değişiklik gerekmiyor.',
       });
     }
@@ -369,8 +430,9 @@ function checkHeadingLevel(
   // 7. Check Space After
   if (rule.space_after_pt?.exact !== null && rule.space_after_pt?.exact !== undefined) {
     const expAfter = rule.space_after_pt.exact;
+    const isAfterMatch = (v: number) => Math.abs(v - expAfter) <= 1.0;
     const violating = detectedList.filter(
-      (h) => h.spaceAfterPt !== undefined && Math.abs(h.spaceAfterPt - expAfter) > 1.0
+      (h) => h.spaceAfterPt !== undefined && !isAfterMatch(h.spaceAfterPt)
     );
     const afterCounts = countDistinctValues(
       detectedList
@@ -379,6 +441,12 @@ function checkHeadingLevel(
     );
     const actualAfterSummary =
       formatCountedValues(afterCounts, (v) => `${v} pt`, 'adet') || `${expAfter} pt`;
+    const actualItems =
+      afterCounts.length > 0
+        ? buildCountedValueItems(afterCounts, (v) => `${v} pt`, 'adet', {
+            isMatch: isAfterMatch,
+          })
+        : undefined;
 
     if (violating.length > 0) {
       issues.push({
@@ -389,6 +457,7 @@ function checkHeadingLevel(
         description: `${totalCount} başlıktan ${violating.length} tanesi ${expAfter} pt sonraki boşluk kuralına uymuyor. Örnek: "${violating[0].text}" (${violating[0].spaceAfterPt} pt)`,
         ruleExpected: `${expAfter} pt`,
         actualValue: actualAfterSummary,
+        actualItems,
         location: formatSampleLocations(violating),
         fixInstructions: `Word'de başlık paragraf ayarlarından Sonra (After) boşluğunu ${expAfter} pt yapın.`,
       });
@@ -401,6 +470,7 @@ function checkHeadingLevel(
         description: `${levelLabel} sonraki boşlukları (${totalCount} adet) ${expAfter} pt kuralına uygundur.`,
         ruleExpected: `${expAfter} pt`,
         actualValue: actualAfterSummary,
+        actualItems,
         fixInstructions: 'Değişiklik gerekmiyor.',
       });
     }
@@ -419,6 +489,15 @@ function checkHeadingLevel(
         (v) => (v === 'yes' ? 'Yeni Sayfa' : 'Sayfa Sonu Yok'),
         'adet'
       ) || 'Uygun';
+    const actualItems =
+      pbCounts.length > 0
+        ? buildCountedValueItems(
+            pbCounts,
+            (v) => (v === 'yes' ? 'Yeni Sayfa' : 'Sayfa Sonu Yok'),
+            'adet',
+            { isMatch: (v) => v === 'yes' }
+          )
+        : undefined;
 
     if (violating.length > 0) {
       issues.push({
@@ -433,6 +512,7 @@ function checkHeadingLevel(
         description: `${checkedHeadings.length} başlıktan ${violating.length} tanesi yeni sayfadan başlama kuralına uymuyor. Örnek: "${violating[0].text}"`,
         ruleExpected: 'Yeni Sayfadan Başla (Page Break Before)',
         actualValue: actualPbSummary,
+        actualItems,
         location: formatSampleLocations(violating),
         fixInstructions:
           "Word'de: Paragraf > Satır ve Sayfa Sonları > 'Önce sayfa sonu' seçeneğini işaretleyin.",
@@ -446,6 +526,7 @@ function checkHeadingLevel(
         description: `${levelLabel} yeni sayfadan başlama kuralına uygundur.`,
         ruleExpected: 'Yeni Sayfadan Başla',
         actualValue: actualPbSummary,
+        actualItems,
         fixInstructions: 'Değişiklik gerekmiyor.',
       });
     }
@@ -461,6 +542,15 @@ function checkHeadingLevel(
         (v) => (v === 'yes' ? 'Yeni Sayfa' : 'Aynı Sayfa'),
         'adet'
       ) || 'Aynı Sayfa';
+    const actualItems =
+      pbCounts.length > 0
+        ? buildCountedValueItems(
+            pbCounts,
+            (v) => (v === 'yes' ? 'Yeni Sayfa' : 'Aynı Sayfa'),
+            'adet',
+            { isMatch: (v) => v === 'no' }
+          )
+        : undefined;
 
     if (violating.length > 0) {
       issues.push({
@@ -475,6 +565,7 @@ function checkHeadingLevel(
         description: `${checkedHeadings.length} başlıktan ${violating.length} tanesi aynı sayfada devam etme (öncesinde sayfa sonu yok) kuralına uymuyor. Örnek: "${violating[0].text}"`,
         ruleExpected: 'Aynı Sayfada Devam (Sayfa Sonu Yok)',
         actualValue: actualPbSummary,
+        actualItems,
         location: formatSampleLocations(violating),
         fixInstructions:
           "Word'de: Paragraf > Satır ve Sayfa Sonları > 'Önce sayfa sonu' seçeneğini kaldırın.",
@@ -488,6 +579,7 @@ function checkHeadingLevel(
         description: `${levelLabel} aynı sayfada devam etme kuralına uygundur.`,
         ruleExpected: 'Aynı Sayfada Devam (Sayfa Sonu Yok)',
         actualValue: actualPbSummary,
+        actualItems,
         fixInstructions: 'Değişiklik gerekmiyor.',
       });
     }

@@ -3,18 +3,24 @@ import assert from 'node:assert/strict';
 import {
   VIEWER_CONTAINER_PADDING_PX,
   VIEWER_PAGE_GAP_PX,
+  ZOOM_ACTIVE_ATTR,
   applyGeometricPageScale,
+  clearZoomActivePages,
+  computeDirectZoomScrollTarget,
   computePageAnchoredScrollTarget,
-  computeZoomPreviewTransform,
   countActivePageBoxes,
   ensureShadowZoomLayoutStyle,
   findAnchorPageElement,
   findFirstPageElement,
   findPageElement,
+  getActivePageBoxes,
   getPaginatedShadowRoot,
   parseAndClampPageInput,
   patchElementScrollIntoView,
+  resolvePageBaseDimensions,
+  scalePageBoxes,
   scrollToPageNumber,
+  setZoomActivePages,
   shouldAcceptVisiblePage,
 } from '../features/viewer/viewerDomUtils';
 
@@ -271,7 +277,18 @@ describe('viewerDomUtils', () => {
     assert.ok(appended[0].textContent.includes('margin-left: 0 !important'));
     assert.ok(appended[0].textContent.includes('flex-shrink: 0 !important'));
     assert.ok(appended[0].textContent.includes('transform-origin: top left !important'));
+    assert.ok(appended[0].textContent.includes('background-color: #ffffff !important'));
+    assert.ok(
+      appended[0].textContent.includes(
+        `:not([${ZOOM_ACTIVE_ATTR}="true"])`
+      )
+    );
     assert.ok(appended[0].textContent.includes('will-change: auto !important'));
+    assert.ok(
+      appended[0].textContent.includes(`[${ZOOM_ACTIVE_ATTR}="true"]`)
+    );
+    assert.ok(appended[0].textContent.includes('will-change: transform !important'));
+    assert.ok(appended[0].textContent.includes('backface-visibility: hidden'));
     assert.ok(!appended[0].textContent.includes('margin-bottom: 0 !important'));
     assert.ok(
       !appended[0].textContent.includes('.rdv-document-html:not([inert]) [data-page-number]')
@@ -671,184 +688,229 @@ describe('viewerDomUtils', () => {
     assert.deepEqual(zoomOutClamped, { scrollLeft: 0, scrollTop: 0 });
   });
 
-  it('computeZoomPreviewTransform pins center, centers zoomed-out sheets, preserves multi-page cursor, and clamps edges', () => {
-    // 1. Center zoom-in 100% -> 120% inside 840x1140 viewport
-    const centerIn = computeZoomPreviewTransform({
-      scaleRatio: 1.2,
-      contentWidth: 840,
-      contentHeight: 1140,
-      clientWidth: 840,
-      clientHeight: 1140,
-      baseScrollLeft: 0,
-      baseScrollTop: 0,
-      localFocalX: 420,
-      localFocalY: 570,
-      targetViewX: 420,
-      targetViewY: 570,
-    });
-    assert.deepEqual(centerIn, { tx: -84, ty: -114, scale: 1.2 });
-
-    // 2. Zoom-out 100% -> 80% on single page fitting viewport (centers X, pins top Y=0)
-    const zoomOutSingle = computeZoomPreviewTransform({
-      scaleRatio: 0.8,
-      contentWidth: 840,
-      contentHeight: 1140,
-      clientWidth: 840,
-      clientHeight: 1140,
-      baseScrollLeft: 0,
-      baseScrollTop: 0,
-      localFocalX: 420,
-      localFocalY: 570,
-      targetViewX: 420,
-      targetViewY: 570,
-    });
-    assert.deepEqual(zoomOutSingle, { tx: 84, ty: 0, scale: 0.8 });
-
-    // 3. Multi-page cursor zoom 100% -> 130% on Page 3 with baseScrollTop=2400
-    const multiPageCursor = computeZoomPreviewTransform({
-      scaleRatio: 1.3,
-      contentWidth: 840,
-      contentHeight: 5000,
+  it('computeDirectZoomScrollTarget analytically computes scroll offsets for centered narrow pages, wide multi-page docs, and edge clamping', () => {
+    // 1. Zoom-out 100% -> 75% on single centered page fitting viewport (scrollLeft=0, scrollTop=0)
+    const zoomOutSingle = computeDirectZoomScrollTarget({
+      scale: 0.75,
+      anchorIndex: 0,
+      pageCount: 1,
+      pageGapPx: VIEWER_PAGE_GAP_PX,
+      containerPaddingPx: VIEWER_CONTAINER_PADDING_PX,
       clientWidth: 840,
       clientHeight: 900,
-      baseScrollLeft: 0,
-      baseScrollTop: 2400,
-      localFocalX: 200,
-      localFocalY: 2700, // baseScrollTop (2400) + targetViewY (300)
+      maxPageWidthPx: 794,
+      sumHeightBeforeAnchorPx: 0,
+      totalUnscaledHeightPx: 1123,
+      anchorPageWidthPx: 794,
+      anchorPageHeightPx: 1123,
+      normX: 0.5,
+      normY: 0.5,
+      targetViewX: 420,
+      targetViewY: 450,
+    });
+    assert.deepEqual(zoomOutSingle, { scrollLeft: 0, scrollTop: 0 });
+
+    // 2. Center zoom-in 100% -> 150% on single wide page (contentWidth = 1191 + 32 = 1223)
+    const centerIn = computeDirectZoomScrollTarget({
+      scale: 1.5,
+      anchorIndex: 0,
+      pageCount: 1,
+      pageGapPx: VIEWER_PAGE_GAP_PX,
+      containerPaddingPx: VIEWER_CONTAINER_PADDING_PX,
+      clientWidth: 840,
+      clientHeight: 900,
+      maxPageWidthPx: 794,
+      sumHeightBeforeAnchorPx: 0,
+      totalUnscaledHeightPx: 1123,
+      anchorPageWidthPx: 794,
+      anchorPageHeightPx: 1123,
+      normX: 0.5,
+      normY: 0.5,
+      targetViewX: 420,
+      targetViewY: 450,
+    });
+    assert.deepEqual(centerIn, {
+      scrollLeft: 191.5, // (1223 - 840) / 2
+      scrollTop: 408.25, // 16 + 0.5 * (1123 * 1.5) - 450
+    });
+
+    // 3. Multi-page doc (5 pages x 1000px) with narrow centered anchor page 3 (600px vs max 800px)
+    const multiPageNarrowAnchor = computeDirectZoomScrollTarget({
+      scale: 1.5,
+      anchorIndex: 2,
+      pageCount: 5,
+      pageGapPx: VIEWER_PAGE_GAP_PX,
+      containerPaddingPx: VIEWER_CONTAINER_PADDING_PX,
+      clientWidth: 840,
+      clientHeight: 900,
+      maxPageWidthPx: 800,
+      sumHeightBeforeAnchorPx: 2000,
+      totalUnscaledHeightPx: 5000,
+      anchorPageWidthPx: 600,
+      anchorPageHeightPx: 1000,
+      normX: 0.25,
+      normY: 0.3,
+      targetViewX: 300,
+      targetViewY: 350,
+    });
+    // maxScaledPageWidth = 1200, anchorW = 900 -> pageLeft = 16 + (1200 - 900)/2 = 166
+    // focalContentX = 166 + 0.25*900 = 391 -> scrollLeft = 391 - 300 = 91
+    // anchorTop = 16 + 2*14 + 2000*1.5 = 3044 -> focalContentY = 3044 + 0.3*1500 = 3494 -> scrollTop = 3144
+    assert.deepEqual(multiPageNarrowAnchor, { scrollLeft: 91, scrollTop: 3144 });
+
+    // 4. Edge clamping near top-left (0, 0) and bottom-right (maxScrollLeft, maxScrollTop)
+    const topLeftClamp = computeDirectZoomScrollTarget({
+      scale: 1.5,
+      anchorIndex: 0,
+      pageCount: 5,
+      pageGapPx: VIEWER_PAGE_GAP_PX,
+      containerPaddingPx: VIEWER_CONTAINER_PADDING_PX,
+      clientWidth: 840,
+      clientHeight: 900,
+      maxPageWidthPx: 800,
+      sumHeightBeforeAnchorPx: 0,
+      totalUnscaledHeightPx: 5000,
+      anchorPageWidthPx: 800,
+      anchorPageHeightPx: 1000,
+      normX: 0.01,
+      normY: 0.01,
       targetViewX: 200,
-      targetViewY: 300,
+      targetViewY: 200,
     });
-    // tx = 0 + 200 - 200 * 1.3 = -60
-    // ty = 2400 + 300 - 2700 * 1.3 = 2700 - 3510 = -810
-    assert.deepEqual(multiPageCursor, { tx: -60, ty: -810, scale: 1.3 });
+    assert.deepEqual(topLeftClamp, { scrollLeft: 0, scrollTop: 0 });
 
-    // 4. Edge clamping near top-left and bottom-right boundaries
-    const topLeftClamp = computeZoomPreviewTransform({
-      scaleRatio: 1.5,
-      contentWidth: 840,
-      contentHeight: 1140,
+    const bottomRightClamp = computeDirectZoomScrollTarget({
+      scale: 1.5,
+      anchorIndex: 4,
+      pageCount: 5,
+      pageGapPx: VIEWER_PAGE_GAP_PX,
+      containerPaddingPx: VIEWER_CONTAINER_PADDING_PX,
       clientWidth: 840,
-      clientHeight: 1140,
-      baseScrollLeft: 0,
-      baseScrollTop: 0,
-      localFocalX: 10,
-      localFocalY: 10,
-      targetViewX: 20, // +5px overshoot past left/top edge if unclamped
-      targetViewY: 20,
+      clientHeight: 900,
+      maxPageWidthPx: 800,
+      sumHeightBeforeAnchorPx: 4000,
+      totalUnscaledHeightPx: 5000,
+      anchorPageWidthPx: 800,
+      anchorPageHeightPx: 1000,
+      normX: 0.99,
+      normY: 0.99,
+      targetViewX: 100,
+      targetViewY: 100,
     });
-    assert.deepEqual(topLeftClamp, { tx: 0, ty: 0, scale: 1.5 });
-
-    const bottomRightClamp = computeZoomPreviewTransform({
-      scaleRatio: 1.5,
-      contentWidth: 840,
-      contentHeight: 1140,
-      clientWidth: 840,
-      clientHeight: 1140,
-      baseScrollLeft: 0,
-      baseScrollTop: 0,
-      localFocalX: 830,
-      localFocalY: 1130,
-      targetViewX: 810, // minTx = 840 - 1260 = -420, minTy = 1140 - 1710 = -570
-      targetViewY: 1110,
-    });
-    assert.deepEqual(bottomRightClamp, { tx: -420, ty: -570, scale: 1.5 });
+    // maxScrollLeft = (1200 + 32) - 840 = 392
+    // maxScrollTop = (32 + 4*14 + 5000*1.5) - 900 = 7588 - 900 = 6688
+    assert.deepEqual(bottomRightClamp, { scrollLeft: 392, scrollTop: 6688 });
   });
 
-  it('computeZoomPreviewTransform preserves constant inter-page gap & padding with zero post-commit drift', () => {
-    // 5 pages x 1000px height, 794px width inside 840x900 viewport, 16px padding, 14px gap
-    // Total height = 2*16 + 4*14 + 5000 = 5088. Page 3 (index 2) starts at 16 + 2*14 + 2000 = 2044.
-    const page3ZoomIn = computeZoomPreviewTransform({
-      scaleRatio: 1.5,
-      contentWidth: 840,
-      contentHeight: 5088,
-      clientWidth: 840,
-      clientHeight: 900,
-      baseScrollLeft: 0,
-      baseScrollTop: 2000,
-      localFocalX: 420,
-      localFocalY: 2344, // 300px inside Page 3 (normY = 0.3)
-      targetViewX: 420,
-      targetViewY: 344,
-      pageIndex: 2,
-      pageCount: 5,
-      pageGapPx: VIEWER_PAGE_GAP_PX,
-      containerPaddingPx: VIEWER_CONTAINER_PADDING_PX,
-    });
+  it('WeakMap caches page base dimensions so repeated scalePageBoxes frames perform zero offsetWidth/offsetHeight reads', () => {
+    let widthReads = 0;
+    let heightReads = 0;
+    const properties: Record<string, { value: string; priority: string }> = {};
 
-    // unscaledTop = 16 + 2*14 = 44; ty = 2000 + 344 - 44 - (2344 - 44)*1.5 = -1150
-    assert.deepEqual(page3ZoomIn, { tx: -210, ty: -1150, scale: 1.5 });
+    const mockPage = {
+      get offsetWidth() {
+        widthReads += 1;
+        return 794;
+      },
+      get offsetHeight() {
+        heightReads += 1;
+        return 1123;
+      },
+      style: {
+        zoom: '',
+        transform: '',
+        transformOrigin: '',
+        width: '',
+        height: '',
+        setProperty: (prop: string, value: string, priority = '') => {
+          properties[prop] = { value, priority };
+        },
+      },
+    } as unknown as HTMLElement;
 
-    // Verify visual top of Page 3 during counter-scaled GPU preview matches post-commit style.zoom exactly:
-    // Preview pre-transform Page 3 top = 16/1.5 + 2*(14/1.5) + 2000 = 44/1.5 + 2000
-    const previewPage3ViewTop = -2000 + page3ZoomIn.ty + (44 / 1.5 + 2000) * 1.5;
-    // Post-commit Page 3 top = 44 + 2*1500 = 3044; point at normY=0.3 is 3494 -> scrollTop = 3494 - 344 = 3150
-    const postCommitPage3ViewTop = 3044 - 3150;
-    assert.ok(Math.abs(previewPage3ViewTop - postCommitPage3ViewTop) < 1e-9);
+    const first = resolvePageBaseDimensions(mockPage);
+    assert.deepEqual(first, { widthPx: 794, heightPx: 1123 });
+    assert.equal(widthReads, 1);
+    assert.equal(heightReads, 1);
 
-    // Overflowing sheet zooming in 150% -> 200% (r = 4/3): contentWidth = 1191 + 32 = 1223
-    const overflowZoomIn = computeZoomPreviewTransform({
-      scaleRatio: 4 / 3,
-      contentWidth: 1223,
-      contentHeight: 7588,
-      clientWidth: 840,
-      clientHeight: 900,
-      baseScrollLeft: 191.5,
-      baseScrollTop: 3150,
-      localFocalX: 611.5, // 16 + 1191/2
-      localFocalY: 3494,
-      targetViewX: 420,
-      targetViewY: 344,
-      pageIndex: 2,
-      pageCount: 5,
-      pageGapPx: VIEWER_PAGE_GAP_PX,
-      containerPaddingPx: VIEWER_CONTAINER_PADDING_PX,
-    });
-    const previewCenterXIn =
-      -191.5 + overflowZoomIn.tx + (16 / (4 / 3) + 1191 / 2) * (4 / 3);
-    assert.ok(Math.abs(previewCenterXIn - 420) < 1e-9);
+    // Subsequent frames via scalePageBoxes & resolvePageBaseDimensions reuse WeakMap cache
+    scalePageBoxes([mockPage], 1.25);
+    scalePageBoxes([mockPage], 1.5);
+    scalePageBoxes([mockPage], 2.0);
+    assert.equal(widthReads, 1);
+    assert.equal(heightReads, 1);
+    assert.equal(mockPage.style.transform, 'scale(2)');
+    assert.deepEqual(properties['margin-right'], { value: '794px', priority: 'important' });
+    assert.deepEqual(properties['margin-bottom'], { value: '1123px', priority: 'important' });
+  });
 
-    // Overflowing sheet zooming back out 150% -> 100% (r = 2/3): centered cleanly at X=420
-    const overflowZoomOut = computeZoomPreviewTransform({
-      scaleRatio: 2 / 3,
-      contentWidth: 1223,
-      contentHeight: 7588,
-      clientWidth: 840,
-      clientHeight: 900,
-      baseScrollLeft: 191.5,
-      baseScrollTop: 3150,
-      localFocalX: 611.5,
-      localFocalY: 3494,
-      targetViewX: 420,
-      targetViewY: 344,
-      pageIndex: 2,
-      pageCount: 5,
-      pageGapPx: VIEWER_PAGE_GAP_PX,
-      containerPaddingPx: VIEWER_CONTAINER_PADDING_PX,
-    });
-    const previewCenterXOut =
-      -191.5 + overflowZoomOut.tx + (16 / (2 / 3) + 1191 / 2) * (2 / 3);
-    assert.ok(Math.abs(previewCenterXOut - 420) < 1e-9);
+  it('setZoomActivePages limits GPU promotion to at most 2*radius+1 visible pages and clearZoomActivePages cleans up', () => {
+    const makeTrackedPage = (pageNum: number) => {
+      const attrs: Record<string, string> = { 'data-page-number': String(pageNum) };
+      return {
+        attrs,
+        getAttribute: (k: string) => attrs[k] ?? null,
+        hasAttribute: (k: string) => Object.prototype.hasOwnProperty.call(attrs, k),
+        setAttribute: (k: string, v: string) => {
+          attrs[k] = v;
+        },
+        removeAttribute: (k: string) => {
+          delete attrs[k];
+        },
+        closest: () => null,
+        classList: { contains: (cls: string) => cls === 'page-box' },
+      };
+    };
 
-    // Bottom clamping accounts for postCommitH = totalUnscaledH + scaledPagesH
-    const bottomClamped = computeZoomPreviewTransform({
-      scaleRatio: 1.5,
-      contentWidth: 840,
-      contentHeight: 5088, // totalUnscaledH=88, postCommitH=88 + 5000*1.5 = 7588
-      clientWidth: 840,
-      clientHeight: 900,
-      baseScrollLeft: 0,
-      baseScrollTop: 4188, // at bottom of 5088
-      localFocalX: 420,
-      localFocalY: 5050,
-      targetViewX: 420,
-      targetViewY: 850,
-      pageIndex: 4,
-      pageCount: 5,
-      pageGapPx: VIEWER_PAGE_GAP_PX,
-      containerPaddingPx: VIEWER_CONTAINER_PADDING_PX,
-    });
-    // minTy = 4188 + 900 - 7588 = -2500
-    assert.equal(bottomClamped.ty, -2500);
+    const pages = [1, 2, 3, 4, 5, 6].map(makeTrackedPage);
+    const asHtml = pages as unknown as HTMLElement[];
+
+    // Anchor on page index 2 -> promotes indices 1, 2, 3 (3 pages total)
+    setZoomActivePages(asHtml, 2, 1);
+    assert.deepEqual(
+      pages.map((p) => p.hasAttribute(ZOOM_ACTIVE_ATTR)),
+      [false, true, true, true, false, false]
+    );
+
+    // Move anchor to index 0 -> promotes indices 0, 1 (2 pages) and clears 2, 3
+    setZoomActivePages(asHtml, 0, 1);
+    assert.deepEqual(
+      pages.map((p) => p.hasAttribute(ZOOM_ACTIVE_ATTR)),
+      [true, true, false, false, false, false]
+    );
+
+    // Move anchor to last page index 5 -> promotes indices 4, 5
+    setZoomActivePages(asHtml, 5, 1);
+    assert.deepEqual(
+      pages.map((p) => p.hasAttribute(ZOOM_ACTIVE_ATTR)),
+      [false, false, false, false, true, true]
+    );
+
+    // Clear via array
+    clearZoomActivePages(asHtml);
+    assert.deepEqual(
+      pages.map((p) => p.hasAttribute(ZOOM_ACTIVE_ATTR)),
+      [false, false, false, false, false, false]
+    );
+
+    // Clear via root ShadowRoot lookup
+    setZoomActivePages(asHtml, 3, 1);
+    const mockShadow = {
+      querySelectorAll: (sel: string) => (sel.includes('.page-box') ? asHtml : []),
+    } as unknown as ShadowRoot;
+    const mockRoot = {
+      querySelector: (sel: string) =>
+        sel === '.rdv-paginated-document'
+          ? { shadowRoot: mockShadow, querySelectorAll: () => [] }
+          : null,
+      querySelectorAll: () => [],
+    } as unknown as ParentNode;
+    assert.equal(getActivePageBoxes(mockRoot).length, 6);
+    clearZoomActivePages(mockRoot);
+    assert.deepEqual(
+      pages.map((p) => p.hasAttribute(ZOOM_ACTIVE_ATTR)),
+      [false, false, false, false, false, false]
+    );
   });
 
   it('shouldAcceptVisiblePage blocks stale departing pages during active lock and allows target or post-expiry updates', () => {

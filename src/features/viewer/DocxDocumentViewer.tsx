@@ -929,7 +929,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
           <div
             ref={setPagesContainerRef}
             className="rdv-pages flex-1 min-h-0 overflow-auto"
-            style={{ scrollBehavior: 'auto' }}
+            style={{ scrollBehavior: 'auto', touchAction: 'pan-x pan-y' }}
           >
             {html && (
               <MemoizedPaginatedDocument

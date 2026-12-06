@@ -8,6 +8,8 @@ import { runDocumentAuditEngine } from '../core/auditor';
 import { checkPageNumbering } from '../core/auditor/numberingChecker';
 import { checkTypography } from '../core/auditor/typographyChecker';
 import {
+  buildCountedValueItems,
+  buildHeadingProfileItems,
   formatCountedValues,
   summarizeHeadingProfiles,
 } from '../core/auditor/distributionFormatter';
@@ -814,5 +816,304 @@ describe('Orantılı Ciddiyet, Aykırı Değer Tespiti ve AutoFixer Regresyonlar
       ),
       '12 pt (40 paragraf), 11 pt (2 paragraf)'
     );
+  });
+
+  it('buildCountedValueItems tekil/çoklu sıralama ve matchState (match/mismatch/neutral) üretir', () => {
+    assert.deepEqual(buildCountedValueItems(undefined, (v) => `${v} pt`), []);
+    assert.deepEqual(buildCountedValueItems([], (v) => `${v} pt`), []);
+
+    assert.deepEqual(
+      buildCountedValueItems([{ value: 12, count: 5 }], (v) => `${v} pt`, 'paragraf'),
+      [{ text: '12 pt', matchState: 'neutral' }]
+    );
+
+    assert.deepEqual(
+      buildCountedValueItems([{ value: 12, count: 5 }], (v) => `${v} pt`, 'paragraf', {
+        alwaysIncludeCountForSingle: true,
+        isMatch: (v) => v === 12,
+      }),
+      [{ text: '12 pt (5 paragraf)', matchState: 'match' }]
+    );
+
+    assert.deepEqual(
+      buildCountedValueItems(
+        [
+          { value: 11, count: 2 },
+          { value: 12, count: 40 },
+          { value: 10, count: 5 },
+        ],
+        (v) => `${v} pt`,
+        'paragraf',
+        { isMatch: (v) => v === 12 }
+      ),
+      [
+        { text: '12 pt (40 paragraf)', matchState: 'match' },
+        { text: '10 pt (5 paragraf)', matchState: 'mismatch' },
+        { text: '11 pt (2 paragraf)', matchState: 'mismatch' },
+      ]
+    );
+  });
+
+  it('buildHeadingProfileItems profilleri sayıya göre sıralar ve grup içi ihlalleri mismatch işaretler', () => {
+    assert.deepEqual(buildHeadingProfileItems([], ALIGN_LABELS, CASE_LABELS), []);
+
+    const headings = [
+      {
+        level: 1,
+        text: '1. GİRİŞ',
+        fontSizePt: 14,
+        bold: true,
+        alignment: 'left',
+        caseType: 'uppercase' as const,
+        spaceBeforePt: 12,
+      },
+      {
+        level: 1,
+        text: '2. YÖNTEM',
+        fontSizePt: 14,
+        bold: true,
+        alignment: 'left',
+        caseType: 'uppercase' as const,
+        spaceBeforePt: 6, // aynı profil etiketinde gizli sapma
+      },
+      {
+        level: 1,
+        text: '3. Bulgular',
+        fontSizePt: 12,
+        bold: false,
+        alignment: 'center',
+        caseType: 'title_case' as const,
+        spaceBeforePt: 12,
+      },
+    ];
+
+    assert.deepEqual(buildHeadingProfileItems(headings, ALIGN_LABELS, CASE_LABELS), [
+      {
+        text: '14 pt · Kalın · Sola Hizala · TÜMÜ BÜYÜK (2 adet)',
+        matchState: 'neutral',
+      },
+      {
+        text: '12 pt · Normal · Ortala · Baş Harfler Büyük (1 adet)',
+        matchState: 'neutral',
+      },
+    ]);
+
+    assert.deepEqual(
+      buildHeadingProfileItems(
+        headings,
+        ALIGN_LABELS,
+        CASE_LABELS,
+        (h) => h.fontSizePt === 14 && h.bold === true && (h.spaceBeforePt ?? 12) === 12
+      ),
+      [
+        {
+          text: '14 pt · Kalın · Sola Hizala · TÜMÜ BÜYÜK (2 adet)',
+          matchState: 'mismatch',
+        },
+        {
+          text: '12 pt · Normal · Ortala · Baş Harfler Büyük (1 adet)',
+          matchState: 'mismatch',
+        },
+      ]
+    );
+
+    assert.deepEqual(
+      buildHeadingProfileItems(
+        headings,
+        ALIGN_LABELS,
+        CASE_LABELS,
+        (h) => h.fontSizePt === 14
+      ),
+      [
+        {
+          text: '14 pt · Kalın · Sola Hizala · TÜMÜ BÜYÜK (2 adet)',
+          matchState: 'match',
+        },
+        {
+          text: '12 pt · Normal · Ortala · Baş Harfler Büyük (1 adet)',
+          matchState: 'mismatch',
+        },
+      ]
+    );
+  });
+
+  it('runDocumentAuditEngine çoklu dağılım içeren kurallarda actualItems dizisini adet ve matchState ile doldurur', () => {
+    const state: DocumentAnalysisState = {
+      fileInfo: {
+        name: 'multi-dist.docx',
+        detectedPaperSize: 'A4',
+        detectedOrientation: 'portrait',
+        detectedFontFamily: 'Times New Roman',
+        detectedFontSizePt: 12,
+        detectedMarginsMm: { top: 25, bottom: 25, left: 30, right: 25, header: 15, footer: 15, gutter: 0 },
+        sectionSetupConsistency: {
+          allSections: {
+            sectionCount: 3,
+            paperSizes: [{ value: 'A4', count: 3 }],
+            orientations: [{ value: 'portrait', count: 3 }],
+            marginsMm: {
+              top: [{ value: 25, count: 3 }],
+              bottom: [{ value: 25, count: 3 }],
+              left: [
+                { value: 30, count: 2 },
+                { value: 20, count: 1, sampleText: 'Bölüm 3' },
+              ],
+              right: [{ value: 25, count: 3 }],
+              header: [{ value: 15, count: 3 }],
+              footer: [{ value: 15, count: 3 }],
+              gutter: [{ value: 0, count: 3 }],
+            },
+          },
+        },
+        typographyConsistency: {
+          allBody: {
+            bodyParagraphCount: 12,
+            fontFamilies: [
+              { value: 'Times New Roman', paragraphCount: 10, charCount: 1000 },
+              { value: 'Calibri', paragraphCount: 2, charCount: 200, sampleText: 'Aykırı paragraf' },
+            ],
+            fontSizesPt: [
+              { value: 12, paragraphCount: 10, charCount: 1000 },
+              { value: 11, paragraphCount: 2, charCount: 200, sampleText: 'Küçük paragraf' },
+            ],
+            lineSpacings: [{ value: 1.5, paragraphCount: 12, charCount: 1200 }],
+            spaceBeforePts: [{ value: 0, paragraphCount: 12, charCount: 1200 }],
+            spaceAfterPts: [{ value: 6, paragraphCount: 12, charCount: 1200 }],
+            firstLineIndentsCm: [{ value: 1.25, paragraphCount: 12, charCount: 1200 }],
+            alignments: [{ value: 'both', paragraphCount: 12, charCount: 1200 }],
+          },
+        },
+        headings: [
+          { level: 1, text: '1. GİRİŞ', fontSizePt: 14, bold: true, caseType: 'uppercase' },
+          { level: 1, text: '2. YÖNTEM', fontSizePt: 14, bold: true, caseType: 'uppercase' },
+          { level: 1, text: '3. bulgular', fontSizePt: 12, bold: false, caseType: 'lowercase' },
+        ],
+        tables: {
+          count: 3,
+          withVerticalBordersCount: 1,
+          withoutVerticalBordersCount: 2,
+          fontSizePt: 10,
+          fontSizeDistribution: [
+            { value: 10, count: 2 },
+            { value: 12, count: 1 },
+          ],
+          captionPositionCounts: { above: 2, below: 0, missing: 1 },
+        },
+        footnotes: {
+          count: 3,
+          fontSizePt: 10,
+          lineSpacing: 1.0,
+          sizeDistribution: [
+            { value: 10, count: 2 },
+            { value: 12, count: 1 },
+          ],
+          lineSpacingDistribution: [{ value: 1.0, count: 3 }],
+        },
+        blockQuotes: {
+          count: 2,
+          fontSizePt: 10,
+          lineSpacing: 1.0,
+          leftIndentCm: 1.5,
+          sizeDistribution: [{ value: 10, count: 2 }],
+          lineSpacingDistribution: [
+            { value: 1.0, count: 1 },
+            { value: 1.5, count: 1 },
+          ],
+          leftIndentDistribution: [{ value: 1.5, count: 2 }],
+        },
+      },
+    };
+
+    const rules = compileManualRules({
+      ...EMPTY_MANUAL_RULE_FORM,
+      protectFirstPage: false,
+      marginLeftMm: 30,
+      allowedFonts: ['Times New Roman'],
+      fontSizePt: 12,
+      headingsEnabled: true,
+      headings: {
+        ...EMPTY_MANUAL_RULE_FORM.headings,
+        level_1: {
+          ...EMPTY_MANUAL_RULE_FORM.headings.level_1,
+          sizePt: 14,
+          bold: true,
+          caseType: 'uppercase',
+        },
+      },
+      visualsEnabled: true,
+      tableVerticalBorders: 'forbid',
+      tableFontSizePt: 10,
+      tableCaptionPosition: 'above',
+      footnoteFontSizePt: 10,
+      footnoteLineSpacing: 1.0,
+      blockQuoteFontSizePt: 10,
+      blockQuoteLineSpacing: 1.0,
+      blockQuoteLeftIndentCm: 1.5,
+    })!;
+
+    const report = runDocumentAuditEngine(state, rules);
+
+    const leftMarginIssue = report.issues.find((i) => i.id === 'margin_left_error');
+    assert.ok(leftMarginIssue);
+    assert.deepEqual(leftMarginIssue.actualItems, [
+      { text: '30 mm (2 bölüm)', matchState: 'match' },
+      { text: '20 mm (1 bölüm)', matchState: 'mismatch' },
+    ]);
+    assert.ok(!leftMarginIssue.description.includes('Algılanan:'));
+
+    const fontFamilyIssue = report.issues.find((i) => i.id === 'font_family_outlier_error');
+    assert.ok(fontFamilyIssue);
+    assert.deepEqual(fontFamilyIssue.actualItems, [
+      { text: 'Times New Roman (10 paragraf)', matchState: 'match' },
+      { text: 'Calibri (2 paragraf)', matchState: 'mismatch' },
+    ]);
+
+    const fontSizeIssue = report.issues.find((i) => i.id === 'font_size_outlier_error');
+    assert.ok(fontSizeIssue);
+    assert.deepEqual(fontSizeIssue.actualItems, [
+      { text: '12 pt (10 paragraf)', matchState: 'match' },
+      { text: '11 pt (2 paragraf)', matchState: 'mismatch' },
+    ]);
+
+    const h1SizeIssue = report.issues.find((i) => i.id === 'heading_l1_size_error');
+    assert.ok(h1SizeIssue);
+    assert.deepEqual(h1SizeIssue.actualItems, [
+      { text: '14 pt (2 adet)', matchState: 'match' },
+      { text: '12 pt (1 adet)', matchState: 'mismatch' },
+    ]);
+
+    const tblBordersIssue = report.issues.find((i) => i.id === 'table_vertical_borders_error');
+    assert.ok(tblBordersIssue);
+    assert.deepEqual(tblBordersIssue.actualItems, [
+      { text: 'Dikey Çizgisiz (2 tablo)', matchState: 'match' },
+      { text: 'Dikey Çizgili (1 tablo)', matchState: 'mismatch' },
+    ]);
+
+    const tblSizeIssue = report.issues.find((i) => i.id === 'table_font_size_diff');
+    assert.ok(tblSizeIssue);
+    assert.deepEqual(tblSizeIssue.actualItems, [
+      { text: '10 pt (2 tablo)', matchState: 'match' },
+      { text: '12 pt (1 tablo)', matchState: 'mismatch' },
+    ]);
+    assert.ok(!tblSizeIssue.description.includes('Algılanan:'));
+
+    const fnIssue = report.issues.find((i) => i.id === 'footnote_size_error');
+    assert.ok(fnIssue);
+    assert.deepEqual(fnIssue.actualItems, [
+      { text: 'Yazı Boyutu: 10 pt (2 dipnot)', matchState: 'match' },
+      { text: 'Yazı Boyutu: 12 pt (1 dipnot)', matchState: 'mismatch' },
+      { text: 'Satır Aralığı: 1 satır', matchState: 'match' },
+    ]);
+    assert.ok(!fnIssue.description.includes('Algılanan:'));
+
+    const bqIssue = report.issues.find((i) => i.id === 'blockquote_format_diff');
+    assert.ok(bqIssue);
+    assert.deepEqual(bqIssue.actualItems, [
+      { text: 'Yazı Boyutu: 10 pt', matchState: 'match' },
+      { text: 'Satır Aralığı: 1 satır (1 alıntı)', matchState: 'match' },
+      { text: 'Satır Aralığı: 1.5 satır (1 alıntı)', matchState: 'mismatch' },
+      { text: 'Sol Girinti: 1.5 cm', matchState: 'match' },
+    ]);
+    assert.ok(!bqIssue.description.includes('Algılanan:'));
   });
 });

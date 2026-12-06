@@ -154,6 +154,8 @@ html.theme-transitioning [class*="text-"] {
 
 .formatiq-docxodus-host .rdv-pages {
   scroll-behavior: auto;
+  touch-action: pan-x pan-y;
+  overscroll-behavior: contain;
 }
 
 /* Fullscreen viewer fills 100dvh viewport without outer border or corner rounding */

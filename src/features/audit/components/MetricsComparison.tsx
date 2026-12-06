@@ -1,12 +1,41 @@
 import React, { useMemo } from 'react';
 import { CheckCircle2, AlertTriangle, XCircle } from 'lucide-react';
+import { DetectedValueListItem } from '../../../types/document';
 
 export interface ComparisonMetricRow {
   label: string;
   detected: string;
+  detectedItems?: DetectedValueListItem[];
   required: string;
   status: 'pass' | 'warning' | 'fail' | 'unknown';
   category: string;
+}
+
+export function resolveDetectedItemStyle(
+  matchState: DetectedValueListItem['matchState'],
+  useDangerTone: boolean
+): { dotClass: string; textClass: string } {
+  if (matchState === 'mismatch') {
+    return useDangerTone
+      ? {
+          dotClass: 'bg-rose-500 dark:bg-rose-400',
+          textClass: 'text-rose-700 dark:text-rose-300 font-medium',
+        }
+      : {
+          dotClass: 'bg-amber-500 dark:bg-amber-400',
+          textClass: 'text-amber-800 dark:text-amber-300 font-medium',
+        };
+  }
+  if (matchState === 'match') {
+    return {
+      dotClass: 'bg-emerald-500 dark:bg-emerald-400',
+      textClass: 'text-zinc-700 dark:text-zinc-300',
+    };
+  }
+  return {
+    dotClass: 'bg-zinc-400 dark:bg-zinc-500',
+    textClass: 'text-zinc-700 dark:text-zinc-300',
+  };
 }
 
 export interface MetricsComparisonProps {
@@ -70,16 +99,39 @@ export const MetricsComparison: React.FC<MetricsComparisonProps> = ({ metrics })
                     key={`${group.category}-${item.label}-${idx}`}
                     className="hover:bg-zinc-50/60 dark:hover:bg-zinc-900/40 transition-colors"
                   >
-                    <td className="py-2.5 px-3.5 sm:px-4">
+                    <td className="py-2.5 px-3.5 sm:px-4 align-top">
                       <div className="font-medium text-zinc-900 dark:text-zinc-100">{item.label}</div>
                     </td>
-                    <td className="py-2.5 px-3.5 sm:px-4 font-mono text-xs text-zinc-700 dark:text-zinc-300 tabular-nums">
-                      {item.detected}
+                    <td className="py-2.5 px-3.5 sm:px-4 align-top font-mono text-xs text-zinc-700 dark:text-zinc-300 tabular-nums">
+                      {item.detectedItems && item.detectedItems.length > 1 ? (
+                        <ul className="space-y-1">
+                          {item.detectedItems.map((entry, entryIdx) => {
+                            const { dotClass, textClass } = resolveDetectedItemStyle(
+                              entry.matchState,
+                              item.status === 'fail'
+                            );
+                            return (
+                              <li
+                                key={`${entry.text}-${entryIdx}`}
+                                className="flex items-start gap-2 leading-relaxed"
+                              >
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 mt-1.5 ${dotClass}`}
+                                  aria-hidden="true"
+                                />
+                                <span className={textClass}>{entry.text}</span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : (
+                        item.detected
+                      )}
                     </td>
-                    <td className="py-2.5 px-3.5 sm:px-4 font-mono text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                    <td className="py-2.5 px-3.5 sm:px-4 align-top font-mono text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
                       {item.required}
                     </td>
-                    <td className="py-2.5 px-3.5 sm:px-4 text-right whitespace-nowrap">
+                    <td className="py-2.5 px-3.5 sm:px-4 align-top text-right whitespace-nowrap">
                       {item.status === 'pass' ? (
                         <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
                           <CheckCircle2 className="w-3.5 h-3.5" /> Uyumlu

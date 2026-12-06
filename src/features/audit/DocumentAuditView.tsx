@@ -34,6 +34,8 @@ import {
 import {
   fromTypographyDistribution,
   formatCountedValues,
+  buildCountedValueItems,
+  buildHeadingProfileItems,
   summarizeHeadingProfiles,
 } from '../../core/auditor/distributionFormatter';
 import {
@@ -107,18 +109,19 @@ function buildNumericMetricRow(
   const evalRes = evaluateNumericRule(detectedVal, rule, unit, tolerance);
   const validItems = items && items.length > 0 ? items : undefined;
 
+  const violates = (val: number): boolean => {
+    if (evalRes.mode === 'exact' && rule?.exact != null) {
+      return Math.abs(val - rule.exact) > tolerance;
+    }
+    return (
+      (rule?.min != null && val < rule.min - tolerance) ||
+      (rule?.max != null && val > rule.max + tolerance)
+    );
+  };
+
   let status: ComparisonMetricRow['status'] = 'unknown';
   if (evalRes.isSpecified) {
     if (validItems) {
-      const violates = (val: number): boolean => {
-        if (evalRes.mode === 'exact' && rule?.exact != null) {
-          return Math.abs(val - rule.exact) > tolerance;
-        }
-        return (
-          (rule?.min != null && val < rule.min - tolerance) ||
-          (rule?.max != null && val > rule.max + tolerance)
-        );
-      };
       const totalCount = validItems.reduce((acc, it) => acc + it.count, 0);
       const violatingCount = validItems
         .filter((it) => violates(it.value))
@@ -147,10 +150,17 @@ function buildNumericMetricRow(
     detected = `${detectedVal} ${unit}`;
   }
 
+  const detectedItems = validItems
+    ? buildCountedValueItems(validItems, (v) => `${v} ${unit}`, unitNoun, {
+        isMatch: evalRes.isSpecified ? (val) => !violates(val) : undefined,
+      })
+    : undefined;
+
   return {
     category,
     label,
     detected,
+    detectedItems,
     required: evalRes.isSpecified ? evalRes.expectedText : 'Belirtilmedi',
     status,
   };
@@ -189,6 +199,10 @@ function buildHeadingLevelRow(
       category,
       label,
       detected,
+      detectedItems:
+        levelHeadings.length > 0
+          ? buildHeadingProfileItems(levelHeadings, ALIGN_LABELS, CASE_LABELS)
+          : undefined,
       required: 'Belirtilmedi',
       status: 'unknown',
     };
@@ -279,11 +293,167 @@ function buildHeadingLevelRow(
     status = 'warning';
   }
 
+  const nonFirstHeadings = new Set(levelHeadings.slice(1));
+  const isHeadingMatch = (h: DetectedHeadingInfo): boolean => {
+    if (allowedCases.length > 0 && h.caseType && !allowedCases.includes(h.caseType as any)) {
+      return false;
+    }
+    if (hRule.bold?.exact != null && h.bold !== undefined && h.bold !== hRule.bold.exact) {
+      return false;
+    }
+    if (hRule.italic?.exact != null && h.italic !== undefined && h.italic !== hRule.italic.exact) {
+      return false;
+    }
+    if (
+      hRule.size_pt?.exact != null &&
+      h.fontSizePt !== undefined &&
+      Math.abs(h.fontSizePt - hRule.size_pt.exact) > 0.1
+    ) {
+      return false;
+    }
+    if (
+      targetAlign !== undefined &&
+      h.alignment &&
+      normalizeAlignment(h.alignment) !== targetAlign
+    ) {
+      return false;
+    }
+    if (
+      hRule.space_before_pt?.exact != null &&
+      h.spaceBeforePt !== undefined &&
+      Math.abs(h.spaceBeforePt - hRule.space_before_pt.exact) > 1.0
+    ) {
+      return false;
+    }
+    if (
+      hRule.space_after_pt?.exact != null &&
+      h.spaceAfterPt !== undefined &&
+      Math.abs(h.spaceAfterPt - hRule.space_after_pt.exact) > 1.0
+    ) {
+      return false;
+    }
+    if (
+      hRule.page_break_before?.exact === true &&
+      nonFirstHeadings.has(h) &&
+      h.pageBreakBefore === false
+    ) {
+      return false;
+    }
+    if (
+      hRule.page_break_before?.exact === false &&
+      nonFirstHeadings.has(h) &&
+      h.pageBreakBefore === true
+    ) {
+      return false;
+    }
+    return true;
+  };
+
   return {
     category,
     label,
     detected,
+    detectedItems: buildHeadingProfileItems(
+      levelHeadings,
+      ALIGN_LABELS,
+      CASE_LABELS,
+      isHeadingMatch
+    ),
     required: reqParts.join(' · '),
+    status,
+  };
+}
+
+function buildCaptionPositionRow({
+  category,
+  label,
+  entityCount,
+  emptyLabel,
+  aboveLabel,
+  belowLabel,
+  posCounts,
+  detectedPos,
+  targetPos,
+}: {
+  category: string;
+  label: string;
+  entityCount: number;
+  emptyLabel: string;
+  aboveLabel: string;
+  belowLabel: string;
+  posCounts?: { above: number; below: number; missing: number };
+  detectedPos?: 'above' | 'below' | 'none';
+  targetPos?: 'above' | 'below';
+}): ComparisonMetricRow {
+  let detected = emptyLabel;
+  let detectedItems: ComparisonMetricRow['detectedItems'];
+  let status: ComparisonMetricRow['status'] = 'unknown';
+
+  if (entityCount > 0) {
+    if (posCounts) {
+      const posItems: ValueCountItem<string>[] = [];
+      if (posCounts.above > 0) posItems.push({ value: 'Üstte', count: posCounts.above });
+      if (posCounts.below > 0) posItems.push({ value: 'Altta', count: posCounts.below });
+      if (posCounts.missing > 0) {
+        posItems.push({ value: 'Başlık Eksik', count: posCounts.missing });
+      }
+      posItems.sort((a, b) => b.count - a.count);
+
+      if (posCounts.above === 0 && posCounts.below === 0) {
+        detected = 'Başlık Tespit Edilmedi';
+        status = targetPos ? 'warning' : 'unknown';
+      } else {
+        detected =
+          posItems.length > 1
+            ? formatCountedValues(posItems, (v) => v, 'adet')
+            : posItems[0]?.value === 'Üstte'
+            ? aboveLabel
+            : posItems[0]?.value === 'Altta'
+            ? belowLabel
+            : 'Başlık Tespit Edilmedi';
+
+        detectedItems = buildCountedValueItems(posItems, (v) => v, 'adet', {
+          isMatch: targetPos
+            ? (v) => (targetPos === 'above' ? v === 'Üstte' : v === 'Altta')
+            : undefined,
+        });
+
+        if (targetPos) {
+          const hasWrong =
+            (targetPos === 'above' && (posCounts.below > 0 || posCounts.missing > 0)) ||
+            (targetPos === 'below' && (posCounts.above > 0 || posCounts.missing > 0));
+          status = hasWrong ? 'warning' : 'pass';
+        }
+      }
+    } else {
+      detected =
+        detectedPos === 'above'
+          ? aboveLabel
+          : detectedPos === 'below'
+          ? belowLabel
+          : 'Başlık Tespit Edilmedi';
+      if (targetPos) {
+        status =
+          detectedPos && detectedPos !== 'none'
+            ? detectedPos === targetPos
+              ? 'pass'
+              : 'warning'
+            : 'warning';
+      }
+    }
+  }
+
+  return {
+    category,
+    label,
+    detected,
+    detectedItems,
+    required:
+      targetPos === 'above'
+        ? aboveLabel
+        : targetPos === 'below'
+        ? belowLabel
+        : 'Belirtilmedi',
     status,
   };
 }
@@ -406,6 +576,12 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
       category: cat01,
       label: 'Kağıt Boyutu',
       detected: formatCountedValues(paperItems, (v) => v, 'bölüm') || details.detectedPaperSize || 'A4',
+      detectedItems: buildCountedValueItems(paperItems, (v) => v, 'bölüm', {
+        isMatch:
+          allowedPapers && allowedPapers.length > 0
+            ? (v) => allowedPapers.some((p) => p.toLowerCase() === v.toLowerCase())
+            : undefined,
+      }),
       required: allowedPapers && allowedPapers.length > 0 ? allowedPapers.join(', ') : 'Belirtilmedi',
       status: targetPaper
         ? paperViolating === 0
@@ -436,6 +612,12 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
       detected:
         formatCountedValues(orientItems, formatOrientShort, 'bölüm') ||
         formatOrientShort(details.detectedOrientation || 'portrait'),
+      detectedItems: buildCountedValueItems(orientItems, formatOrientShort, 'bölüm', {
+        isMatch:
+          allowedOrients && allowedOrients.length > 0
+            ? (v) => allowedOrients.some((o) => o.toLowerCase() === v.toLowerCase())
+            : undefined,
+      }),
       required: targetOrient ? formatOrientShort(targetOrient) : 'Belirtilmedi',
       status: targetOrient
         ? orientViolating === 0
@@ -493,6 +675,18 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
       category: cat02,
       label: 'Yazı Tipi Ailesi',
       detected: formatCountedValues(fontItems, (v) => v, 'paragraf') || detectedFont,
+      detectedItems:
+        fontItems.length > 0
+          ? buildCountedValueItems(fontItems, (v) => v, 'paragraf', {
+              isMatch:
+                allowedFonts && allowedFonts.length > 0
+                  ? (v) =>
+                      allowedFonts.some(
+                        (a) => a.trim().toLowerCase() === v.trim().toLowerCase()
+                      )
+                  : undefined,
+            })
+          : undefined,
       required: allowedFonts && allowedFonts.length > 0 ? allowedFonts.join(', ') : 'Belirtilmedi',
       status:
         allowedFonts && allowedFonts.length > 0
@@ -579,6 +773,14 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
         alignItems.length > 1
           ? formatCountedValues(alignItems, formatAlign, 'paragraf')
           : formatAlign(detectedAlign),
+      detectedItems:
+        alignItems.length > 0
+          ? buildCountedValueItems(alignItems, formatAlign, 'paragraf', {
+              isMatch: normTargetAlign
+                ? (v) => normalizeAlignment(v) === normTargetAlign
+                : undefined,
+            })
+          : undefined,
       required: targetAlign ? formatAlign(targetAlign) : 'Belirtilmedi',
       status: targetAlign
         ? normalizeAlignment(detectedAlign) === normTargetAlign
@@ -609,6 +811,15 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           : details.footnotes?.fontSizePt !== undefined
           ? `${details.footnotes.fontSizePt} pt (${fnCount} dipnot)`
           : `— (${fnCount} dipnot)`,
+      detectedItems:
+        fnCount > 0 && fnSizeDist && fnSizeDist.length > 0
+          ? buildCountedValueItems(fnSizeDist, (v) => `${v} pt`, 'dipnot', {
+              isMatch:
+                targetFnSize != null
+                  ? (v) => Math.abs(v - targetFnSize) <= 0.1
+                  : undefined,
+            })
+          : undefined,
       required: targetFnSize != null ? `${targetFnSize} pt` : 'Belirtilmedi',
       status:
         targetFnSize != null && fnCount > 0
@@ -637,6 +848,15 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           : details.footnotes?.lineSpacing !== undefined
           ? `${details.footnotes.lineSpacing} satır`
           : '—',
+      detectedItems:
+        fnCount > 0 && fnSpacingDist && fnSpacingDist.length > 0
+          ? buildCountedValueItems(fnSpacingDist, (v) => `${v} satır`, 'dipnot', {
+              isMatch:
+                targetFnSpacing != null
+                  ? (v) => Math.abs(v - targetFnSpacing) <= 0.06
+                  : undefined,
+            })
+          : undefined,
       required: targetFnSpacing != null ? `${targetFnSpacing} satır` : 'Belirtilmedi',
       status:
         targetFnSpacing != null && fnCount > 0
@@ -750,6 +970,18 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
               ? `Dikey Çizgili (${tableCount} tablo)`
               : `Dikey Çizgisiz (${tableCount} tablo)`)
           : 'Tablo Yok',
+      detectedItems:
+        tableCount > 0 && borderItems.length > 0
+          ? buildCountedValueItems(borderItems, (v) => v, 'tablo', {
+              alwaysIncludeCountForSingle: true,
+              isMatch:
+                vbRule === false
+                  ? (v) => v === 'Dikey Çizgisiz'
+                  : vbRule === true
+                  ? (v) => v === 'Dikey Çizgili'
+                  : undefined,
+            })
+          : undefined,
       required:
         vbRule === false
           ? 'Dikey Çizgisiz (APA)'
@@ -784,6 +1016,15 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           : details.tables?.fontSizePt !== undefined
           ? `${details.tables.fontSizePt} pt`
           : '—',
+      detectedItems:
+        tableCount > 0 && tblSizeDist && tblSizeDist.length > 0
+          ? buildCountedValueItems(tblSizeDist, (v) => `${v} pt`, 'tablo', {
+              isMatch:
+                targetTablePt != null
+                  ? (v) => Math.abs(v - targetTablePt) <= 0.1
+                  : undefined,
+            })
+          : undefined,
       required: targetTablePt != null ? `${targetTablePt} pt` : 'Belirtilmedi',
       status:
         targetTablePt != null &&
@@ -819,6 +1060,15 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           : detectedTblCapPt !== undefined
           ? `${detectedTblCapPt} pt`
           : 'Başlık Tespit Edilmedi',
+      detectedItems:
+        tableCount > 0 && tblCapSizeDist && tblCapSizeDist.length > 0
+          ? buildCountedValueItems(tblCapSizeDist, (v) => `${v} pt`, 'adet', {
+              isMatch:
+                targetTblCapPt != null
+                  ? (v) => Math.abs(v - targetTblCapPt) <= 0.1
+                  : undefined,
+            })
+          : undefined,
       required: targetTblCapPt != null ? `${targetTblCapPt} pt` : 'Belirtilmedi',
       status:
         targetTblCapPt != null && tableCount > 0
@@ -831,70 +1081,19 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     const targetTblCap = normalizeCaptionPosition(
       compiledRules?.visual_elements?.tables?.caption_position?.allowed?.[0]
     );
-    const detectedTblCap = details.tables?.captionPosition;
-    const tblPosCounts = details.tables?.captionPositionCounts;
-    let tblCapPosDetected = 'Tablo Yok';
-    let tblCapPosStatus: ComparisonMetricRow['status'] = 'unknown';
-
-    if (tableCount > 0) {
-      if (tblPosCounts) {
-        const posItems: ValueCountItem<string>[] = [];
-        if (tblPosCounts.above > 0) posItems.push({ value: 'Üstte', count: tblPosCounts.above });
-        if (tblPosCounts.below > 0) posItems.push({ value: 'Altta', count: tblPosCounts.below });
-        if (tblPosCounts.missing > 0) {
-          posItems.push({ value: 'Başlık Eksik', count: tblPosCounts.missing });
-        }
-        posItems.sort((a, b) => b.count - a.count);
-
-        if (tblPosCounts.above === 0 && tblPosCounts.below === 0) {
-          tblCapPosDetected = 'Başlık Tespit Edilmedi';
-          tblCapPosStatus = targetTblCap ? 'warning' : 'unknown';
-        } else {
-          tblCapPosDetected =
-            posItems.length > 1
-              ? formatCountedValues(posItems, (v) => v, 'adet')
-              : posItems[0]?.value === 'Üstte'
-              ? 'Tablonun Üstünde'
-              : posItems[0]?.value === 'Altta'
-              ? 'Tablonun Altında'
-              : 'Başlık Tespit Edilmedi';
-          if (targetTblCap) {
-            const hasWrong =
-              (targetTblCap === 'above' && (tblPosCounts.below > 0 || tblPosCounts.missing > 0)) ||
-              (targetTblCap === 'below' && (tblPosCounts.above > 0 || tblPosCounts.missing > 0));
-            tblCapPosStatus = hasWrong ? 'warning' : 'pass';
-          }
-        }
-      } else {
-        tblCapPosDetected =
-          detectedTblCap === 'above'
-            ? 'Tablonun Üstünde'
-            : detectedTblCap === 'below'
-            ? 'Tablonun Altında'
-            : 'Başlık Tespit Edilmedi';
-        if (targetTblCap) {
-          tblCapPosStatus =
-            detectedTblCap && detectedTblCap !== 'none'
-              ? detectedTblCap === targetTblCap
-                ? 'pass'
-                : 'warning'
-              : 'warning';
-        }
-      }
-    }
-
-    rows.push({
-      category: cat05,
-      label: 'Tablo Başlığı Konumu',
-      detected: tblCapPosDetected,
-      required:
-        targetTblCap === 'above'
-          ? 'Tablonun Üstünde'
-          : targetTblCap === 'below'
-          ? 'Tablonun Altında'
-          : 'Belirtilmedi',
-      status: tblCapPosStatus,
-    });
+    rows.push(
+      buildCaptionPositionRow({
+        category: cat05,
+        label: 'Tablo Başlığı Konumu',
+        entityCount: tableCount,
+        emptyLabel: 'Tablo Yok',
+        aboveLabel: 'Tablonun Üstünde',
+        belowLabel: 'Tablonun Altında',
+        posCounts: details.tables?.captionPositionCounts,
+        detectedPos: details.tables?.captionPosition,
+        targetPos: targetTblCap,
+      })
+    );
 
     const detectedFigCapPt = details.figures?.captionFontSizePt;
     const figCapSizeDist = details.figures?.captionSizeDistribution;
@@ -920,6 +1119,15 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           : detectedFigCapPt !== undefined
           ? `${detectedFigCapPt} pt`
           : 'Başlık Tespit Edilmedi',
+      detectedItems:
+        figureCount > 0 && figCapSizeDist && figCapSizeDist.length > 0
+          ? buildCountedValueItems(figCapSizeDist, (v) => `${v} pt`, 'adet', {
+              isMatch:
+                targetFigCapPt != null
+                  ? (v) => Math.abs(v - targetFigCapPt) <= 0.1
+                  : undefined,
+            })
+          : undefined,
       required: targetFigCapPt != null ? `${targetFigCapPt} pt` : 'Belirtilmedi',
       status:
         targetFigCapPt != null && figureCount > 0
@@ -932,70 +1140,19 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     const targetFigCap = normalizeCaptionPosition(
       compiledRules?.visual_elements?.figures?.caption_position?.allowed?.[0]
     );
-    const detectedFigCap = details.figures?.captionPosition;
-    const figPosCounts = details.figures?.captionPositionCounts;
-    let figCapPosDetected = 'Şekil Yok';
-    let figCapPosStatus: ComparisonMetricRow['status'] = 'unknown';
-
-    if (figureCount > 0) {
-      if (figPosCounts) {
-        const posItems: ValueCountItem<string>[] = [];
-        if (figPosCounts.above > 0) posItems.push({ value: 'Üstte', count: figPosCounts.above });
-        if (figPosCounts.below > 0) posItems.push({ value: 'Altta', count: figPosCounts.below });
-        if (figPosCounts.missing > 0) {
-          posItems.push({ value: 'Başlık Eksik', count: figPosCounts.missing });
-        }
-        posItems.sort((a, b) => b.count - a.count);
-
-        if (figPosCounts.above === 0 && figPosCounts.below === 0) {
-          figCapPosDetected = 'Başlık Tespit Edilmedi';
-          figCapPosStatus = targetFigCap ? 'warning' : 'unknown';
-        } else {
-          figCapPosDetected =
-            posItems.length > 1
-              ? formatCountedValues(posItems, (v) => v, 'adet')
-              : posItems[0]?.value === 'Üstte'
-              ? 'Şeklin Üstünde'
-              : posItems[0]?.value === 'Altta'
-              ? 'Şeklin Altında'
-              : 'Başlık Tespit Edilmedi';
-          if (targetFigCap) {
-            const hasWrong =
-              (targetFigCap === 'above' && (figPosCounts.below > 0 || figPosCounts.missing > 0)) ||
-              (targetFigCap === 'below' && (figPosCounts.above > 0 || figPosCounts.missing > 0));
-            figCapPosStatus = hasWrong ? 'warning' : 'pass';
-          }
-        }
-      } else {
-        figCapPosDetected =
-          detectedFigCap === 'above'
-            ? 'Şeklin Üstünde'
-            : detectedFigCap === 'below'
-            ? 'Şeklin Altında'
-            : 'Başlık Tespit Edilmedi';
-        if (targetFigCap) {
-          figCapPosStatus =
-            detectedFigCap && detectedFigCap !== 'none'
-              ? detectedFigCap === targetFigCap
-                ? 'pass'
-                : 'warning'
-              : 'warning';
-        }
-      }
-    }
-
-    rows.push({
-      category: cat05,
-      label: 'Şekil Başlığı Konumu',
-      detected: figCapPosDetected,
-      required:
-        targetFigCap === 'above'
-          ? 'Şeklin Üstünde'
-          : targetFigCap === 'below'
-          ? 'Şeklin Altında'
-          : 'Belirtilmedi',
-      status: figCapPosStatus,
-    });
+    rows.push(
+      buildCaptionPositionRow({
+        category: cat05,
+        label: 'Şekil Başlığı Konumu',
+        entityCount: figureCount,
+        emptyLabel: 'Şekil Yok',
+        aboveLabel: 'Şeklin Üstünde',
+        belowLabel: 'Şeklin Altında',
+        posCounts: details.figures?.captionPositionCounts,
+        detectedPos: details.figures?.captionPosition,
+        targetPos: targetFigCap,
+      })
+    );
 
     const bqCount = details.blockQuotes?.count ?? 0;
     const targetBqPt = compiledRules?.typography.block_quotes?.size_pt?.exact;
@@ -1017,6 +1174,13 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           : details.blockQuotes?.fontSizePt !== undefined
           ? `${details.blockQuotes.fontSizePt} pt (${bqCount} alıntı)`
           : `— (${bqCount} alıntı)`,
+      detectedItems:
+        bqCount > 0 && bqSizeDist && bqSizeDist.length > 0
+          ? buildCountedValueItems(bqSizeDist, (v) => `${v} pt`, 'alıntı', {
+              isMatch:
+                targetBqPt != null ? (v) => Math.abs(v - targetBqPt) <= 0.1 : undefined,
+            })
+          : undefined,
       required: targetBqPt != null ? `${targetBqPt} pt` : 'Belirtilmedi',
       status:
         targetBqPt != null && bqCount > 0
@@ -1046,6 +1210,15 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           : details.blockQuotes?.lineSpacing !== undefined
           ? `${details.blockQuotes.lineSpacing} satır`
           : '—',
+      detectedItems:
+        bqCount > 0 && bqSpacingDist && bqSpacingDist.length > 0
+          ? buildCountedValueItems(bqSpacingDist, (v) => `${v} satır`, 'alıntı', {
+              isMatch:
+                targetBqSpacing != null
+                  ? (v) => Math.abs(v - targetBqSpacing) <= 0.06
+                  : undefined,
+            })
+          : undefined,
       required: targetBqSpacing != null ? `${targetBqSpacing} satır` : 'Belirtilmedi',
       status:
         targetBqSpacing != null &&
@@ -1077,6 +1250,15 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           : details.blockQuotes?.leftIndentCm !== undefined
           ? `${details.blockQuotes.leftIndentCm} cm`
           : '—',
+      detectedItems:
+        bqCount > 0 && bqIndentDist && bqIndentDist.length > 0
+          ? buildCountedValueItems(bqIndentDist, (v) => `${v} cm`, 'alıntı', {
+              isMatch:
+                targetBqIndent != null
+                  ? (v) => Math.abs(v - targetBqIndent) <= 0.2
+                  : undefined,
+            })
+          : undefined,
       required: targetBqIndent != null ? `${targetBqIndent} cm` : 'Belirtilmedi',
       status:
         targetBqIndent != null && bqCount > 0
