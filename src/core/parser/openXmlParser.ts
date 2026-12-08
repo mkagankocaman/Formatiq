@@ -8,6 +8,7 @@ import {
   DetectedFootnoteInfo,
   DetectedBlockQuoteInfo,
   DetectedPageNumberingInfo,
+  FontSizePairDistributionItem,
   MarginsSnapshot,
   SectionSetupConsistencyInfo,
   SectionSetupDistribution,
@@ -253,10 +254,48 @@ class SectionSetupAccumulator {
   }
 }
 
+class FontSizePairTracker {
+  private map = new Map<string, FontSizePairDistributionItem>();
+
+  add(
+    fontFamily: string,
+    sizePt: number,
+    paragraphAdded: boolean,
+    charWeight: number,
+    sampleText?: string
+  ): void {
+    const normalizedKey = `${fontFamily.trim().toLowerCase()}|${sizePt}`;
+    const existing = this.map.get(normalizedKey);
+    if (existing) {
+      if (paragraphAdded) existing.paragraphCount += 1;
+      existing.charCount += charWeight;
+    } else {
+      const snippet = sampleText
+        ? sampleText.length > 60
+          ? `${sampleText.slice(0, 57)}...`
+          : sampleText
+        : undefined;
+      this.map.set(normalizedKey, {
+        key: normalizedKey,
+        fontFamily,
+        sizePt,
+        paragraphCount: paragraphAdded ? 1 : 0,
+        charCount: charWeight,
+        sampleText: snippet,
+      });
+    }
+  }
+
+  toArray(): FontSizePairDistributionItem[] {
+    return Array.from(this.map.values()).sort((a, b) => b.charCount - a.charCount);
+  }
+}
+
 class BodySetAccumulator {
   bodyParagraphCount = 0;
   fonts = new DistributionTracker<string>();
   sizes = new DistributionTracker<number>();
+  fontSizePairs = new FontSizePairTracker();
   lineSpacings = new DistributionTracker<number>();
   spaceBefores = new DistributionTracker<number>();
   spaceAfters = new DistributionTracker<number>();
@@ -268,6 +307,7 @@ class BodySetAccumulator {
       bodyParagraphCount: this.bodyParagraphCount,
       fontFamilies: this.fonts.toArray(),
       fontSizesPt: this.sizes.toArray(),
+      fontSizePairs: this.fontSizePairs.toArray(),
       lineSpacings: this.lineSpacings.toArray(),
       spaceBeforePts: this.spaceBefores.toArray(),
       spaceAfterPts: this.spaceAfters.toArray(),
@@ -793,6 +833,7 @@ export async function parseDocxFile(
 
     const seenFontsInPara = new Set<string>();
     const seenSizesInPara = new Set<number>();
+    const seenFontSizePairsInPara = new Set<string>();
     const seenCaptionSizesInPara = new Set<number>();
     const seenBlockQuoteSizesInPara = new Set<number>();
 
@@ -872,13 +913,18 @@ export async function parseDocxFile(
           seenFontsInPara.add(runFont);
           const isNewSizeForPara = !seenSizesInPara.has(runSize);
           seenSizesInPara.add(runSize);
+          const pairKey = `${runFont.trim().toLowerCase()}|${runSize}`;
+          const isNewPairForPara = !seenFontSizePairsInPara.has(pairKey);
+          seenFontSizePairsInPara.add(pairKey);
 
           allBodyAcc.fonts.add(runFont, isNewFontForPara, charWeight, pText);
           allBodyAcc.sizes.add(runSize, isNewSizeForPara, charWeight, pText);
+          allBodyAcc.fontSizePairs.add(runFont, runSize, isNewPairForPara, charWeight, pText);
 
           if (!isOnCoverFirstPage) {
             afterFirstPageAcc.fonts.add(runFont, isNewFontForPara, charWeight, pText);
             afterFirstPageAcc.sizes.add(runSize, isNewSizeForPara, charWeight, pText);
+            afterFirstPageAcc.fontSizePairs.add(runFont, runSize, isNewPairForPara, charWeight, pText);
           }
         }
       }

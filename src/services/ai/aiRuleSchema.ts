@@ -5,9 +5,11 @@
 
 import {
   EMPTY_MANUAL_RULE_FORM,
+  FontSizePair,
   HeadingFormDetail,
   ManualRuleFormState,
 } from '../../types/document';
+import { syncTypographyFieldsFromPairs } from '../../core/rules/ruleCompiler';
 
 export type RuleCategoryKey =
   | 'pageSetup'
@@ -123,6 +125,15 @@ const ROOT_RULE_SCHEMA_DSL: SchemaDslNode = sObj({
     protectFirstPage: evidenceField(sBool()),
   }),
   typography: sObj({
+    fontSizePairs: evidenceField(
+      sArr(
+        sObj({
+          fontFamily: sStr(),
+          sizePt: sNum(),
+        })
+      ),
+      'Birden fazla yazı tipine farklı puntolarla izin verildiğinde eşleşik font-punto çiftleri (ör. Times New Roman 12 pt, Calibri 11 pt)'
+    ),
     allowedFonts: evidenceField(sArr(sStr())),
     fontSizePt: evidenceField(sNum()),
     lineSpacing: evidenceField(sNum('Standart satır aralığı: 1, 1.15, 1.5 veya 2')),
@@ -662,47 +673,96 @@ export function validateAndBuildRuleProposals(
   // --- 02 · Typography & Footnotes ---
   const typography = isPlainObject(parsed.typography) ? parsed.typography : null;
   if (typography) {
-    const fontsEntry = parseEvidenceEntry(typography.allowedFonts, sourceTextForGrounding);
-    if (fontsEntry && Array.isArray(fontsEntry.value)) {
-      const seen = new Set<string>();
-      const fonts: string[] = [];
-      for (const item of fontsEntry.value) {
-        if (typeof item !== 'string') continue;
-        const clean = item.trim();
-        if (clean.length < 2 || clean.length > 80) continue;
-        const key = clean.toLowerCase();
-        if (!seen.has(key)) {
-          seen.add(key);
-          fonts.push(clean);
+    let hasValidFontSizePairs = false;
+    const pairsEntry = parseEvidenceEntry(typography.fontSizePairs, sourceTextForGrounding);
+    if (pairsEntry && Array.isArray(pairsEntry.value)) {
+      const seenFonts = new Set<string>();
+      const validPairs: Array<{ fontFamily: string; sizePt: number }> = [];
+      for (const item of pairsEntry.value) {
+        if (!isPlainObject(item)) continue;
+        if (typeof item.fontFamily !== 'string') continue;
+        const cleanFont = item.fontFamily
+          .replace(/[\u0000-\u001F\u007F]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!cleanFont || cleanFont.length > 80) continue;
+        if (!isFiniteInRange(item.sizePt, 6, 48)) continue;
+        const key = cleanFont.toLowerCase();
+        if (!seenFonts.has(key)) {
+          seenFonts.add(key);
+          const pt = Math.round(item.sizePt * 100) / 100;
+          validPairs.push({ fontFamily: cleanFont, sizePt: pt });
         }
       }
-      if (fonts.length > 0 && fonts.length <= 10) {
+      if (validPairs.length > 0 && validPairs.length <= 12) {
+        hasValidFontSizePairs = true;
+        const formattedPairs = validPairs
+          .map((pair) => `${pair.fontFamily} (${pair.sizePt} pt)`)
+          .join(', ');
         pushProposal(
-          'typography.allowedFonts',
+          'typography.fontSizePairs',
           'typography',
-          'Yazı Tipi (Font)',
-          fonts.join(', '),
-          fontsEntry.evidenceQuote,
+          'Yazı Tipi–Punto Eşleşmeleri',
+          formattedPairs,
+          pairsEntry.evidenceQuote,
           (d) => {
-            d.allowedFonts = [...fonts];
+            const synced = syncTypographyFieldsFromPairs(
+              validPairs.map((pair) => ({ ...pair }))
+            );
+            d.fontSizePairs = synced.fontSizePairs;
+            d.allowedFonts = synced.allowedFonts;
+            d.fontSizePt = synced.fontSizePt;
           }
         );
       }
     }
 
-    const fontSizeEntry = parseEvidenceEntry(typography.fontSizePt, sourceTextForGrounding);
-    if (fontSizeEntry && isFiniteInRange(fontSizeEntry.value, 5, 72)) {
-      const pt = Math.round(fontSizeEntry.value * 100) / 100;
-      pushProposal(
-        'typography.fontSizePt',
-        'typography',
-        'Gövde Yazı Boyutu',
-        `${pt} pt`,
-        fontSizeEntry.evidenceQuote,
-        (d) => {
-          d.fontSizePt = pt;
+    // Suppress redundant separate allowedFonts / fontSizePt proposals when valid fontSizePairs is present
+    if (!hasValidFontSizePairs) {
+      const fontsEntry = parseEvidenceEntry(typography.allowedFonts, sourceTextForGrounding);
+      if (fontsEntry && Array.isArray(fontsEntry.value)) {
+        const seen = new Set<string>();
+        const fonts: string[] = [];
+        for (const item of fontsEntry.value) {
+          if (typeof item !== 'string') continue;
+          const clean = item.trim();
+          if (clean.length < 2 || clean.length > 80) continue;
+          const key = clean.toLowerCase();
+          if (!seen.has(key)) {
+            seen.add(key);
+            fonts.push(clean);
+          }
         }
-      );
+        if (fonts.length > 0 && fonts.length <= 10) {
+          pushProposal(
+            'typography.allowedFonts',
+            'typography',
+            'Yazı Tipi (Font)',
+            fonts.join(', '),
+            fontsEntry.evidenceQuote,
+            (d) => {
+              d.allowedFonts = [...fonts];
+              syncLegacyTypographyDraft(d);
+            }
+          );
+        }
+      }
+
+      const fontSizeEntry = parseEvidenceEntry(typography.fontSizePt, sourceTextForGrounding);
+      if (fontSizeEntry && isFiniteInRange(fontSizeEntry.value, 5, 72)) {
+        const pt = Math.round(fontSizeEntry.value * 100) / 100;
+        pushProposal(
+          'typography.fontSizePt',
+          'typography',
+          'Gövde Yazı Boyutu',
+          `${pt} pt`,
+          fontSizeEntry.evidenceQuote,
+          (d) => {
+            d.fontSizePt = pt;
+            syncLegacyTypographyDraft(d);
+          }
+        );
+      }
     }
 
     const lineSpacingEntry = parseEvidenceEntry(typography.lineSpacing, sourceTextForGrounding);
@@ -1224,10 +1284,29 @@ export function validateAndBuildRuleProposals(
   return proposals;
 }
 
+function syncLegacyTypographyDraft(draft: ManualRuleFormState): void {
+  const pairs: FontSizePair[] =
+    draft.allowedFonts.length > 0
+      ? draft.allowedFonts.map((fontFamily) => ({
+          fontFamily,
+          sizePt: draft.fontSizePt,
+        }))
+      : draft.fontSizePt !== ''
+      ? [{ fontFamily: '', sizePt: draft.fontSizePt }]
+      : [];
+  const synced = syncTypographyFieldsFromPairs(pairs);
+  draft.fontSizePairs = synced.fontSizePairs;
+  draft.allowedFonts = synced.allowedFonts;
+  draft.fontSizePt = synced.fontSizePt;
+}
+
 function cloneRuleForm(form: ManualRuleFormState): ManualRuleFormState {
   return {
     ...form,
     allowedFonts: [...form.allowedFonts],
+    fontSizePairs: Array.isArray(form.fontSizePairs)
+      ? form.fontSizePairs.map((pair) => ({ ...pair }))
+      : [],
     headings: {
       level_1: { ...form.headings.level_1 },
       level_2: { ...form.headings.level_2 },

@@ -1,8 +1,10 @@
-import React, { Suspense, lazy, useState } from 'react';
-import { PanelLeftClose, X, Check, SlidersHorizontal, Sparkles } from 'lucide-react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
+import { BookMarked, PanelLeftClose, X, Check, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { useDocumentStore } from '../../store/useDocumentStore';
 import { countActiveRules } from '../../core/rules/ruleCompiler';
 import { AccordionCategory } from './components/CollapsibleSection';
+import { AcademicPresetsPanel } from './components/AcademicPresetsPanel';
+import { detectMatchingAcademicPreset } from './presets/academicPresets';
 import { PageSetupRules } from './components/PageSetupRules';
 import { TypographyRules } from './components/TypographyRules';
 import { HeadingRules } from './components/HeadingRules';
@@ -29,6 +31,7 @@ export const RuleBuilderPanel: React.FC = () => {
 
   // All rule sections start collapsed by default; active indicator dots surface populated categories.
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
+    presets: false,
     aiGuide: false,
     pageSetup: false,
     typography: false,
@@ -37,6 +40,11 @@ export const RuleBuilderPanel: React.FC = () => {
     visuals: false,
     wordLimits: false,
   });
+
+  const matchedPreset = useMemo(
+    () => detectMatchingAcademicPreset(ruleForm),
+    [ruleForm]
+  );
 
   const toggleSection = (key: string) => {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -54,6 +62,10 @@ export const RuleBuilderPanel: React.FC = () => {
     ruleForm.marginGutterMm !== '';
 
   const hasTypographyRule =
+    (Array.isArray(ruleForm.fontSizePairs) &&
+      ruleForm.fontSizePairs.some(
+        (pair) => pair.fontFamily.trim() !== '' || pair.sizePt !== ''
+      )) ||
     ruleForm.allowedFonts.length > 0 ||
     ruleForm.fontSizePt !== '' ||
     ruleForm.lineSpacing !== '' ||
@@ -122,6 +134,21 @@ export const RuleBuilderPanel: React.FC = () => {
 
       {/* Akordeon Bölümleri */}
       <div className="flex-1 overflow-y-auto overscroll-y-contain divide-y divide-slate-100 dark:divide-[#1D2636] px-4">
+        {/* Hazır Akademik Şablonlar */}
+        <AccordionCategory
+          id="presets"
+          isOpen={Boolean(openSections.presets)}
+          onToggle={() => toggleSection('presets')}
+          badge={<BookMarked className="w-3.5 h-3.5 text-[#1E3A5F] dark:text-[#7BA3D6]" />}
+          title="Hazır Akademik Şablonlar"
+          hasActiveIndicator={Boolean(matchedPreset)}
+        >
+          <AcademicPresetsPanel
+            currentForm={ruleForm}
+            onApplyPreset={(presetForm) => setRuleForm(() => presetForm)}
+          />
+        </AccordionCategory>
+
         {/* AI Yazım Kılavuzu Okuyucu */}
         <AccordionCategory
           id="aiGuide"

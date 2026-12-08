@@ -8,13 +8,18 @@ import {
 } from '../types/document';
 import { AuditService } from '../services/auditService';
 import { AutoFixResult } from '../core/autofixer';
+import {
+  normalizeFontSizePairsFromForm,
+  syncTypographyFieldsFromPairs,
+} from '../core/rules/ruleCompiler';
 
 export type ReportIssueFilter = 'all' | 'critical' | 'warning' | 'info' | 'success';
 export type UploadPhase = 'idle' | 'reading' | 'analyzing';
 
 /**
- * Merges a persisted ruleForm snapshot over EMPTY_MANUAL_RULE_FORM and migrates legacy
- * `captionFontSizePt` values into independent table/figure caption font size fields.
+ * Merges a persisted ruleForm snapshot over EMPTY_MANUAL_RULE_FORM, migrates legacy
+ * `captionFontSizePt` values into independent table/figure caption font size fields,
+ * and derives `fontSizePairs` from legacy `allowedFonts` + `fontSizePt` without data loss.
  */
 export function migratePersistedRuleForm(
   persisted?: Partial<ManualRuleFormState> | null
@@ -44,6 +49,21 @@ export function migratePersistedRuleForm(
     }
   }
   delete merged.captionFontSizePt;
+
+  const hasPersistedPairs =
+    Array.isArray(persisted.fontSizePairs) && persisted.fontSizePairs.length > 0;
+  const resolvedPairs = hasPersistedPairs
+    ? persisted.fontSizePairs!
+    : normalizeFontSizePairsFromForm({
+        fontSizePairs: [],
+        allowedFonts: Array.isArray(merged.allowedFonts) ? merged.allowedFonts : [],
+        fontSizePt: merged.fontSizePt,
+      });
+
+  const syncedTypography = syncTypographyFieldsFromPairs(resolvedPairs);
+  merged.fontSizePairs = syncedTypography.fontSizePairs;
+  merged.allowedFonts = syncedTypography.allowedFonts;
+  merged.fontSizePt = syncedTypography.fontSizePt;
 
   return merged;
 }
@@ -118,8 +138,38 @@ export const useDocumentStore = create<DocumentStoreState>()(
 
       setRuleForm: (updater) => {
         set((state) => {
-          const nextForm =
+          const rawNext =
             typeof updater === 'function' ? updater(state.ruleForm) : { ...state.ruleForm, ...updater };
+
+          let nextForm = rawNext;
+          const updatedPairsDirectly =
+            typeof updater === 'function'
+              ? rawNext.fontSizePairs !== state.ruleForm.fontSizePairs
+              : 'fontSizePairs' in updater && Array.isArray(updater.fontSizePairs);
+          const updatedLegacyDirectly =
+            !updatedPairsDirectly &&
+            (typeof updater === 'function'
+              ? rawNext.allowedFonts !== state.ruleForm.allowedFonts ||
+                rawNext.fontSizePt !== state.ruleForm.fontSizePt
+              : 'allowedFonts' in updater || 'fontSizePt' in updater);
+
+          if (updatedPairsDirectly) {
+            nextForm = {
+              ...rawNext,
+              ...syncTypographyFieldsFromPairs(rawNext.fontSizePairs),
+            };
+          } else if (updatedLegacyDirectly) {
+            const derived = normalizeFontSizePairsFromForm({
+              fontSizePairs: [],
+              allowedFonts: rawNext.allowedFonts,
+              fontSizePt: rawNext.fontSizePt,
+            });
+            nextForm = {
+              ...rawNext,
+              ...syncTypographyFieldsFromPairs(derived),
+            };
+          }
+
           return {
             ruleForm: nextForm,
             isFixStale: Boolean(state.fixedDocxBlob),

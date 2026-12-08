@@ -41,7 +41,8 @@ ZORUNLU KURALLAR (HALÜSİNASYONU ÖNLEME):
 4. KAPAK / ÖN SAYFA İSTİSNALARINI AYIR: Kapak sayfasına, içindekilere veya özete özel istisnaları genel gövde (\`typography\`) veya genel kenar boşluğu (\`pageSetup\`) kuralları yerine yazma. Kapak sayfasında farklı düzen korunacaksa yalnızca \`protectFirstPage: true\` olarak belirt; sayfa numarası ilk sayfada gizleniyorsa \`hideFirstPageNumber: true\` döndür.
 5. TABLO VE ŞEKİL BAŞLIKLARINI AYRI DEĞERLENDİR: Tablo başlık konumunu (\`tableCaptionPosition\`) ve şekil başlık konumunu (\`figureCaptionPosition\`) birbirinden bağımsız incele (ör. tablolar üstte, şekiller altta olabilir).
 6. SATIR ARALIĞI: Yalnızca standart değerleri (\`1\`, \`1.15\`, \`1.5\`, \`2\`) eşleştir; kılavuzda geçmiyorsa \`null\` döndür.
-7. YALNIZCA ŞEMAYA UYGUN JSON ÜRET.`;
+7. ÇOKLU FONT–PUNTO EŞLEŞMELERİ: Kılavuz birden fazla yazı tipine farklı puntolarla izin veriyorsa (ör. APA 7: "12 pt Times New Roman, 11 pt Calibri, 11 pt Arial"), uyumsuz puntoları \`typography.fontSizePt\` içine yazmak yerine her eşleşmeyi \`typography.fontSizePairs\` dizisinde ayrı \`{ fontFamily, sizePt }\` nesnesi olarak döndür ve \`allowedFonts\`/\`fontSizePt\` alanlarını \`null\` bırak.
+8. YALNIZCA ŞEMAYA UYGUN JSON ÜRET.`;
 
 function buildUserTextPrompt(input: Extract<PreparedGuideInput, { kind: 'text' }>): string {
   return `Aşağıdaki yazım kılavuzunu analiz et ve yalnızca kılavuzda açıkça yer alan biçimlendirme kurallarını çıkar. Kılavuzda geçmeyen tüm alanları null bırak.\n\nKaynak: ${input.sourceLabel}\n\n--- KILAVUZ METNİ BAŞLANGICI ---\n${input.text}\n--- KILAVUZ METNİ BİTİŞİ ---`;

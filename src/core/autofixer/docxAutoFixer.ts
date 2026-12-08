@@ -9,7 +9,7 @@ import {
   isBlockQuoteParagraph,
   isProtectedRun,
 } from '../parser/headingClassifier';
-import { DocumentRules } from '../../types/document';
+import { CompiledFontSizePair, DocumentRules } from '../../types/document';
 import { MM_TO_TWIP, CM_TO_TWIP, TWIP_TO_CM } from '../parser/units';
 import {
   normalizeAlignment,
@@ -281,6 +281,166 @@ function relocateAdjacentCaptions(
   return relocatedCount;
 }
 
+/**
+ * Scans visible non-cover body runs in `word/document.xml` to select the dominant allowed
+ * `(font_family, size_pt)` pair already used in the document, falling back to `validPairs[0]`.
+ */
+function resolveTargetFontSizePair(
+  directBodyParagraphs: Element[],
+  coverEndIdx: number,
+  validPairs: CompiledFontSizePair[],
+  resolveStyleProperties: ReturnType<typeof parseStylesXml>['resolveStyleProperties'],
+  defaults: ReturnType<typeof parseStylesXml>['defaults']
+): CompiledFontSizePair {
+  const pairByFontLower = new Map<string, CompiledFontSizePair>();
+  for (const pair of validPairs) {
+    const lower = pair.font_family.trim().toLowerCase();
+    if (lower && !pairByFontLower.has(lower)) {
+      pairByFontLower.set(lower, pair);
+    }
+  }
+
+  const bodyFontWeights = new Map<string, number>();
+  const fallbackFontWeights = new Map<string, number>();
+
+  const addWeight = (map: Map<string, number>, fontName: string | undefined, weight: number) => {
+    if (!fontName || weight <= 0) return;
+    const lower = fontName.trim().toLowerCase();
+    if (!pairByFontLower.has(lower)) return;
+    map.set(lower, (map.get(lower) || 0) + weight);
+  };
+
+  directBodyParagraphs.forEach((p, pIdx) => {
+    if (coverEndIdx >= 0 && pIdx < coverEndIdx) return;
+
+    const existingPPr = getDirectChild(p, 'w:pPr');
+    const pStyle = getDirectChild(existingPPr, 'w:pStyle')?.getAttribute('w:val') || 'Normal';
+    const styleDefaults = resolveStyleProperties(pStyle);
+    const pStyleLower = pStyle.toLowerCase();
+    const styleNameLower = (styleDefaults.name || '').toLowerCase();
+
+    const pRPr = existingPPr ? getDirectChild(existingPPr, 'w:rPr') : null;
+    const pRFonts = pRPr ? getDirectChild(pRPr, 'w:rFonts') : null;
+    const pInheritedFont =
+      extractFontFromRFonts(pRFonts, defaults.themeFonts) ||
+      styleDefaults.fontFamily ||
+      defaults.defaultFont;
+
+    const runs = collectVisibleParagraphRuns(p);
+    let pText = '';
+    runs.forEach((r) => {
+      const ts = r.getElementsByTagName('w:t');
+      for (let t = 0; t < ts.length; t++) {
+        pText += ts[t].textContent || '';
+      }
+    });
+    pText = pText.trim();
+    if (!pText) return;
+
+    const jcNode = existingPPr ? getDirectChild(existingPPr, 'w:jc') : null;
+    const jc = jcNode?.getAttribute('w:val') || styleDefaults.alignment || 'left';
+    const indNode = existingPPr ? getDirectChild(existingPPr, 'w:ind') : null;
+    const leftAttr = indNode?.getAttribute('w:left') || indNode?.getAttribute('w:start');
+    const hangingAttr = indNode?.getAttribute('w:hanging');
+    const leftIndentCm =
+      leftAttr !== null && leftAttr !== undefined && leftAttr !== ''
+        ? Math.round(parseInt(leftAttr, 10) * TWIP_TO_CM * 100) / 100
+        : styleDefaults.leftIndentCm;
+    const hangingCm =
+      hangingAttr !== null && hangingAttr !== undefined && hangingAttr !== ''
+        ? Math.round(parseInt(hangingAttr, 10) * TWIP_TO_CM * 100) / 100
+        : styleDefaults.hangingCm;
+
+    const isCaption =
+      /^(Tablo|Çizelge|Şekil|Sekil|Table|Figure|Resim|Grafik)\s*\d+[.:\s\-–—]?/i.test(pText) ||
+      /caption|resimyaz|tabloyaz/i.test(`${pStyleLower} ${styleNameLower}`);
+    const isTocOrLeader =
+      /toc|fihrist|tableofcontent|i[cç]indekiler/i.test(`${pStyleLower} ${styleNameLower}`) ||
+      /\.{3,}|\u2026{2,}/.test(pText) ||
+      /\.{2,}\s*\d+$/.test(pText) ||
+      /\t\d+$/.test(pText);
+    const isInstructionOrSentence =
+      (pText.startsWith('{') && pText.endsWith('}')) ||
+      (pText.startsWith('[') && pText.endsWith(']')) ||
+      (pText.endsWith('.') && pText.length > 45 && !/^\d+\.\s+[A-ZÇĞİÖŞÜ\s]+$/.test(pText));
+
+    const outlineNode = existingPPr ? getDirectChild(existingPPr, 'w:outlineLvl') : null;
+    const directOutlineVal = outlineNode
+      ? parseInt(outlineNode.getAttribute('w:val') || '-1', 10)
+      : -1;
+    const outlineVal =
+      directOutlineVal >= 0
+        ? directOutlineVal
+        : styleDefaults.outlineLvl !== undefined
+        ? styleDefaults.outlineLvl
+        : -1;
+
+    const isHeading =
+      detectHeadingLevel({
+        pText,
+        pStyle,
+        styleName: styleDefaults.name,
+        outlineLvl: outlineVal,
+        isInsideTable: false,
+        isTocOrLeader,
+        isCaption,
+        isInstructionOrSentence,
+      }) > 0;
+    const isListParagraph =
+      (existingPPr ? getDirectChild(existingPPr, 'w:numPr') !== null : false) ||
+      /list/i.test(`${pStyleLower} ${styleNameLower}`);
+    const isBlockQuote = isBlockQuoteParagraph({
+      pText,
+      pStyle,
+      styleName: styleDefaults.name,
+      leftIndentCm,
+      hangingCm,
+      isInsideTable: false,
+      isHeading,
+      isListParagraph,
+    });
+    const endsWithSentenceStop = /\.\s*$/.test(pText) && pText.length > 85;
+    const isShortSpecialAligned =
+      (jc === 'center' || jc === 'right') && pText.length < 80 && !endsWithSentenceStop;
+
+    const isTrackableBody =
+      !isHeading && !isTocOrLeader && !isCaption && !isBlockQuote && !isShortSpecialAligned;
+
+    runs.forEach((r) => {
+      if (isProtectedRun(r)) return;
+      let rText = '';
+      const ts = r.getElementsByTagName('w:t');
+      for (let t = 0; t < ts.length; t++) rText += ts[t].textContent || '';
+      const charWeight = rText.trim().length;
+      if (charWeight <= 0) return;
+
+      const rPr = getDirectChild(r, 'w:rPr');
+      const rFonts = rPr ? getDirectChild(rPr, 'w:rFonts') : null;
+      const runFont = extractFontFromRFonts(rFonts, defaults.themeFonts) || pInheritedFont;
+
+      addWeight(fallbackFontWeights, runFont, charWeight);
+      if (isTrackableBody) {
+        addWeight(bodyFontWeights, runFont, charWeight);
+      }
+    });
+  });
+
+  const weightsToUse = bodyFontWeights.size > 0 ? bodyFontWeights : fallbackFontWeights;
+  let bestPair: CompiledFontSizePair | null = null;
+  let bestWeight = 0;
+
+  for (const pair of validPairs) {
+    const lower = pair.font_family.trim().toLowerCase();
+    const weight = weightsToUse.get(lower) || 0;
+    if (weight > bestWeight) {
+      bestWeight = weight;
+      bestPair = pair;
+    }
+  }
+
+  return bestPair ?? validPairs[0];
+}
+
 export async function autoFixDocxWithRules(
   fileOrBlob: File | Blob | ArrayBuffer,
   rules: DocumentRules,
@@ -308,15 +468,100 @@ export async function autoFixDocxWithRules(
   const { resolveStyleProperties, defaults } = parseStylesXml(stylesXmlStr, themeXmlStr);
   const { themeFonts } = defaults;
 
-  // 1. Font Configuration
+  // Load word/document.xml early so paired font-size rules can inspect dominant body fonts before editing styles.xml
+  const docFile = zip.file('word/document.xml') || zip.file(/^word\/document\.xml$/i)[0];
+  const docXmlStr = await docFile?.async('text');
+  if (!docXmlStr) {
+    throw new Error('Geçerli bir DOCX belgesi bulunamadı (word/document.xml eksik).');
+  }
+
+  const xmlDoc = parser.parseFromString(docXmlStr, 'text/xml');
+  const bodyNode = xmlDoc.getElementsByTagName('w:body')[0] || xmlDoc.documentElement;
+  const directBodyParagraphs: Element[] = [];
+  for (let i = 0; i < bodyNode.childNodes.length; i++) {
+    const child = bodyNode.childNodes[i];
+    if (child.nodeType === 1) {
+      const el = child as Element;
+      const local = el.localName || (el.nodeName.includes(':') ? el.nodeName.split(':')[1] : el.nodeName);
+      if (local === 'p') {
+        directBodyParagraphs.push(el);
+      }
+    }
+  }
+
+  // First page (Cover) boundary protection aligned with parser
+  let coverEndIdx = -1;
+  if (rules.options?.protect_first_page) {
+    for (let i = 0; i < Math.min(directBodyParagraphs.length, 45); i++) {
+      const p = directBodyParagraphs[i];
+      const pPr = getDirectChild(p, 'w:pPr');
+      const hasSectPr = pPr ? getDirectChild(pPr, 'w:sectPr') !== null : false;
+      const brs = p.getElementsByTagName('w:br');
+      let hasPageBr = false;
+      for (let b = 0; b < brs.length; b++) {
+        if (brs[b].getAttribute('w:type') === 'page') {
+          hasPageBr = true;
+          break;
+        }
+      }
+      const hasLastRendered = p.getElementsByTagName('w:lastRenderedPageBreak').length > 0;
+
+      if (hasPageBr || hasSectPr) {
+        coverEndIdx = i + 1;
+        break;
+      }
+      if (hasLastRendered && coverEndIdx === -1) {
+        const precedingNonEmpty = directBodyParagraphs.slice(0, i + 1).filter((dp) => {
+          const rs = collectVisibleParagraphRuns(dp);
+          let t = '';
+          rs.forEach((r) => {
+            const ts = r.getElementsByTagName('w:t');
+            for (let j = 0; j < ts.length; j++) t += ts[j].textContent || '';
+          });
+          return t.trim().length > 0;
+        });
+        if (precedingNonEmpty.length > 0 && precedingNonEmpty.length <= 20) {
+          coverEndIdx = i + 1;
+        }
+        break;
+      }
+    }
+    // Single-page cover guard: never treat the entire document as a protected cover page
+    if (coverEndIdx >= directBodyParagraphs.length) {
+      coverEndIdx = -1;
+    }
+  }
+
+  // 1. Font Configuration (lock to dominant valid font–size pair when font_size_pairs is configured)
+  const validFontSizePairs = (rules.typography?.font_size_pairs || []).filter(
+    (p): p is CompiledFontSizePair =>
+      Boolean(p && typeof p.font_family === 'string' && p.font_family.trim().length > 0)
+  );
+  const chosenFontSizePair =
+    validFontSizePairs.length > 0
+      ? resolveTargetFontSizePair(
+          directBodyParagraphs,
+          coverEndIdx,
+          validFontSizePairs,
+          resolveStyleProperties,
+          defaults
+        )
+      : null;
+
   const allowedFontsRaw =
     rules.typography?.allowed_font_families ||
     rules.typography?.body_text?.font_family?.allowed;
   const allowedFonts = hasValidAllowed(allowedFontsRaw) && allowedFontsRaw ? allowedFontsRaw : null;
-  const allowedFontSet = allowedFonts
+  const allowedFontSet = chosenFontSizePair
+    ? new Set([chosenFontSizePair.font_family.trim().toLowerCase()])
+    : allowedFonts
     ? new Set(allowedFonts.map((f) => f.trim().toLowerCase()))
     : null;
-  const primaryFont = allowedFonts ? allowedFonts[0] : null;
+  const primaryFont = chosenFontSizePair
+    ? chosenFontSizePair.font_family.trim()
+    : allowedFonts
+    ? allowedFonts[0]
+    : null;
 
   const isFontAllowed = (fontName?: string | null): boolean => {
     if (!allowedFontSet) return true;
@@ -326,7 +571,9 @@ export async function autoFixDocxWithRules(
 
   // 2. Body Typography Targets
   let targetFontSizePt: number | null = null;
-  if (isValidValue(rules.typography.body_text.size_pt.exact)) {
+  if (chosenFontSizePair && isValidValue(chosenFontSizePair.size_pt)) {
+    targetFontSizePt = chosenFontSizePair.size_pt;
+  } else if (isValidValue(rules.typography.body_text.size_pt.exact)) {
     targetFontSizePt = rules.typography.body_text.size_pt.exact;
   } else if (isValidValue(rules.typography.body_text.size_pt.min)) {
     targetFontSizePt = rules.typography.body_text.size_pt.min;
@@ -384,15 +631,6 @@ export async function autoFixDocxWithRules(
 
   const orientAllowed = rules.page_setup.orientation?.allowed;
   const targetOrient = hasValidAllowed(orientAllowed) && orientAllowed ? orientAllowed[0].toLowerCase() : null;
-
-  // Load word/document.xml
-  const docFile = zip.file('word/document.xml') || zip.file(/^word\/document\.xml$/i)[0];
-  const docXmlStr = await docFile?.async('text');
-  if (!docXmlStr) {
-    throw new Error('Geçerli bir DOCX belgesi bulunamadı (word/document.xml eksik).');
-  }
-
-  const xmlDoc = parser.parseFromString(docXmlStr, 'text/xml');
 
   // ================= 1. PAGE MARGINS, GUTTER & SIZE (<w:pgMar>, <w:pgSz>) =================
   const sectPrNodes = Array.from(xmlDoc.getElementsByTagName('w:sectPr'));
@@ -638,7 +876,11 @@ export async function autoFixDocxWithRules(
     zip.file(stylesFile?.name || 'word/styles.xml', serializer.serializeToString(stylesDoc));
 
     const styleDetails: string[] = [];
-    if (primaryFont) styleDetails.push(`Yazı Tipi: ${allowedFonts!.join(' / ')}`);
+    if (primaryFont) {
+      styleDetails.push(
+        `Yazı Tipi: ${chosenFontSizePair ? primaryFont : allowedFonts!.join(' / ')}`
+      );
+    }
     if (targetFontSizePt) styleDetails.push(`${targetFontSizePt} pt`);
     if (targetLineSpacing) styleDetails.push(`${targetLineSpacing} satır aralığı`);
     if (targetFirstLineCm !== null) styleDetails.push(`${targetFirstLineCm} cm girinti`);
@@ -654,62 +896,6 @@ export async function autoFixDocxWithRules(
   }
 
   // ================= 3. PARAGRAPHS & HEADINGS IN DOCUMENT =================
-  const bodyNode = xmlDoc.getElementsByTagName('w:body')[0] || xmlDoc.documentElement;
-  const directBodyParagraphs: Element[] = [];
-  for (let i = 0; i < bodyNode.childNodes.length; i++) {
-    const child = bodyNode.childNodes[i];
-    if (child.nodeType === 1) {
-      const el = child as Element;
-      const local = el.localName || (el.nodeName.includes(':') ? el.nodeName.split(':')[1] : el.nodeName);
-      if (local === 'p') {
-        directBodyParagraphs.push(el);
-      }
-    }
-  }
-
-  // First page (Cover) boundary protection aligned with parser
-  let coverEndIdx = -1;
-  if (rules.options?.protect_first_page) {
-    for (let i = 0; i < Math.min(directBodyParagraphs.length, 45); i++) {
-      const p = directBodyParagraphs[i];
-      const pPr = getDirectChild(p, 'w:pPr');
-      const hasSectPr = pPr ? getDirectChild(pPr, 'w:sectPr') !== null : false;
-      const brs = p.getElementsByTagName('w:br');
-      let hasPageBr = false;
-      for (let b = 0; b < brs.length; b++) {
-        if (brs[b].getAttribute('w:type') === 'page') {
-          hasPageBr = true;
-          break;
-        }
-      }
-      const hasLastRendered = p.getElementsByTagName('w:lastRenderedPageBreak').length > 0;
-
-      if (hasPageBr || hasSectPr) {
-        coverEndIdx = i + 1;
-        break;
-      }
-      if (hasLastRendered && coverEndIdx === -1) {
-        const precedingNonEmpty = directBodyParagraphs.slice(0, i + 1).filter((dp) => {
-          const rs = collectVisibleParagraphRuns(dp);
-          let t = '';
-          rs.forEach((r) => {
-            const ts = r.getElementsByTagName('w:t');
-            for (let j = 0; j < ts.length; j++) t += ts[j].textContent || '';
-          });
-          return t.trim().length > 0;
-        });
-        if (precedingNonEmpty.length > 0 && precedingNonEmpty.length <= 20) {
-          coverEndIdx = i + 1;
-        }
-        break;
-      }
-    }
-    // Single-page cover guard: never treat the entire document as a protected cover page
-    if (coverEndIdx >= directBodyParagraphs.length) {
-      coverEndIdx = -1;
-    }
-  }
-
   let headingsFixedCount = 0;
   let bodyParagraphsFixedCount = 0;
   let mixedFontRunsFixed = 0;

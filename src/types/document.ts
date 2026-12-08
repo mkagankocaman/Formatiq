@@ -61,8 +61,28 @@ export interface BlockQuotesRule {
   italic?: { exact: boolean | null };
 }
 
+export interface FontSizePair {
+  fontFamily: string;
+  sizePt: number | '';
+}
+
+export interface CompiledFontSizePair {
+  font_family: string;
+  size_pt: number | null;
+}
+
+export interface FontSizePairDistributionItem {
+  key: string;
+  fontFamily: string;
+  sizePt: number;
+  paragraphCount: number;
+  charCount: number;
+  sampleText?: string;
+}
+
 export interface TypographyRules {
   allowed_font_families: string[] | null;
+  font_size_pairs?: CompiledFontSizePair[] | null;
   body_text: BodyTextRule;
   footnotes?: FootnotesRule;
   block_quotes?: BlockQuotesRule;
@@ -281,6 +301,7 @@ export interface TypographyDistributionSet {
   bodyParagraphCount: number;
   fontFamilies: TypographyDistributionItem<string>[];
   fontSizesPt: TypographyDistributionItem<number>[];
+  fontSizePairs?: FontSizePairDistributionItem[];
   lineSpacings: TypographyDistributionItem<number>[];
   spaceBeforePts: TypographyDistributionItem<number>[];
   spaceAfterPts: TypographyDistributionItem<number>[];
@@ -360,6 +381,7 @@ export interface ManualRuleFormState {
   protectFirstPage: boolean;
 
   // 2. Body Text & Paragraph Typography (Core)
+  fontSizePairs: FontSizePair[];
   allowedFonts: string[];
   fontSizePt: number | '';
   lineSpacing: number | '';
@@ -428,6 +450,7 @@ export const EMPTY_MANUAL_RULE_FORM: ManualRuleFormState = {
   marginGutterMm: '',
   protectFirstPage: true,
 
+  fontSizePairs: [],
   allowedFonts: [],
   fontSizePt: '',
   lineSpacing: '',

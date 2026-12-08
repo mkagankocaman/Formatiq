@@ -387,6 +387,94 @@ describe('Bölüm 2: Deterministik Birim Dönüşümü & Anti-Halüsinasyon Doğ
     assert.equal(mergedWithStaleMin.maxWords, 4000);
     assert.equal(mergedWithStaleMin.minWords, '');
   });
+
+  it('typography.fontSizePairs için strict OpenAI & Gemini şemalarını, temellendirmeyi, tekilleştirmeyi ve compileProposalsToRuleForm senkronizasyonunu doğrular', () => {
+    const openAiSchema = buildOpenAiStrictJsonSchema();
+    assertOpenAiStrictSchemaValid(openAiSchema);
+    const openAiProps = openAiSchema.properties as Record<string, Record<string, unknown>>;
+    const openAiTypoProps = openAiProps.typography.properties as Record<
+      string,
+      Record<string, unknown>
+    >;
+    assert.ok(openAiTypoProps.fontSizePairs, 'OpenAI schema must expose typography.fontSizePairs');
+
+    const geminiSchema = buildGeminiResponseSchema();
+    assertGeminiSchemaValid(geminiSchema);
+    const geminiProps = geminiSchema.properties as Record<string, Record<string, unknown>>;
+    const geminiTypoProps = geminiProps.typography.properties as Record<
+      string,
+      Record<string, unknown>
+    >;
+    assert.equal(geminiTypoProps.fontSizePairs.type, 'OBJECT');
+    assert.equal(geminiTypoProps.fontSizePairs.nullable, true);
+
+    const guideText = `
+      APA 7 Yazım Kılavuzu:
+      Gövde metninde 12 pt Times New Roman, 11 pt Calibri veya 11 pt Arial kullanılabilir.
+    `;
+
+    const proposals = validateAndBuildRuleProposals(
+      {
+        typography: {
+          fontSizePairs: {
+            value: [
+              { fontFamily: '  Times New Roman ', sizePt: 12 },
+              { fontFamily: 'Calibri', sizePt: 11 },
+              { fontFamily: 'calibri', sizePt: 14 }, // duplicate font -> deduped
+              { fontFamily: 'Arial', sizePt: 11 },
+              { fontFamily: 'InvalidHuge', sizePt: 99 }, // out of [6, 48] -> rejected
+              { fontFamily: '   ', sizePt: 10 }, // empty font -> rejected
+            ],
+            evidenceQuote:
+              'Gövde metninde 12 pt Times New Roman, 11 pt Calibri veya 11 pt Arial kullanılabilir.',
+          },
+          // Redundant fields should be suppressed when valid fontSizePairs is present
+          allowedFonts: {
+            value: ['Times New Roman', 'Calibri', 'Arial'],
+            evidenceQuote:
+              'Gövde metninde 12 pt Times New Roman, 11 pt Calibri veya 11 pt Arial kullanılabilir.',
+          },
+          fontSizePt: {
+            value: 12,
+            evidenceQuote: '12 pt Times New Roman',
+          },
+        },
+      },
+      guideText
+    );
+
+    assert.deepEqual(
+      proposals.map((p) => p.id),
+      ['typography.fontSizePairs']
+    );
+    assert.equal(
+      proposals[0].formattedValue,
+      'Times New Roman (12 pt), Calibri (11 pt), Arial (11 pt)'
+    );
+
+    const compiled = compileProposalsToRuleForm(proposals, EMPTY_MANUAL_RULE_FORM);
+    assert.deepEqual(compiled.fontSizePairs, [
+      { fontFamily: 'Times New Roman', sizePt: 12 },
+      { fontFamily: 'Calibri', sizePt: 11 },
+      { fontFamily: 'Arial', sizePt: 11 },
+    ]);
+    assert.deepEqual(compiled.allowedFonts, ['Times New Roman', 'Calibri', 'Arial']);
+    assert.equal(compiled.fontSizePt, '');
+
+    // Fabricated evidenceQuote for fontSizePairs must be rejected by grounding
+    const rejectedProposals = validateAndBuildRuleProposals(
+      {
+        typography: {
+          fontSizePairs: {
+            value: [{ fontFamily: 'Georgia', sizePt: 11 }],
+            evidenceQuote: 'Belge mutlaka Georgia 11 punto olmalıdır.',
+          },
+        },
+      },
+      guideText
+    );
+    assert.equal(rejectedProposals.length, 0);
+  });
 });
 
 describe('Bölüm 3: Çok Formatlı Kılavuz Okuyucu (guideDocumentReader)', () => {

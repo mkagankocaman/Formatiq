@@ -19,6 +19,7 @@ import {
   DocumentAnalysisState,
   AuditReportResult,
   DetectedHeadingInfo,
+  DetectedValueListItem,
   HeadingLevelDetail,
   RuleExactMinMax,
   ValueCountItem,
@@ -664,52 +665,218 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
       compiledRules?.typography.body_text.font_family.allowed;
     const detectedFont = details.detectedFontFamily || 'Belirlenemedi';
     const fontItems = fromTypographyDistribution(dist?.fontFamilies);
-    const hasOutlierFont = Boolean(
-      allowedFonts &&
-        allowedFonts.length > 0 &&
-        fontItems.some(
-          (f) => !allowedFonts.some((a) => a.trim().toLowerCase() === f.value.trim().toLowerCase())
-        )
+
+    const compiledPairs = (compiledRules?.typography.font_size_pairs || []).filter(
+      (p) => p.font_family.trim() !== ''
     );
-    rows.push({
-      category: cat02,
-      label: 'Yazı Tipi Ailesi',
-      detected: formatCountedValues(fontItems, (v) => v, 'paragraf') || detectedFont,
-      detectedItems:
-        fontItems.length > 0
-          ? buildCountedValueItems(fontItems, (v) => v, 'paragraf', {
-              isMatch:
-                allowedFonts && allowedFonts.length > 0
-                  ? (v) =>
-                      allowedFonts.some(
-                        (a) => a.trim().toLowerCase() === v.trim().toLowerCase()
-                      )
-                  : undefined,
-            })
-          : undefined,
-      required: allowedFonts && allowedFonts.length > 0 ? allowedFonts.join(', ') : 'Belirtilmedi',
-      status:
-        allowedFonts && allowedFonts.length > 0
-          ? !allowedFonts.some((a) => a.trim().toLowerCase() === detectedFont.trim().toLowerCase())
-            ? 'fail'
-            : hasOutlierFont
-            ? 'warning'
-            : 'pass'
-          : 'unknown',
-    });
+    const distinctPairSizes = new Set(
+      compiledPairs
+        .map((p) => p.size_pt)
+        .filter((s): s is number => typeof s === 'number' && !isNaN(s))
+    );
+    const hasPairedSizeRules =
+      compiledPairs.length >= 2 &&
+      (distinctPairSizes.size >= 2 ||
+        (distinctPairSizes.size >= 1 && compiledPairs.some((p) => p.size_pt == null)));
+
+    if (hasPairedSizeRules) {
+      const pairDist = dist?.fontSizePairs && dist.fontSizePairs.length > 0 ? dist.fontSizePairs : [];
+      const dominantPair = pairDist[0];
+      const dominantFont = dominantPair?.fontFamily || detectedFont;
+      const dominantSize = dominantPair?.sizePt ?? details.detectedFontSizePt;
+      const chosenPair = compiledPairs.find(
+        (p) => p.font_family.trim().toLowerCase() === dominantFont.trim().toLowerCase()
+      );
+      const pairedRuleText = compiledPairs
+        .map((p) => (p.size_pt != null ? `${p.font_family} (${p.size_pt} pt)` : p.font_family))
+        .join(', ');
+
+      const sortedPairDist = [...pairDist].sort(
+        (a, b) => b.paragraphCount - a.paragraphCount || b.charCount - a.charCount
+      );
+      const formatPairEntryText = (
+        it: { fontFamily: string; sizePt: number; paragraphCount: number },
+        totalEntries: number
+      ) =>
+        totalEntries === 1
+          ? `${it.fontFamily} · ${it.sizePt} pt`
+          : `${it.fontFamily} · ${it.sizePt} pt (${Math.max(1, it.paragraphCount)} paragraf)`;
+
+      const fallbackPairDetected =
+        details.detectedFontSizePt !== undefined
+          ? `${detectedFont} · ${details.detectedFontSizePt} pt`
+          : detectedFont;
+
+      const hasMixedFonts = Boolean(
+        chosenPair &&
+          (sortedPairDist.length > 0
+            ? sortedPairDist.some(
+                (it) =>
+                  it.fontFamily.trim().toLowerCase() !==
+                  chosenPair.font_family.trim().toLowerCase()
+              )
+            : fontItems.some(
+                (f) =>
+                  f.value.trim().toLowerCase() !== chosenPair.font_family.trim().toLowerCase()
+              ))
+      );
+
+      const fontPairDetectedItems: DetectedValueListItem[] | undefined =
+        sortedPairDist.length > 0
+          ? sortedPairDist.map((it) => ({
+              text: formatPairEntryText(it, sortedPairDist.length),
+              matchState: chosenPair
+                ? it.fontFamily.trim().toLowerCase() ===
+                  chosenPair.font_family.trim().toLowerCase()
+                  ? 'match'
+                  : 'mismatch'
+                : compiledPairs.some(
+                    (p) =>
+                      p.font_family.trim().toLowerCase() === it.fontFamily.trim().toLowerCase()
+                  )
+                ? 'match'
+                : 'mismatch',
+            }))
+          : undefined;
+
+      rows.push({
+        category: cat02,
+        label: 'Yazı Tipi Ailesi',
+        detected:
+          fontPairDetectedItems && fontPairDetectedItems.length > 0
+            ? fontPairDetectedItems.map((i) => i.text).join(', ')
+            : fallbackPairDetected,
+        detectedItems: fontPairDetectedItems,
+        required: pairedRuleText,
+        status: !chosenPair ? 'fail' : hasMixedFonts ? 'warning' : 'pass',
+      });
+
+      const targetPairSize = chosenPair?.size_pt ?? null;
+      let sizeStatus: ComparisonMetricRow['status'] = 'unknown';
+      let sizeRequired = `Eşleşik kural (${pairedRuleText})`;
+      let sizeDetectedItems: DetectedValueListItem[] | undefined;
+
+      if (chosenPair && targetPairSize != null) {
+        const dominantSizeMatches =
+          dominantSize !== undefined && Math.abs(dominantSize - targetPairSize) <= 0.1;
+        const hasSizeOrPairOutlier =
+          sortedPairDist.length > 0
+            ? sortedPairDist.some(
+                (it) =>
+                  Math.abs(it.sizePt - targetPairSize) > 0.1 ||
+                  it.fontFamily.trim().toLowerCase() !==
+                    chosenPair.font_family.trim().toLowerCase()
+              )
+            : fromTypographyDistribution(dist?.fontSizesPt).some(
+                (s) => Math.abs(s.value - targetPairSize) > 0.1
+              );
+
+        sizeStatus = !dominantSizeMatches ? 'fail' : hasSizeOrPairOutlier ? 'warning' : 'pass';
+        sizeRequired = `${targetPairSize} pt (${chosenPair.font_family} için)`;
+        sizeDetectedItems =
+          sortedPairDist.length > 0
+            ? sortedPairDist.map((it) => ({
+                text: formatPairEntryText(it, sortedPairDist.length),
+                matchState:
+                  Math.abs(it.sizePt - targetPairSize) <= 0.1 &&
+                  it.fontFamily.trim().toLowerCase() ===
+                    chosenPair.font_family.trim().toLowerCase()
+                    ? 'match'
+                    : 'mismatch',
+              }))
+            : undefined;
+      } else if (!chosenPair) {
+        sizeStatus = 'fail';
+        sizeDetectedItems =
+          sortedPairDist.length > 0
+            ? sortedPairDist.map((it) => ({
+                text: formatPairEntryText(it, sortedPairDist.length),
+                matchState: compiledPairs.some(
+                  (p) =>
+                    p.font_family.trim().toLowerCase() === it.fontFamily.trim().toLowerCase() &&
+                    (p.size_pt == null || Math.abs(it.sizePt - p.size_pt) <= 0.1)
+                )
+                  ? 'match'
+                  : 'mismatch',
+              }))
+            : undefined;
+      } else {
+        sizeStatus = 'unknown';
+        sizeRequired = `Belirtilmedi (${chosenPair.font_family} için)`;
+        sizeDetectedItems =
+          sortedPairDist.length > 0
+            ? sortedPairDist.map((it) => ({
+                text: formatPairEntryText(it, sortedPairDist.length),
+                matchState: 'neutral',
+              }))
+            : undefined;
+      }
+
+      rows.push({
+        category: cat02,
+        label: 'Gövde Yazı Boyutu',
+        detected:
+          sizeDetectedItems && sizeDetectedItems.length > 0
+            ? sizeDetectedItems.map((i) => i.text).join(', ')
+            : details.detectedFontSizePt !== undefined
+            ? `${details.detectedFontSizePt} pt`
+            : '—',
+        detectedItems: sizeDetectedItems,
+        required: sizeRequired,
+        status: sizeStatus,
+      });
+    } else {
+      const hasOutlierFont = Boolean(
+        allowedFonts &&
+          allowedFonts.length > 0 &&
+          fontItems.some(
+            (f) =>
+              !allowedFonts.some((a) => a.trim().toLowerCase() === f.value.trim().toLowerCase())
+          )
+      );
+      rows.push({
+        category: cat02,
+        label: 'Yazı Tipi Ailesi',
+        detected: formatCountedValues(fontItems, (v) => v, 'paragraf') || detectedFont,
+        detectedItems:
+          fontItems.length > 0
+            ? buildCountedValueItems(fontItems, (v) => v, 'paragraf', {
+                isMatch:
+                  allowedFonts && allowedFonts.length > 0
+                    ? (v) =>
+                        allowedFonts.some(
+                          (a) => a.trim().toLowerCase() === v.trim().toLowerCase()
+                        )
+                    : undefined,
+              })
+            : undefined,
+        required: allowedFonts && allowedFonts.length > 0 ? allowedFonts.join(', ') : 'Belirtilmedi',
+        status:
+          allowedFonts && allowedFonts.length > 0
+            ? !allowedFonts.some((a) => a.trim().toLowerCase() === detectedFont.trim().toLowerCase())
+              ? 'fail'
+              : hasOutlierFont
+              ? 'warning'
+              : 'pass'
+            : 'unknown',
+      });
+
+      rows.push(
+        buildNumericMetricRow(
+          cat02,
+          'Gövde Yazı Boyutu',
+          details.detectedFontSizePt,
+          compiledRules?.typography.body_text.size_pt,
+          'pt',
+          0.1,
+          'fail',
+          fromTypographyDistribution(dist?.fontSizesPt),
+          'paragraf'
+        )
+      );
+    }
 
     rows.push(
-      buildNumericMetricRow(
-        cat02,
-        'Gövde Yazı Boyutu',
-        details.detectedFontSizePt,
-        compiledRules?.typography.body_text.size_pt,
-        'pt',
-        0.1,
-        'fail',
-        fromTypographyDistribution(dist?.fontSizesPt),
-        'paragraf'
-      ),
       buildNumericMetricRow(
         cat02,
         'Satır Aralığı',

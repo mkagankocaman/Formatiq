@@ -10,8 +10,119 @@ import {
   HeadingFormDetail,
   HeadingLevelDetail,
   RuleExactMinMax,
-  RuleAllowedList
+  RuleAllowedList,
+  FontSizePair,
+  CompiledFontSizePair
 } from '../../types/document';
+
+function isValidNumericSize(val: unknown): val is number {
+  return typeof val === 'number' && Number.isFinite(val) && !isNaN(val);
+}
+
+/**
+ * Resolves effective normalized Font–Size pairs from a rule form, falling back
+ * cleanly to legacy `allowedFonts` + `fontSizePt` fields when `fontSizePairs` has no active rows.
+ */
+export function normalizeFontSizePairsFromForm(
+  form: Pick<ManualRuleFormState, 'fontSizePairs' | 'allowedFonts' | 'fontSizePt'>
+): FontSizePair[] {
+  const rawPairs = Array.isArray(form.fontSizePairs) ? form.fontSizePairs : [];
+  const cleanedPairs: FontSizePair[] = [];
+  const seenFonts = new Set<string>();
+
+  for (const raw of rawPairs) {
+    if (!raw || typeof raw !== 'object') continue;
+    const fontFamily = typeof raw.fontFamily === 'string' ? raw.fontFamily.trim() : '';
+    const sizePt: number | '' = isValidNumericSize(raw.sizePt) ? raw.sizePt : '';
+    if (fontFamily === '' && sizePt === '') continue;
+
+    if (fontFamily !== '') {
+      const lower = fontFamily.toLowerCase();
+      if (seenFonts.has(lower)) continue;
+      seenFonts.add(lower);
+    }
+    cleanedPairs.push({ fontFamily, sizePt });
+  }
+
+  if (cleanedPairs.length > 0) {
+    return cleanedPairs;
+  }
+
+  const fallbackSize: number | '' = isValidNumericSize(form.fontSizePt) ? form.fontSizePt : '';
+  const rawFonts = Array.isArray(form.allowedFonts) ? form.allowedFonts : [];
+  const legacyPairs: FontSizePair[] = [];
+  const seenLegacyFonts = new Set<string>();
+
+  for (const f of rawFonts) {
+    if (typeof f !== 'string') continue;
+    const trimmed = f.trim();
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if (seenLegacyFonts.has(lower)) continue;
+    seenLegacyFonts.add(lower);
+    legacyPairs.push({ fontFamily: trimmed, sizePt: fallbackSize });
+  }
+
+  if (legacyPairs.length > 0) {
+    return legacyPairs;
+  }
+
+  if (fallbackSize !== '') {
+    return [{ fontFamily: '', sizePt: fallbackSize }];
+  }
+
+  return [];
+}
+
+/**
+ * Synchronizes legacy `allowedFonts` and `fontSizePt` fields from an interactive `fontSizePairs` list
+ * without stripping in-progress user edits (trailing spaces or newly added blank rows) from `fontSizePairs`.
+ */
+export function syncTypographyFieldsFromPairs(pairs: FontSizePair[]): {
+  fontSizePairs: FontSizePair[];
+  allowedFonts: string[];
+  fontSizePt: number | '';
+} {
+  const safePairs: FontSizePair[] = Array.isArray(pairs)
+    ? pairs.map((p) => ({
+        fontFamily: typeof p?.fontFamily === 'string' ? p.fontFamily : '',
+        sizePt: isValidNumericSize(p?.sizePt) ? p.sizePt : '',
+      }))
+    : [];
+
+  const allowedFonts: string[] = [];
+  const seenFonts = new Set<string>();
+  const activePairs: FontSizePair[] = [];
+
+  for (const pair of safePairs) {
+    const trimmedFont = pair.fontFamily.trim();
+    const hasSize = isValidNumericSize(pair.sizePt);
+    if (trimmedFont !== '' || hasSize) {
+      activePairs.push(pair);
+    }
+    if (trimmedFont !== '') {
+      const lower = trimmedFont.toLowerCase();
+      if (!seenFonts.has(lower)) {
+        seenFonts.add(lower);
+        allowedFonts.push(trimmedFont);
+      }
+    }
+  }
+
+  let fontSizePt: number | '' = '';
+  if (activePairs.length > 0 && activePairs.every((p) => isValidNumericSize(p.sizePt))) {
+    const firstSize = activePairs[0].sizePt as number;
+    if (activePairs.every((p) => Math.abs((p.sizePt as number) - firstSize) < 1e-6)) {
+      fontSizePt = firstSize;
+    }
+  }
+
+  return {
+    fontSizePairs: safePairs,
+    allowedFonts,
+    fontSizePt,
+  };
+}
 
 function toExact<T>(val: T | '' | null | undefined): RuleExactMinMax<T> {
   if (typeof val === 'number' && !isNaN(val)) {
@@ -78,8 +189,13 @@ export function countActiveRules(form: ManualRuleFormState): number {
   if (form.marginGutterMm !== '') count++;
 
   // Typography & Footnotes (Footnotes fields live in TypographyRules UI)
-  if (form.allowedFonts.length > 0) count++;
-  if (form.fontSizePt !== '') count++;
+  const effectivePairs = normalizeFontSizePairsFromForm(form);
+  const hasFontRule = effectivePairs.some((p) => p.fontFamily !== '');
+  const hasSizeRule =
+    effectivePairs.some((p) => isValidNumericSize(p.sizePt)) || isValidNumericSize(form.fontSizePt);
+
+  if (hasFontRule) count++;
+  if (hasSizeRule) count++;
   if (form.lineSpacing !== '') count++;
   if (form.spaceBeforePt !== '') count++;
   if (form.spaceAfterPt !== '') count++;
@@ -146,6 +262,33 @@ export function compileManualRules(form: ManualRuleFormState): DocumentRules | n
   const hasFootnotesRule =
     form.footnoteFontSizePt !== '' || form.footnoteLineSpacing !== '';
 
+  const effectivePairs = normalizeFontSizePairsFromForm(form);
+  const compiledPairs: CompiledFontSizePair[] = effectivePairs
+    .filter((p) => p.fontFamily !== '')
+    .map((p) => ({
+      font_family: p.fontFamily,
+      size_pt: isValidNumericSize(p.sizePt) ? p.sizePt : null,
+    }));
+  const uniqueAllowedFonts = compiledPairs.map((p) => p.font_family);
+
+  let compiledExactSizePt: number | '' = '';
+  if (compiledPairs.length > 0) {
+    const firstSize = compiledPairs[0].size_pt;
+    if (
+      firstSize !== null &&
+      compiledPairs.every((p) => p.size_pt !== null && Math.abs(p.size_pt - firstSize) < 1e-6)
+    ) {
+      compiledExactSizePt = firstSize;
+    }
+  } else {
+    const sizeOnly = effectivePairs.find((p) => isValidNumericSize(p.sizePt));
+    if (sizeOnly && isValidNumericSize(sizeOnly.sizePt)) {
+      compiledExactSizePt = sizeOnly.sizePt;
+    } else if (isValidNumericSize(form.fontSizePt)) {
+      compiledExactSizePt = form.fontSizePt;
+    }
+  }
+
   const rules: DocumentRules = {
     activeRuleCount: activeCount,
     page_setup: {
@@ -162,10 +305,11 @@ export function compileManualRules(form: ManualRuleFormState): DocumentRules | n
       }
     },
     typography: {
-      allowed_font_families: form.allowedFonts.length > 0 ? form.allowedFonts : null,
+      allowed_font_families: uniqueAllowedFonts.length > 0 ? uniqueAllowedFonts : null,
+      font_size_pairs: compiledPairs.length > 0 ? compiledPairs : null,
       body_text: {
-        font_family: toAllowed(form.allowedFonts),
-        size_pt: toExact(form.fontSizePt),
+        font_family: toAllowed(uniqueAllowedFonts),
+        size_pt: toExact(compiledExactSizePt),
         line_spacing_value: toExact(form.lineSpacing),
         space_before_pt: toExact(form.spaceBeforePt),
         space_after_pt: toExact(form.spaceAfterPt),

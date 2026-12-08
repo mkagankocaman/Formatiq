@@ -9,9 +9,11 @@ Tezler, akademik makaleler, kurumsal raporlar ve teknik dokümanlar için sayfa 
 ## Temel Özellikler
 
 - **%100 Yerel Web Worker Denetimi:** Denetlenen `.docx` belgeleri hiçbir sunucuya yüklenmez. OpenXML (`word/document.xml`, `word/styles.xml`, `word/footnotes.xml`, üstbilgi/altbilgi) ayrıştırma ve onarım işlemleri Comlink tabanlı Web Worker içinde, ana arayüzü kilitlemeden sıfır kopya (`Transferable`) aktarımıyla çalışır.
-- **6 Modüllü Esnek Kural Paneli (01–06):**
+- **Hazır Akademik Şablonlar (`APA 7`, `IEEE`, `MLA 9`):**
+  - Kurallar panelinin en üstündeki **Hazır Akademik Şablonlar** bölümünden `A4` veya `US Letter` kağıt standardını seçip tek tıkla resmi **APA 7** (6 eşleşik yazı tipi–punto çifti), **IEEE** (resmi A4 `19/43/14.3/14.3 mm` ve US Letter `19.05/25.4/15.9/15.9 mm` kenar boşlukları) veya **MLA 9** kural setlerini uygulayabilirsiniz.
+- **6 Modüllü Esnek Kural Paneli (01–06) ve Font–Punto Eşleştirme Motoru:**
   1. **Sayfa Yapısı ve Boşluklar:** Kağıt boyutu (`A4`, `Letter`, `A5`), yönlendirme, üst/alt/sol/sağ/üstbilgi/altbilgi/cilt payı boşlukları ve kapak sayfası koruması.
-  2. **Gövde Tipografisi ve Dipnot:** İzin verilen yazı tipleri, punto, satır aralığı, paragraf öncesi/sonrası boşluk, ilk satır girintisi, hizalama ve dipnot biçimi.
+  2. **Gövde Tipografisi ve Dipnot:** Eşleşik **Font–Punto çiftleri** (ör. APA 7'de `Times New Roman 12 pt`, `Calibri 11 pt`, `Arial 11 pt` ve belge genelinde tek geçerli çift tutarlılık denetimi), satır aralığı, paragraf öncesi/sonrası boşluk, ilk satır girintisi, hizalama ve dipnot biçimi.
   3. **Başlık Formatları (H1–H4):** Düzey bazlı punto, kalın/italik, büyük-küçük harf kuralı, hizalama, boşluklar ve sayfa sonu kontrolü.
   4. **Sayfa Numaralandırma:** Konum, biçim (`1, 2, 3` / Romen rakamları), ilk sayfada gizleme ve başlangıç numarası.
   5. **Tablo, Şekil ve Blok Alıntı:** Tablo dikey çizgi/yazı boyutu, başlık konumu ve blok alıntı girinti/satır aralığı kuralları.
@@ -83,7 +85,7 @@ src/
 ├── features/
 │   ├── audit/          # Denetim raporu, metrik karşılaştırma ve belge yükleme alanı
 │   ├── legal/          # KVKK, gizlilik ve kullanım koşulları modalı
-│   ├── rules/          # Varsayılan kapalı akordeon kural paneli ve BYOK AI çıkarıcı
+│   ├── rules/          # Varsayılan kapalı akordeon kural paneli, hazır şablonlar ve BYOK AI çıkarıcı
 │   └── viewer/         # Paylaşımlı WASM önizleyici, araç çubuğu ve akıcı pinch-zoom
 ├── services/
 │   ├── ai/             # BYOK anahtar saklama, çoklu format okuyucu, şema ve API istemcisi

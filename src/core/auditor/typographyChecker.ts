@@ -1,8 +1,12 @@
 import {
   DocumentRules,
   AuditIssue,
+  CompiledFontSizePair,
+  DetectedValueListItem,
   DocumentAnalysisState,
+  FontSizePairDistributionItem,
   TypographyDistributionItem,
+  TypographyDistributionSet,
   ValueCountItem,
 } from '../../types/document';
 import { normalizeAlignment } from './ruleNormalizer';
@@ -49,6 +53,217 @@ function formatAlignShort(raw: string): string {
   return 'Sola Yaslı';
 }
 
+function formatCompiledPairLabel(pair: CompiledFontSizePair): string {
+  return pair.size_pt !== null && pair.size_pt !== undefined
+    ? `${pair.font_family} (${pair.size_pt} pt)`
+    : pair.font_family;
+}
+
+function checkPairedFontAndSize(
+  validPairs: CompiledFontSizePair[],
+  dist: TypographyDistributionSet | undefined,
+  fallbackFont: string,
+  fallbackSizePt: number,
+  issues: AuditIssue[]
+): void {
+  const expectedPairsLabel = validPairs.map(formatCompiledPairLabel).join(', ');
+  const pairDist = dist?.fontSizePairs && dist.fontSizePairs.length > 0 ? dist.fontSizePairs : [];
+  const dominantPair = pairDist[0];
+
+  // Align dominant font selection with character-weighted body font distribution
+  const dominantFont =
+    dist?.fontFamilies?.[0]?.value ?? dominantPair?.fontFamily ?? fallbackFont;
+  const dominantFontLower = dominantFont.trim().toLowerCase();
+  const dominantPairForFont = pairDist.find(
+    (item) => item.fontFamily.trim().toLowerCase() === dominantFontLower
+  );
+  const dominantSize =
+    dominantPairForFont?.sizePt ?? dominantPair?.sizePt ?? fallbackSizePt;
+
+  const sortedPairDist: FontSizePairDistributionItem[] =
+    pairDist.length > 0
+      ? [...pairDist].sort((a, b) =>
+          b.paragraphCount !== a.paragraphCount
+            ? b.paragraphCount - a.paragraphCount
+            : b.charCount - a.charCount
+        )
+      : [
+          {
+            key: `${dominantFontLower}|${dominantSize}`,
+            fontFamily: dominantFont,
+            sizePt: dominantSize,
+            paragraphCount: 1,
+            charCount: 1,
+          },
+        ];
+
+  const buildPairActualItems = (
+    isItemMatch: (item: FontSizePairDistributionItem) => boolean
+  ): DetectedValueListItem[] => {
+    if (sortedPairDist.length === 1) {
+      const only = sortedPairDist[0];
+      return [
+        {
+          text: `${only.fontFamily} · ${only.sizePt} pt`,
+          matchState: isItemMatch(only) ? 'match' : 'mismatch',
+        },
+      ];
+    }
+    return sortedPairDist.map((item) => ({
+      text: `${item.fontFamily} · ${item.sizePt} pt (${Math.max(1, item.paragraphCount)} paragraf)`,
+      matchState: isItemMatch(item) ? 'match' : 'mismatch',
+    }));
+  };
+
+  const chosenPair = validPairs.find(
+    (p) => p.font_family.trim().toLowerCase() === dominantFontLower
+  );
+
+  // Case 1: Dominant font is not in the allowed pairs list
+  if (!chosenPair) {
+    const isAnyValidPair = (item: FontSizePairDistributionItem) =>
+      validPairs.some(
+        (p) =>
+          p.font_family.trim().toLowerCase() === item.fontFamily.trim().toLowerCase() &&
+          (p.size_pt === null ||
+            p.size_pt === undefined ||
+            Math.abs(item.sizePt - p.size_pt) <= 0.1)
+      );
+    const actualPairItems = buildPairActualItems(isAnyValidPair);
+    const formattedPairsActual = actualPairItems.map((i) => i.text).join(', ');
+
+    issues.push({
+      id: 'font_family_error',
+      category: 'typography',
+      severity: 'critical',
+      title: 'Yazı Tipi ve Punto Eşleşmesi İhlali',
+      description: `Belirlenen kural yalnızca şu yazı tipi–punto eşleşmelerine izin vermektedir: ${expectedPairsLabel}. Algılanan baskın gövde biçimi: "${dominantFont} · ${dominantSize} pt".`,
+      ruleExpected: expectedPairsLabel,
+      actualValue: formattedPairsActual,
+      actualItems: actualPairItems,
+      location: 'Tüm Gövde Metni',
+      fixInstructions: `Word'de tüm gövde metnini izin verilen çiftlerden tek birine (ör. '${formatCompiledPairLabel(validPairs[0])}') çevirin veya 'Belgeyi Düzelt' ile otomatik eşitleyin.`,
+    });
+    return;
+  }
+
+  // Case 2: Dominant font matches `chosenPair` -> enforce document-wide single-pair consistency
+  const chosenFontLower = chosenPair.font_family.trim().toLowerCase();
+  const isChosenFont = (f: string) => f.trim().toLowerCase() === chosenFontLower;
+  const chosenExpectedSize = chosenPair.size_pt;
+  const isChosenSize = (sz: number) =>
+    chosenExpectedSize === null ||
+    chosenExpectedSize === undefined ||
+    Math.abs(sz - chosenExpectedSize) <= 0.1;
+
+  const actualPairItems = buildPairActualItems(
+    (item) => isChosenFont(item.fontFamily) && isChosenSize(item.sizePt)
+  );
+  const formattedPairsActual = actualPairItems.map((i) => i.text).join(', ');
+
+  const outlierFonts: TypographyDistributionItem<string>[] = dist?.fontFamilies
+    ? dist.fontFamilies.filter((item) => !isChosenFont(item.value))
+    : pairDist
+        .filter((item) => !isChosenFont(item.fontFamily))
+        .map((item) => ({
+          value: item.fontFamily,
+          paragraphCount: item.paragraphCount,
+          charCount: item.charCount,
+          sampleText: item.sampleText,
+        }));
+
+  if (outlierFonts.length > 0) {
+    const count = sumOutlierParagraphs(outlierFonts);
+    const outlierFontNames = outlierFonts.map((o) => o.value).join(', ');
+    issues.push({
+      id: 'font_family_outlier_error',
+      category: 'typography',
+      severity: 'warning',
+      title: `Karışık Yazı Tipi–Punto Kullanımı (${count} Paragraf)`,
+      description: `Belge genelinde tek bir geçerli yazı tipi–punto çifti tutarlı olarak kullanılmalıdır. Baskın geçerli çift "${formatCompiledPairLabel(chosenPair)}" olmasına rağmen ${count} gövde paragrafında farklı yazı tipi ([${outlierFontNames}]) tespit edildi.`,
+      ruleExpected: `${formatCompiledPairLabel(chosenPair)} (Belge genelinde tek çift)`,
+      actualValue: formattedPairsActual,
+      actualItems: actualPairItems,
+      location: formatOutlierLocations(outlierFonts),
+      fixInstructions: `Belge içi tutarlılık için aykırı paragrafları baskın geçerli çift olan '${formatCompiledPairLabel(chosenPair)}' biçimine çevirin veya 'Belgeyi Düzelt' ile tüm gövdeyi eşitleyin.`,
+    });
+  } else {
+    issues.push({
+      id: 'font_family_ok',
+      category: 'typography',
+      severity: 'success',
+      title: 'Yazı Tipi Kurala Uygun',
+      description: `Kullanılan yazı tipi ("${dominantFont}") tüm gövde metninde tutarlı biçimde geçerli eşleşme listesiyle uyumludur.`,
+      ruleExpected: expectedPairsLabel,
+      actualValue: formattedPairsActual,
+      actualItems: buildPairActualItems((item) => isChosenFont(item.fontFamily)),
+      fixInstructions: 'Değişiklik gerekmiyor.',
+    });
+  }
+
+  // Paired size validation against `chosenPair.size_pt`
+  if (chosenExpectedSize !== null && chosenExpectedSize !== undefined) {
+    const isPairedSizeMatch = (v: number) => Math.abs(v - chosenExpectedSize) <= 0.1;
+    const sizeItems = fromTypographyDistribution(dist?.fontSizesPt);
+    const effectiveSizeItems =
+      sizeItems.length > 0 ? sizeItems : [{ value: dominantSize, count: 1 }];
+    const formattedSizes =
+      formatCountedValues(sizeItems, (v) => `${v} pt`, 'paragraf') || `${dominantSize} pt`;
+    const actualSizeItems = buildCountedValueItems(
+      effectiveSizeItems,
+      (v) => `${v} pt`,
+      'paragraf',
+      { isMatch: isPairedSizeMatch }
+    );
+
+    if (!isPairedSizeMatch(dominantSize)) {
+      issues.push({
+        id: 'font_size_error',
+        category: 'typography',
+        severity: 'critical',
+        title: 'Seçilen Yazı Tipi ile Punto Eşleşmiyor',
+        description: `Seçilen '${chosenPair.font_family}' yazı tipi için kural tam olarak ${chosenExpectedSize} pt gerektirmektedir. Algılanan baskın boyut: ${dominantSize} pt.`,
+        ruleExpected: `${chosenExpectedSize} pt (${chosenPair.font_family} için)`,
+        actualValue: formattedSizes,
+        actualItems: actualSizeItems,
+        location: 'Ana Metin Paragrafları',
+        fixInstructions: `Seçtiğiniz '${chosenPair.font_family}' yazı tipine uygun olarak tüm ana metni ${chosenExpectedSize} pt yapın veya 'Belgeyi Düzelt' ile otomatik onarın.`,
+      });
+    } else {
+      const outlierSizes = dist?.fontSizesPt
+        ? dist.fontSizesPt.filter((item) => !isPairedSizeMatch(item.value))
+        : [];
+      if (outlierSizes.length > 0) {
+        const count = sumOutlierParagraphs(outlierSizes);
+        issues.push({
+          id: 'font_size_outlier_error',
+          category: 'typography',
+          severity: 'warning',
+          title: `Farklı Yazı Boyutu İçeren Paragraflar (${count} Paragraf)`,
+          description: `Seçilen '${chosenPair.font_family}' çifti için tüm gövde metni ${chosenExpectedSize} pt olmalıdır; ancak ${count} paragrafta farklı yazı boyutu tespit edildi.`,
+          ruleExpected: `${chosenExpectedSize} pt (${chosenPair.font_family} için)`,
+          actualValue: formattedSizes,
+          actualItems: actualSizeItems,
+          location: formatOutlierLocations(outlierSizes, 'pt'),
+          fixInstructions: `Belirtilen paragrafları seçilen '${chosenPair.font_family}' çiftine uygun olarak ${chosenExpectedSize} pt yapın.`,
+        });
+      } else {
+        issues.push({
+          id: 'font_size_ok',
+          category: 'typography',
+          severity: 'success',
+          title: 'Ana Metin Yazı Boyutu Uygun',
+          description: `Ana metin puntosu (${dominantSize} pt), seçilen '${chosenPair.font_family}' yazı tipi eşleşmesiyle (${chosenExpectedSize} pt) tüm gövde paragraflarında tam uyumludur.`,
+          ruleExpected: `${chosenExpectedSize} pt (${chosenPair.font_family} için)`,
+          actualValue: formattedSizes,
+          actualItems: actualSizeItems,
+          fixInstructions: 'Değişiklik gerekmiyor.',
+        });
+      }
+    }
+  }
+}
+
 export function checkTypography(
   state: DocumentAnalysisState,
   rules: DocumentRules
@@ -75,199 +290,216 @@ export function checkTypography(
       ? consistency.excludingFirstPage
       : consistency?.allBody;
 
-  // 1. Allowed Font Families (Dominant + Paragraf/Run Aykırı Değer Kontrolü)
-  const allowedFonts =
-    typography?.allowed_font_families || typography?.body_text?.font_family?.allowed;
-  if (allowedFonts && allowedFonts.length > 0) {
-    const isFontMatch = (v: string) =>
-      allowedFonts.some((f) => f.trim().toLowerCase() === v.trim().toLowerCase());
-    const isFontAllowed = isFontMatch(fontFamily);
-    const fontItems = fromTypographyDistribution(dist?.fontFamilies);
-    const effectiveFontItems =
-      fontItems.length > 0 ? fontItems : [{ value: fontFamily, count: 1 }];
-    const formattedFonts =
-      formatCountedValues(fontItems, (v) => v, 'paragraf') || fontFamily;
-    const actualFontItems = buildCountedValueItems(effectiveFontItems, (v) => v, 'paragraf', {
-      isMatch: isFontMatch,
-    });
+  // 1 & 2. Paired Font–Size Consistency Mode (when 2+ pairs have distinct sizes)
+  const validFontSizePairs = (typography?.font_size_pairs || []).filter(
+    (p): p is CompiledFontSizePair =>
+      Boolean(p && typeof p.font_family === 'string' && p.font_family.trim().length > 0)
+  );
+  const hasDistinctPairedSizes =
+    validFontSizePairs.length >= 2 &&
+    new Set(
+      validFontSizePairs.map((p) =>
+        p.size_pt === null || p.size_pt === undefined ? 'null' : String(p.size_pt)
+      )
+    ).size > 1;
 
-    if (!isFontAllowed) {
-      issues.push({
-        id: 'font_family_error',
-        category: 'typography',
-        severity: 'critical',
-        title: 'Yazı Tipi (Font) Kural İhlali',
-        description: `Belirlenen kural yalnızca [${allowedFonts.join(', ')}] yazı tiplerine izin vermektedir. Algılanan baskın yazı tipi: "${fontFamily}".`,
-        ruleExpected: allowedFonts.join(', '),
-        actualValue: formattedFonts,
-        actualItems: actualFontItems,
-        location: 'Tüm Gövde Metni',
-        fixInstructions: `Word'de: Tüm metni seçin (Ctrl + A) > Giriş sekmesinden Yazı Tipini '${allowedFonts[0]}' olarak değiştirin.`,
+  if (hasDistinctPairedSizes) {
+    checkPairedFontAndSize(validFontSizePairs, dist, fontFamily, fontSizePt, issues);
+  } else {
+    // 1. Allowed Font Families (Dominant + Paragraf/Run Aykırı Değer Kontrolü)
+    const allowedFonts =
+      typography?.allowed_font_families || typography?.body_text?.font_family?.allowed;
+    if (allowedFonts && allowedFonts.length > 0) {
+      const isFontMatch = (v: string) =>
+        allowedFonts.some((f) => f.trim().toLowerCase() === v.trim().toLowerCase());
+      const isFontAllowed = isFontMatch(fontFamily);
+      const fontItems = fromTypographyDistribution(dist?.fontFamilies);
+      const effectiveFontItems =
+        fontItems.length > 0 ? fontItems : [{ value: fontFamily, count: 1 }];
+      const formattedFonts =
+        formatCountedValues(fontItems, (v) => v, 'paragraf') || fontFamily;
+      const actualFontItems = buildCountedValueItems(effectiveFontItems, (v) => v, 'paragraf', {
+        isMatch: isFontMatch,
       });
-    } else {
-      const outlierFonts = dist
-        ? dist.fontFamilies.filter((item) => !isFontMatch(item.value))
-        : [];
 
-      if (outlierFonts.length > 0) {
-        const count = sumOutlierParagraphs(outlierFonts);
-        const listStr = outlierFonts.map((o) => o.value).join(', ');
+      if (!isFontAllowed) {
         issues.push({
-          id: 'font_family_outlier_error',
+          id: 'font_family_error',
           category: 'typography',
-          severity: 'warning',
-          title: `Karışık Yazı Tipi Kullanımı (${count} Paragraf)`,
-          description:
-            actualFontItems.length > 1
-              ? `Ana metnin büyük kısmı "${fontFamily}" olsa da ${count} gövde paragrafında izin verilmeyen yazı tipi tespit edildi.`
-              : `Ana metnin büyük kısmı "${fontFamily}" olsa da ${count} gövde paragrafında izin verilmeyen [${listStr}] yazı tipi tespit edildi.`,
+          severity: 'critical',
+          title: 'Yazı Tipi (Font) Kural İhlali',
+          description: `Belirlenen kural yalnızca [${allowedFonts.join(', ')}] yazı tiplerine izin vermektedir. Algılanan baskın yazı tipi: "${fontFamily}".`,
           ruleExpected: allowedFonts.join(', '),
           actualValue: formattedFonts,
           actualItems: actualFontItems,
-          location: formatOutlierLocations(outlierFonts),
-          fixInstructions: `Aykırı yazı tipine sahip paragrafları '${allowedFonts[0]}' fontuna çevirin veya 'Belgeyi Düzelt' ile tümünü eşitleyin.`,
+          location: 'Tüm Gövde Metni',
+          fixInstructions: `Word'de: Tüm metni seçin (Ctrl + A) > Giriş sekmesinden Yazı Tipini '${allowedFonts[0]}' olarak değiştirin.`,
         });
       } else {
-        issues.push({
-          id: 'font_family_ok',
-          category: 'typography',
-          severity: 'success',
-          title: 'Yazı Tipi Kurala Uygun',
-          description: `Kullanılan yazı tipi ("${fontFamily}") tüm gövde metninde belirlenen font listesiyle uyumludur.`,
-          ruleExpected: allowedFonts.join(', '),
-          actualValue: formattedFonts,
-          actualItems: actualFontItems,
-          fixInstructions: 'Değişiklik gerekmiyor.',
-        });
+        const outlierFonts = dist
+          ? dist.fontFamilies.filter((item) => !isFontMatch(item.value))
+          : [];
+
+        if (outlierFonts.length > 0) {
+          const count = sumOutlierParagraphs(outlierFonts);
+          const listStr = outlierFonts.map((o) => o.value).join(', ');
+          issues.push({
+            id: 'font_family_outlier_error',
+            category: 'typography',
+            severity: 'warning',
+            title: `Karışık Yazı Tipi Kullanımı (${count} Paragraf)`,
+            description:
+              actualFontItems.length > 1
+                ? `Ana metnin büyük kısmı "${fontFamily}" olsa da ${count} gövde paragrafında izin verilmeyen yazı tipi tespit edildi.`
+                : `Ana metnin büyük kısmı "${fontFamily}" olsa da ${count} gövde paragrafında izin verilmeyen [${listStr}] yazı tipi tespit edildi.`,
+            ruleExpected: allowedFonts.join(', '),
+            actualValue: formattedFonts,
+            actualItems: actualFontItems,
+            location: formatOutlierLocations(outlierFonts),
+            fixInstructions: `Aykırı yazı tipine sahip paragrafları '${allowedFonts[0]}' fontuna çevirin veya 'Belgeyi Düzelt' ile tümünü eşitleyin.`,
+          });
+        } else {
+          issues.push({
+            id: 'font_family_ok',
+            category: 'typography',
+            severity: 'success',
+            title: 'Yazı Tipi Kurala Uygun',
+            description: `Kullanılan yazı tipi ("${fontFamily}") tüm gövde metninde belirlenen font listesiyle uyumludur.`,
+            ruleExpected: allowedFonts.join(', '),
+            actualValue: formattedFonts,
+            actualItems: actualFontItems,
+            fixInstructions: 'Değişiklik gerekmiyor.',
+          });
+        }
       }
     }
-  }
 
-  // 2. Body Font Size (Punto)
-  const expectedSize = typography?.body_text?.size_pt?.exact;
-  const minSize = typography?.body_text?.size_pt?.min;
-  const maxSize = typography?.body_text?.size_pt?.max;
-  const sizeItems = fromTypographyDistribution(dist?.fontSizesPt);
-  const effectiveSizeItems =
-    sizeItems.length > 0 ? sizeItems : [{ value: fontSizePt, count: 1 }];
-  const formattedSizes =
-    formatCountedValues(sizeItems, (v) => `${v} pt`, 'paragraf') || `${fontSizePt} pt`;
+    // 2. Body Font Size (Punto)
+    const expectedSize = typography?.body_text?.size_pt?.exact;
+    const minSize = typography?.body_text?.size_pt?.min;
+    const maxSize = typography?.body_text?.size_pt?.max;
+    const sizeItems = fromTypographyDistribution(dist?.fontSizesPt);
+    const effectiveSizeItems =
+      sizeItems.length > 0 ? sizeItems : [{ value: fontSizePt, count: 1 }];
+    const formattedSizes =
+      formatCountedValues(sizeItems, (v) => `${v} pt`, 'paragraf') || `${fontSizePt} pt`;
 
-  if (expectedSize !== null && expectedSize !== undefined) {
-    const isSizeMatch = (v: number) => Math.abs(v - expectedSize) <= 0.1;
-    const actualSizeItems = buildCountedValueItems(
-      effectiveSizeItems,
-      (v) => `${v} pt`,
-      'paragraf',
-      { isMatch: isSizeMatch }
-    );
-    if (!isSizeMatch(fontSizePt)) {
-      issues.push({
-        id: 'font_size_error',
-        category: 'typography',
-        severity: 'critical',
-        title: 'Ana Metin Yazı Boyutu (Punto) Uyuşmazlığı',
-        description: `Belirlenen kurala göre ana metin tam olarak ${expectedSize} pt olmalıdır. Algılanan baskın boyut: ${fontSizePt} pt.`,
-        ruleExpected: `${expectedSize} pt`,
-        actualValue: formattedSizes,
-        actualItems: actualSizeItems,
-        location: 'Ana Metin Paragrafları',
-        fixInstructions: `Word'de: Tüm metni seçin (Ctrl + A) > Giriş sekmesinden Yazı Boyutunu '${expectedSize}' pt yapın.`,
-      });
-    } else {
-      const outlierSizes = dist
-        ? dist.fontSizesPt.filter((item) => !isSizeMatch(item.value))
-        : [];
-      if (outlierSizes.length > 0) {
-        const count = sumOutlierParagraphs(outlierSizes);
-        const listStr = outlierSizes.map((o) => `${o.value} pt`).join(', ');
+    if (expectedSize !== null && expectedSize !== undefined) {
+      const isSizeMatch = (v: number) => Math.abs(v - expectedSize) <= 0.1;
+      const actualSizeItems = buildCountedValueItems(
+        effectiveSizeItems,
+        (v) => `${v} pt`,
+        'paragraf',
+        { isMatch: isSizeMatch }
+      );
+      if (!isSizeMatch(fontSizePt)) {
         issues.push({
-          id: 'font_size_outlier_error',
+          id: 'font_size_error',
           category: 'typography',
-          severity: 'warning',
-          title: `Farklı Yazı Boyutu İçeren Paragraflar (${count} Paragraf)`,
-          description:
-            actualSizeItems.length > 1
-              ? `Ana metnin çoğunluğu ${expectedSize} pt olsa da ${count} paragrafta farklı yazı boyutu tespit edildi.`
-              : `Ana metnin çoğunluğu ${expectedSize} pt olsa da ${count} paragrafta [${listStr}] tespit edildi.`,
+          severity: 'critical',
+          title: 'Ana Metin Yazı Boyutu (Punto) Uyuşmazlığı',
+          description: `Belirlenen kurala göre ana metin tam olarak ${expectedSize} pt olmalıdır. Algılanan baskın boyut: ${fontSizePt} pt.`,
           ruleExpected: `${expectedSize} pt`,
           actualValue: formattedSizes,
           actualItems: actualSizeItems,
-          location: formatOutlierLocations(outlierSizes, 'pt'),
-          fixInstructions: `Belirtilen paragrafları ${expectedSize} pt olarak düzeltin.`,
+          location: 'Ana Metin Paragrafları',
+          fixInstructions: `Word'de: Tüm metni seçin (Ctrl + A) > Giriş sekmesinden Yazı Boyutunu '${expectedSize}' pt yapın.`,
         });
       } else {
-        issues.push({
-          id: 'font_size_ok',
-          category: 'typography',
-          severity: 'success',
-          title: 'Ana Metin Yazı Boyutu Uygun',
-          description: `Ana metin puntosu (${fontSizePt} pt) tüm gövde paragraflarında kural standardı ile tam eşleşmektedir.`,
-          ruleExpected: `${expectedSize} pt`,
-          actualValue: formattedSizes,
-          actualItems: actualSizeItems,
-          fixInstructions: 'Değişiklik gerekmiyor.',
-        });
+        const outlierSizes = dist
+          ? dist.fontSizesPt.filter((item) => !isSizeMatch(item.value))
+          : [];
+        if (outlierSizes.length > 0) {
+          const count = sumOutlierParagraphs(outlierSizes);
+          const listStr = outlierSizes.map((o) => `${o.value} pt`).join(', ');
+          issues.push({
+            id: 'font_size_outlier_error',
+            category: 'typography',
+            severity: 'warning',
+            title: `Farklı Yazı Boyutu İçeren Paragraflar (${count} Paragraf)`,
+            description:
+              actualSizeItems.length > 1
+                ? `Ana metnin çoğunluğu ${expectedSize} pt olsa da ${count} paragrafta farklı yazı boyutu tespit edildi.`
+                : `Ana metnin çoğunluğu ${expectedSize} pt olsa da ${count} paragrafta [${listStr}] tespit edildi.`,
+            ruleExpected: `${expectedSize} pt`,
+            actualValue: formattedSizes,
+            actualItems: actualSizeItems,
+            location: formatOutlierLocations(outlierSizes, 'pt'),
+            fixInstructions: `Belirtilen paragrafları ${expectedSize} pt olarak düzeltin.`,
+          });
+        } else {
+          issues.push({
+            id: 'font_size_ok',
+            category: 'typography',
+            severity: 'success',
+            title: 'Ana Metin Yazı Boyutu Uygun',
+            description: `Ana metin puntosu (${fontSizePt} pt) tüm gövde paragraflarında kural standardı ile tam eşleşmektedir.`,
+            ruleExpected: `${expectedSize} pt`,
+            actualValue: formattedSizes,
+            actualItems: actualSizeItems,
+            fixInstructions: 'Değişiklik gerekmiyor.',
+          });
+        }
       }
-    }
-  } else if (minSize != null || maxSize != null) {
-    const isSizeRangeMatch = (v: number) =>
-      (minSize == null || v >= minSize - 0.1) &&
-      (maxSize == null || v <= maxSize + 0.1);
-    const actualSizeItems = buildCountedValueItems(
-      effectiveSizeItems,
-      (v) => `${v} pt`,
-      'paragraf',
-      { isMatch: isSizeRangeMatch }
-    );
-    const expRange =
-      minSize != null && maxSize != null
-        ? `${minSize} - ${maxSize} pt`
-        : minSize != null
-        ? `En az ${minSize} pt`
-        : `En fazla ${maxSize} pt`;
-    if (!isSizeRangeMatch(fontSizePt)) {
-      issues.push({
-        id: 'font_size_range_error',
-        category: 'typography',
-        severity: 'critical',
-        title: 'Yazı Boyutu Aralık Dışı',
-        description: `Ana metin puntosu ${expRange} olmalıdır. Algılanan: ${fontSizePt} pt.`,
-        ruleExpected: expRange,
-        actualValue: formattedSizes,
-        actualItems: actualSizeItems,
-        fixInstructions: `Word'de metin boyutunu ${expRange} aralığına ayarlayın.`,
-      });
-    } else {
-      const outlierSizes = dist
-        ? dist.fontSizesPt.filter((item) => !isSizeRangeMatch(item.value))
-        : [];
-      if (outlierSizes.length > 0) {
-        const count = sumOutlierParagraphs(outlierSizes);
+    } else if (minSize != null || maxSize != null) {
+      const isSizeRangeMatch = (v: number) =>
+        (minSize == null || v >= minSize - 0.1) &&
+        (maxSize == null || v <= maxSize + 0.1);
+      const actualSizeItems = buildCountedValueItems(
+        effectiveSizeItems,
+        (v) => `${v} pt`,
+        'paragraf',
+        { isMatch: isSizeRangeMatch }
+      );
+      const expRange =
+        minSize != null && maxSize != null
+          ? `${minSize} - ${maxSize} pt`
+          : minSize != null
+          ? `En az ${minSize} pt`
+          : `En fazla ${maxSize} pt`;
+      if (!isSizeRangeMatch(fontSizePt)) {
         issues.push({
-          id: 'font_size_outlier_error',
+          id: 'font_size_range_error',
           category: 'typography',
-          severity: 'warning',
-          title: `Aralık Dışı Yazı Boyutu İçeren Paragraflar (${count} Paragraf)`,
-          description: `${count} gövde paragrafında ${expRange} aralığı dışında yazı boyutu tespit edildi.`,
+          severity: 'critical',
+          title: 'Yazı Boyutu Aralık Dışı',
+          description: `Ana metin puntosu ${expRange} olmalıdır. Algılanan: ${fontSizePt} pt.`,
           ruleExpected: expRange,
           actualValue: formattedSizes,
           actualItems: actualSizeItems,
-          location: formatOutlierLocations(outlierSizes, 'pt'),
-          fixInstructions: `Belirtilen paragrafları ${expRange} aralığına ayarlayın.`,
+          fixInstructions: `Word'de metin boyutunu ${expRange} aralığına ayarlayın.`,
         });
       } else {
-        issues.push({
-          id: 'font_size_range_ok',
-          category: 'typography',
-          severity: 'success',
-          title: 'Ana Metin Yazı Boyutu Uygun',
-          description: `Ana metin puntosu (${fontSizePt} pt) izin verilen aralıktadır.`,
-          ruleExpected: expRange,
-          actualValue: formattedSizes,
-          actualItems: actualSizeItems,
-          fixInstructions: 'Değişiklik gerekmiyor.',
-        });
+        const outlierSizes = dist
+          ? dist.fontSizesPt.filter((item) => !isSizeRangeMatch(item.value))
+          : [];
+        if (outlierSizes.length > 0) {
+          const count = sumOutlierParagraphs(outlierSizes);
+          issues.push({
+            id: 'font_size_outlier_error',
+            category: 'typography',
+            severity: 'warning',
+            title: `Aralık Dışı Yazı Boyutu İçeren Paragraflar (${count} Paragraf)`,
+            description: `${count} gövde paragrafında ${expRange} aralığı dışında yazı boyutu tespit edildi.`,
+            ruleExpected: expRange,
+            actualValue: formattedSizes,
+            actualItems: actualSizeItems,
+            location: formatOutlierLocations(outlierSizes, 'pt'),
+            fixInstructions: `Belirtilen paragrafları ${expRange} aralığına ayarlayın.`,
+          });
+        } else {
+          issues.push({
+            id: 'font_size_range_ok',
+            category: 'typography',
+            severity: 'success',
+            title: 'Ana Metin Yazı Boyutu Uygun',
+            description: `Ana metin puntosu (${fontSizePt} pt) izin verilen aralıktadır.`,
+            ruleExpected: expRange,
+            actualValue: formattedSizes,
+            actualItems: actualSizeItems,
+            fixInstructions: 'Değişiklik gerekmiyor.',
+          });
+        }
       }
     }
   }
