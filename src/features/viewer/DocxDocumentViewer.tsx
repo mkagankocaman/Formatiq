@@ -127,6 +127,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
   const patchedElementsRef = useRef<WeakSet<Element>>(new WeakSet());
 
   const savedScrollTopRef = useRef(0);
+  const savedScrollLeftRef = useRef(0);
   const savedScrollRatioRef = useRef<number | null>(null);
   const requestIdRef = useRef(0);
   const lastContainerWidthRef = useRef(0);
@@ -250,6 +251,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
     setConversionError(null);
     setMeasuredHeight(null);
     savedScrollTopRef.current = 0;
+    savedScrollLeftRef.current = 0;
     savedScrollRatioRef.current = null;
 
     const syncFile = resolveSyncFile(fileOrUrlOrBuffer, fileName);
@@ -301,6 +303,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
     setMeasuredHeight(null);
     setZoomImmediate(DEFAULT_ZOOM_PERCENT);
     savedScrollTopRef.current = 0;
+    savedScrollLeftRef.current = 0;
     savedScrollRatioRef.current = null;
   }, [clearProgrammaticPageLock, resolvedFile, setZoomImmediate]);
 
@@ -596,6 +599,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
       const target = e.target as HTMLElement | null;
       if (target && target.classList?.contains('rdv-pages')) {
         savedScrollTopRef.current = target.scrollTop;
+        savedScrollLeftRef.current = target.scrollLeft;
       }
     };
 
@@ -616,8 +620,13 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
       }
       syncDomEnhancements();
       const currentPagesEl = getPagesContainer();
-      if (currentPagesEl && savedScrollTopRef.current > 0) {
-        currentPagesEl.scrollTop = savedScrollTopRef.current;
+      if (currentPagesEl) {
+        if (savedScrollTopRef.current > 0) {
+          currentPagesEl.scrollTop = savedScrollTopRef.current;
+        }
+        if (savedScrollLeftRef.current > 0) {
+          currentPagesEl.scrollLeft = savedScrollLeftRef.current;
+        }
       }
     });
     return () => cancelAnimationFrame(rafId);

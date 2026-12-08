@@ -1,15 +1,17 @@
 /**
  * Multi-format Style Guide Reader.
- * Converts .docx (paragraphs + tables to Markdown), .html/.htm, .txt/.md,
- * .pdf, images (.png/.jpg/.jpeg/.webp), or pasted text into a normalized PreparedGuideInput.
+ * Converts .docx (paragraphs, lists, tables, headers/footers, footnotes to Markdown),
+ * .html/.htm, .txt/.md, .pdf, images (.png/.jpg/.jpeg/.webp), or pasted text
+ * into a normalized PreparedGuideInput.
  */
 
-import { DocxZip } from '../../core/parser/DocxZip';
-import { SafeDOMParser } from '../../core/parser/xmlParserShim';
-import {
-  collectVisibleParagraphRuns,
-  getDirectChildElement,
-} from '../../core/parser/headingClassifier';
+interface DocxXmlHelpers {
+  collectVisibleParagraphRuns: (pNode: Element) => Element[];
+  getDirectChildElement: (
+    parent: Element | undefined | null,
+    tagName: string
+  ) => Element | null;
+}
 
 export type PreparedGuideInput =
   | {
@@ -96,8 +98,16 @@ function getDirectChildrenByName(parent: Element, tagName: string): Element[] {
   return result;
 }
 
-function extractParagraphTextFromDocxNode(pEl: Element): { text: string; headingLevel: number | null } {
-  const runs = collectVisibleParagraphRuns(pEl);
+function extractParagraphTextFromDocxNode(
+  pEl: Element,
+  helpers: DocxXmlHelpers
+): {
+  text: string;
+  headingLevel: number | null;
+  isListItem: boolean;
+  listIndentLevel: number;
+} {
+  const runs = helpers.collectVisibleParagraphRuns(pEl);
   let rawText = '';
 
   for (const run of runs) {
@@ -118,19 +128,29 @@ function extractParagraphTextFromDocxNode(pEl: Element): { text: string; heading
 
   const cleanText = rawText.replace(/\s+/g, ' ').trim();
   if (!cleanText) {
-    return { text: '', headingLevel: null };
+    return {
+      text: '',
+      headingLevel: null,
+      isListItem: false,
+      listIndentLevel: 0,
+    };
   }
 
-  const pPr = getDirectChildElement(pEl, 'w:pPr');
+  const pPr = helpers.getDirectChildElement(pEl, 'w:pPr');
   let headingLevel: number | null = null;
+  let isListItem = false;
+  let listIndentLevel = 0;
+
   if (pPr) {
-    const pStyle = getDirectChildElement(pPr, 'w:pStyle');
+    const pStyle = helpers.getDirectChildElement(pPr, 'w:pStyle');
     const styleVal = pStyle?.getAttribute('w:val') || '';
-    const styleMatch = /^(?:heading|baslik|başlık)\s*([1-6])$/i.exec(styleVal.trim());
+    const styleMatch = /^(?:heading|baslik|başlık)\s*([1-6])$/i.exec(
+      styleVal.trim()
+    );
     if (styleMatch) {
       headingLevel = Number(styleMatch[1]);
     } else {
-      const outlineLvl = getDirectChildElement(pPr, 'w:outlineLvl');
+      const outlineLvl = helpers.getDirectChildElement(pPr, 'w:outlineLvl');
       const outlineVal = outlineLvl?.getAttribute('w:val');
       if (outlineVal !== null && outlineVal !== undefined && outlineVal !== '') {
         const parsed = Number(outlineVal);
@@ -139,16 +159,32 @@ function extractParagraphTextFromDocxNode(pEl: Element): { text: string; heading
         }
       }
     }
+
+    // Preserve Word bullet/numbered list structure so rule items remain distinct.
+    if (!headingLevel) {
+      const numPr = helpers.getDirectChildElement(pPr, 'w:numPr');
+      if (numPr) {
+        isListItem = true;
+        const ilvl = helpers.getDirectChildElement(numPr, 'w:ilvl');
+        const ilvlVal = Number(ilvl?.getAttribute('w:val') ?? '0');
+        if (Number.isFinite(ilvlVal) && ilvlVal > 0) {
+          listIndentLevel = Math.min(4, Math.floor(ilvlVal));
+        }
+      }
+    }
   }
 
-  return { text: cleanText, headingLevel };
+  return { text: cleanText, headingLevel, isListItem, listIndentLevel };
 }
 
 function escapeMarkdownTableCell(value: string): string {
   return value.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
 }
 
-function extractMarkdownTableFromDocxNode(tblEl: Element): string {
+function extractMarkdownTableFromDocxNode(
+  tblEl: Element,
+  helpers: DocxXmlHelpers
+): string {
   const rows = getDirectChildrenByName(tblEl, 'w:tr');
   if (rows.length === 0) return '';
 
@@ -163,10 +199,10 @@ function extractMarkdownTableFromDocxNode(tblEl: Element): string {
         if (child.nodeType !== 1) continue;
         const el = child as Element;
         if (el.tagName === 'w:p') {
-          const { text } = extractParagraphTextFromDocxNode(el);
+          const { text } = extractParagraphTextFromDocxNode(el, helpers);
           if (text) parts.push(text);
         } else if (el.tagName === 'w:tbl') {
-          const nested = extractMarkdownTableFromDocxNode(el);
+          const nested = extractMarkdownTableFromDocxNode(el, helpers);
           if (nested) parts.push(nested.replace(/\n/g, ' '));
         }
       }
@@ -195,13 +231,60 @@ function extractMarkdownTableFromDocxNode(tblEl: Element): string {
   return lines.join('\n');
 }
 
+function extractBlocksFromDocxContainer(
+  container: Element,
+  helpers: DocxXmlHelpers
+): string[] {
+  const blocks: string[] = [];
+  for (let i = 0; i < container.childNodes.length; i++) {
+    const child = container.childNodes[i];
+    if (child.nodeType !== 1) continue;
+    const el = child as Element;
+
+    if (el.tagName === 'w:p') {
+      const { text, headingLevel, isListItem, listIndentLevel } =
+        extractParagraphTextFromDocxNode(el, helpers);
+      if (text) {
+        if (headingLevel && headingLevel >= 1 && headingLevel <= 4) {
+          blocks.push(`${'#'.repeat(headingLevel)} ${text}`);
+        } else if (isListItem) {
+          blocks.push(`${'  '.repeat(listIndentLevel)}- ${text}`);
+        } else {
+          blocks.push(text);
+        }
+      }
+    } else if (el.tagName === 'w:tbl') {
+      const tableMd = extractMarkdownTableFromDocxNode(el, helpers);
+      if (tableMd) {
+        blocks.push(tableMd);
+      }
+    }
+  }
+  return blocks;
+}
+
 /**
- * Extracts structured text (headings, paragraphs, and Markdown tables)
- * from a DOCX archive buffer.
+ * Extracts structured text (headings, paragraphs, lists, Markdown tables,
+ * headers/footers, and footnotes) from a DOCX archive buffer.
+ * Dynamically loads ZIP/XML parsers so they stay out of the main bundle.
  */
 export async function extractTextFromDocxBuffer(
   buffer: ArrayBuffer | Uint8Array
 ): Promise<string> {
+  const [
+    { DocxZip },
+    { SafeDOMParser },
+    { collectVisibleParagraphRuns, getDirectChildElement },
+  ] = await Promise.all([
+    import('../../core/parser/DocxZip'),
+    import('../../core/parser/xmlParserShim'),
+    import('../../core/parser/headingClassifier'),
+  ]);
+  const helpers: DocxXmlHelpers = {
+    collectVisibleParagraphRuns,
+    getDirectChildElement,
+  };
+
   const zip = await DocxZip.loadAsync(buffer);
   const docEntry = zip.file('word/document.xml');
   if (!docEntry) {
@@ -216,26 +299,58 @@ export async function extractTextFromDocxBuffer(
     throw new Error('Geçersiz DOCX dosyası: belge gövdesi (w:body) okunamadı.');
   }
 
-  const blocks: string[] = [];
-  for (let i = 0; i < body.childNodes.length; i++) {
-    const child = body.childNodes[i];
-    if (child.nodeType !== 1) continue;
-    const el = child as Element;
+  const blocks = extractBlocksFromDocxContainer(body, helpers);
 
-    if (el.tagName === 'w:p') {
-      const { text, headingLevel } = extractParagraphTextFromDocxNode(el);
-      if (text) {
-        if (headingLevel && headingLevel >= 1 && headingLevel <= 4) {
-          blocks.push(`${'#'.repeat(headingLevel)} ${text}`);
-        } else {
-          blocks.push(text);
+  // Include non-empty, deduplicated header/footer text (template guides often state
+  // page numbering or running-head rules inside headers/footers).
+  const headerFooterEntries = zip.file(/^word\/(?:header|footer)\d+\.xml$/) as
+    | Array<{ name: string; async: (type: 'text') => Promise<string> }>
+    | null;
+  if (Array.isArray(headerFooterEntries) && headerFooterEntries.length > 0) {
+    const seenHeaderFooterBlocks = new Set<string>();
+    const headerFooterBlocks: string[] = [];
+    const sortedEntries = [...headerFooterEntries].sort((a, b) =>
+      a.name.localeCompare(b.name)
+    );
+    for (const entry of sortedEntries) {
+      const hfXml = await entry.async('text');
+      const hfDoc = parser.parseFromString(hfXml, 'application/xml');
+      const rootEl = hfDoc.documentElement;
+      if (!rootEl) continue;
+      for (const block of extractBlocksFromDocxContainer(rootEl, helpers)) {
+        if (!seenHeaderFooterBlocks.has(block)) {
+          seenHeaderFooterBlocks.add(block);
+          headerFooterBlocks.push(block);
         }
       }
-    } else if (el.tagName === 'w:tbl') {
-      const tableMd = extractMarkdownTableFromDocxNode(el);
-      if (tableMd) {
-        blocks.push(tableMd);
+    }
+    if (headerFooterBlocks.length > 0) {
+      blocks.push('## Üstbilgi ve Altbilgi Notları');
+      blocks.push(...headerFooterBlocks);
+    }
+  }
+
+  // Include non-separator footnotes when present in template style guides.
+  const footnotesEntry = zip.file('word/footnotes.xml');
+  if (footnotesEntry) {
+    const fnXml = await footnotesEntry.async('text');
+    const fnDoc = parser.parseFromString(fnXml, 'application/xml');
+    const fnNodes = fnDoc.getElementsByTagName('w:footnote');
+    const footnoteBlocks: string[] = [];
+    for (let i = 0; i < fnNodes.length; i++) {
+      const fnEl = fnNodes[i];
+      const fnType = fnEl.getAttribute('w:type');
+      if (fnType === 'separator' || fnType === 'continuationSeparator') {
+        continue;
       }
+      const extracted = extractBlocksFromDocxContainer(fnEl, helpers);
+      if (extracted.length > 0) {
+        footnoteBlocks.push(extracted.join(' '));
+      }
+    }
+    if (footnoteBlocks.length > 0) {
+      blocks.push('## Dipnotlar');
+      blocks.push(...footnoteBlocks);
     }
   }
 

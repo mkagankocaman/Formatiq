@@ -332,9 +332,19 @@ function normalizeForGrounding(text: string): string {
     .replace(/[‘’‚‛]/g, "'")
     .replace(/[–—]/g, '-')
     .replace(/(\d),(\d)/g, '$1.$2')
+    // Separate adjacent digit-unit sequences (e.g., "3cm" -> "3 cm", "12pt" -> "12 pt")
+    // while keeping alphanumeric labels like "A4" or "H1" intact.
+    .replace(/(\d)([\p{L}])/gu, '$1 $2')
     .replace(/[|`*_]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function normalizeNumericToken(token: string): string {
+  if (!/^\d+(?:\.\d+)?$/.test(token) || !token.includes('.')) {
+    return token;
+  }
+  return token.replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
 }
 
 function extractGroundingTokens(normalized: string): string[] {
@@ -368,17 +378,21 @@ function isValidEvidenceQuote(
     const quoteTokens = extractGroundingTokens(normalizedQuote);
     if (quoteTokens.length === 0) return false;
 
-    const sourceTokenSet = new Set(extractGroundingTokens(normalizedSource));
+    const sourceTokens = extractGroundingTokens(normalizedSource);
+    const sourceTokenSet = new Set(sourceTokens);
+    const normalizedSourceNumericSet = new Set(
+      sourceTokens.filter((t) => /\d/.test(t)).map(normalizeNumericToken)
+    );
 
-    // All numeric tokens in the quote must appear in the source
+    // All numeric tokens in the quote must match a whole numeric token in the source
+    // (never substring-matched, so "2" cannot match inside "12" or "2.5").
     const numericTokens = quoteTokens.filter((t) => /\d/.test(t));
     for (const numTok of numericTokens) {
-      const normalizedNum = numTok.replace(/\.0+$/, '');
+      const normalizedNum = normalizeNumericToken(numTok);
       const found =
         sourceTokenSet.has(numTok) ||
         sourceTokenSet.has(normalizedNum) ||
-        normalizedSource.includes(numTok) ||
-        normalizedSource.includes(normalizedNum);
+        normalizedSourceNumericSet.has(normalizedNum);
       if (!found) {
         return false;
       }
@@ -386,7 +400,16 @@ function isValidEvidenceQuote(
 
     let matchedCount = 0;
     for (const tok of quoteTokens) {
-      if (sourceTokenSet.has(tok) || normalizedSource.includes(tok)) {
+      if (/\d/.test(tok)) {
+        const normalizedNum = normalizeNumericToken(tok);
+        if (
+          sourceTokenSet.has(tok) ||
+          sourceTokenSet.has(normalizedNum) ||
+          normalizedSourceNumericSet.has(normalizedNum)
+        ) {
+          matchedCount++;
+        }
+      } else if (sourceTokenSet.has(tok) || normalizedSource.includes(tok)) {
         matchedCount++;
       }
     }
@@ -1223,9 +1246,17 @@ export function compileProposalsToRuleForm(
   baseForm: ManualRuleFormState = EMPTY_MANUAL_RULE_FORM
 ): ManualRuleFormState {
   const draft = cloneRuleForm(baseForm);
+  let updatedMinWords = false;
+  let updatedMaxWords = false;
 
   for (const proposal of proposals) {
     proposal.applyToForm(draft);
+    if (proposal.id === 'wordLimits.minWords') {
+      updatedMinWords = true;
+    } else if (proposal.id === 'wordLimits.maxWords') {
+      updatedMaxWords = true;
+    }
+
     if (proposal.category === 'headings') {
       draft.headingsEnabled = true;
     } else if (proposal.category === 'numbering') {
@@ -1234,6 +1265,22 @@ export function compileProposalsToRuleForm(
       draft.visualsEnabled = true;
     } else if (proposal.category === 'wordLimits') {
       draft.wordLimitEnabled = true;
+    }
+  }
+
+  // Guard against inverted word limits when merging onto a non-empty baseForm.
+  if (
+    draft.minWords !== '' &&
+    draft.maxWords !== '' &&
+    draft.minWords > draft.maxWords
+  ) {
+    if (updatedMaxWords && !updatedMinWords) {
+      draft.minWords = '';
+    } else if (updatedMinWords && !updatedMaxWords) {
+      draft.maxWords = '';
+    } else {
+      draft.minWords = '';
+      draft.maxWords = '';
     }
   }
 

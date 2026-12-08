@@ -281,7 +281,15 @@ export function useSmoothZoom({
         computeEffectiveScale(fitScaleRef.current, visualZoomRef.current);
 
       const existing = zoomSessionRef.current;
-      if (existing && (existing.pages.length === 0 || existing.pages[0].isConnected)) {
+      const viewportUnchanged =
+        existing !== null &&
+        existing.clientWidth === pagesEl.clientWidth &&
+        existing.clientHeight === pagesEl.clientHeight;
+      if (
+        existing &&
+        viewportUnchanged &&
+        (existing.pages.length === 0 || existing.pages[0].isConnected)
+      ) {
         const isViewportCenter = !focalPoint;
         const viewX = isViewportCenter
           ? existing.clientWidth / 2

@@ -60,18 +60,18 @@ Core katmanı sıfır React bağımlılığına sahip, tamamen saf TypeScript i�
 ---
 
 ## 2. BYOK AI Kural Çıkarıcı Mimarisi (`src/services/ai/` & `AiGuideRuleImporter.tsx`)
-* **İstemci Taraflı Anahtar Yönetimi (`src/services/ai/aiKeyStorage.ts`):** `AiProviderId` (`'gemini'` → `'gemini-2.5-flash'`, `'openai'` → `'gpt-4.1-mini'`), `AI_PROVIDER_CONFIG`, `sessionStorage` (`formatiq_ai_session_v1`) varsayılan ve `localStorage` (`formatiq_ai_prefs_v1`) opt-in anahtar saklama, `clearStoredAiKey`, `sanitizeApiKey` ve `redactSecrets` (SSR/Node güvenli korumalarla). `.env.example` sıfır gömülü `VITE_*` sırrı ilkesini belgeler.
-* **Çoklu Format Kılavuz Okuyucu (`src/services/ai/guideDocumentReader.ts`):** `readGuideFile` ve `prepareGuideTextInput`:
-  - `.docx`: `DocxZip` + `SafeDOMParser` ile paragrafları ve `<w:tbl>` tablolarını Markdown formatında okur.
+* **İstemci Taraflı Anahtar ve Aktif Model Yönetimi (`src/services/ai/aiKeyStorage.ts`):** `AiProviderId` (`'gemini'` → `'gemini-4-hydrogen'` varsayılan + `gemini-4-neon`/`carbon`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`; `'openai'` → `'gpt-6.2-sol'` varsayılan + `gpt-6.1-terra`, `gpt-6.2-astra`, `gpt-6-luna`), `AI_PROVIDER_CONFIG`, `resolveProviderModel`, `sessionStorage` (`formatiq_ai_session_v1`) varsayılan ve `localStorage` (`formatiq_ai_prefs_v1`) opt-in anahtar saklama, `clearStoredAiKey`, `sanitizeApiKey` ve `redactSecrets` (SSR/Node güvenli korumalarla). `.env.example` sıfır gömülü `VITE_*` sırrı ilkesini belgeler.
+* **Tembel Yüklenen Çoklu Format Kılavuz Okuyucu (`src/services/ai/guideDocumentReader.ts`):** `readGuideFile` ve `prepareGuideTextInput`:
+  - `.docx`: Dinamik `import()` ile `DocxZip` + `SafeDOMParser` yükleyerek paragrafları, `<w:numPr>` liste öğelerini, `<w:tbl>` Markdown tablolarını, tekilleştirilmiş `word/header*.xml`/`word/footer*.xml` bloklarını ve gerçek `word/footnotes.xml` dipnotlarını çıkarır (ana paketi `< 500 kB` tutar).
   - `.html`/`.htm` ve `.txt`/`.md`/`.markdown`: Yapılandırılmış metin çıkarımı (`5 MB` / `160.000` karakter sınırı).
   - `.pdf` (`<= 20 MB`) ve `.png`/`.jpg`/`.jpeg`/`.webp` (`<= 10 MB`): Parçalı `arrayBufferToBase64` kodlaması.
   - `.doc` ikili formatı anlaşılır Türkçe hata ile reddedilir.
 * **Anti-Halüsinasyon Şema & Birim Dönüşümü (`src/services/ai/aiRuleSchema.ts`):**
   - Ortak kural kataloğundan `buildGeminiResponseSchema()` ve `buildOpenAiStrictJsonSchema()` üretilir.
-  - `validateAndBuildRuleProposals(rawJson, sourceTextForGrounding?)`: Boş/jenerik alıntı kara listesi, Türkçe uyumlu metin temellendirme (grounding), sayısal sınır/enum/satır aralığı doğrulaması ve `minWords <= maxWords` tutarlılık denetimi uygular.
-  - `convertLength(value, fromUnit, toUnit)` ile `mm`/`cm`/`in` dönüşümleri deterministik hesaplanır; `compileProposalsToRuleForm(proposals, baseForm?)` ilgili modül anahtarlarını (`headingNEnabled`, `pageNumberEnabled`, `visualsEnabled` vb.) otomatik etkinleştirerek formu günceller.
-* **Sağlayıcı İstemcisi (`src/services/ai/aiRuleExtractor.ts`):** `extractRulesFromGuide`, `SYSTEM_PROMPT`, Gemini `v1beta` (`x-goog-api-key`, `temperature: 0`, `responseSchema`) ve OpenAI `chat/completions` (`strict: true`, `file`/`image_url`/`text` blokları), `AbortSignal` iptali ve `redactSecrets` korumalı Türkçe HTTP hata eşlemesi içerir.
-* **Seçmeli Onay Arayüzü & Yasal Şeffaflık (`AiGuideRuleImporter.tsx`, `src/data/legalDocuments.ts`):** Analiz edilen kurallar doğrudan forma yazılmaz; her öneri hedef değer rozeti ve `evidenceQuote` kanıt alıntısıyla önizlenir, kullanıcı seçip `Seçili Kuralları Uygula (N)` ile onaylar. `legalDocuments.ts` (`kvkk`, `privacy`) harici BYOK çağrısını açıkça bildirir.
+  - `validateAndBuildRuleProposals(rawJson, sourceTextForGrounding?)`: Boş/jenerik alıntı kara listesi, bitişik sayı-birim ayrımı (`3cm` → `3 cm`) + ondalık sıfır normalizasyonu (`1,50` → `1.5`) + tam sayısal token eşleşmeli Türkçe metin temellendirme doğrulaması ve `minWords <= maxWords` tutarlılık denetimi uygular.
+  - `convertLength(value, fromUnit, toUnit)` ile `mm`/`cm`/`in` dönüşümleri deterministik hesaplanır; `compileProposalsToRuleForm(proposals, baseForm?)` ilgili modül anahtarlarını otomatik etkinleştirir ve çelişen kelime sınırlarını temizler.
+* **Sağlayıcı İstemcisi (`src/services/ai/aiRuleExtractor.ts`):** `extractRulesFromGuide`, `SYSTEM_PROMPT`, Gemini `v1beta` (`x-goog-api-key`, `maxOutputTokens: 16384`, `gemini-4-carbon` `temperature` uyumu, `thought: true` parça filtresi, `responseSchema`) ve OpenAI `chat/completions` (`strict: true`, `file`/`image_url`/`text` blokları), `AbortSignal` iptali ve `redactSecrets` korumalı Türkçe HTTP hata eşlemesi içerir.
+* **Tembel Yüklenen Seçmeli Onay Arayüzü & Yasal Şeffaflık (`RuleBuilderPanel.tsx`, `AiGuideRuleImporter.tsx`, `LegalModal.tsx`, `src/data/legalDocuments.ts`):** `AiGuideRuleImporter` `React.lazy` ile yalnızca akordeon açıldığında yüklenir; seçilen kurallar uygulanırken eski kurallar sıfırlanıp `protectFirstPage` korunur; `LegalModal` `role="dialog"` / `aria-modal="true"` erişilebilirliğine sahiptir ve `legalDocuments.ts` (`kvkk`, `privacy`) harici BYOK çağrısını açıkça bildirir.
 
 ---
 

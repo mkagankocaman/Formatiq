@@ -310,6 +310,83 @@ describe('Bölüm 2: Deterministik Birim Dönüşümü & Anti-Halüsinasyon Doğ
     });
     assert.equal(proposals.length, 0);
   });
+
+  it('bitişik sayı-birim (3cm/12pt) ve sondaki ondalık sıfır (1,50 vs 1.5) alıntılarını doğru temellendirir', () => {
+    const guideText = `
+      Üstten 3 cm, soldan 2,50 cm boşluk bırakılmalıdır.
+      Gövde metni 12 pt punto ve 1,50 satır aralığı ile yazılır.
+    `;
+
+    const proposals = validateAndBuildRuleProposals(
+      {
+        pageSetup: {
+          marginTop: {
+            value: 3,
+            unit: 'cm',
+            evidenceQuote: 'Üstten 3cm boşluk bırakılmalıdır.',
+          },
+          marginLeft: {
+            value: 2.5,
+            unit: 'cm',
+            evidenceQuote: 'soldan 2,5 cm boşluk',
+          },
+        },
+        typography: {
+          fontSizePt: {
+            value: 12,
+            evidenceQuote: 'Gövde metni 12pt punto',
+          },
+          lineSpacing: {
+            value: 1.5,
+            evidenceQuote: '1.5 satır aralığı ile yazılır',
+          },
+          footnoteLineSpacing: {
+            value: 2,
+            evidenceQuote: 'Dipnotlar 2 satır aralığı', // fabricated -> reject
+          },
+        },
+      },
+      guideText
+    );
+
+    const ids = proposals.map((p) => p.id);
+    assert.deepEqual(ids, [
+      'pageSetup.marginLeft',
+      'pageSetup.marginTop',
+      'typography.fontSizePt',
+      'typography.lineSpacing',
+    ]);
+  });
+
+  it('compileProposalsToRuleForm temiz tabanla eski kuralları sıfırlayıp protectFirstPage değerini korur ve çelişen kelime sınırını temizler', () => {
+    const proposals = validateAndBuildRuleProposals({
+      typography: {
+        fontSizePt: { value: 12, evidenceQuote: 'Gövde metni 12 punto olmalıdır.' },
+      },
+      wordLimits: {
+        maxWords: { value: 4000, evidenceQuote: 'En fazla 4000 kelime olmalıdır.' },
+      },
+    });
+
+    // Clean reset while preserving user's cover protection flag
+    const cleanApplied = compileProposalsToRuleForm(proposals, {
+      ...EMPTY_MANUAL_RULE_FORM,
+      protectFirstPage: false,
+    });
+    assert.equal(cleanApplied.fontSizePt, 12);
+    assert.equal(cleanApplied.maxWords, 4000);
+    assert.equal(cleanApplied.protectFirstPage, false);
+    assert.equal(cleanApplied.paperSize, '');
+
+    // Guard against inverted minWords > maxWords when merging onto an existing populated baseForm
+    const mergedWithStaleMin = compileProposalsToRuleForm(proposals, {
+      ...EMPTY_MANUAL_RULE_FORM,
+      wordLimitEnabled: true,
+      minWords: 9000,
+    });
+    assert.equal(mergedWithStaleMin.maxWords, 4000);
+    assert.equal(mergedWithStaleMin.minWords, '');
+  });
 });
 
 describe('Bölüm 3: Çok Formatlı Kılavuz Okuyucu (guideDocumentReader)', () => {
@@ -350,6 +427,54 @@ describe('Bölüm 3: Çok Formatlı Kılavuz Okuyucu (guideDocumentReader)', () 
     assert.ok(prepared.text.includes('| Kenar | Ölçü |'));
     assert.ok(prepared.text.includes('| --- | --- |'));
     assert.ok(prepared.text.includes('| Sol Kenar | 3,5 cm |'));
+  });
+
+  it('.docx kılavuz okuyucu liste öğelerini (<w:numPr>), üstbilgi/altbilgi notlarını ve gerçek dipnotları çıkarır', async () => {
+    const docxBytes = createInMemoryDocx({
+      documentXml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:body>
+            <w:p>
+              <w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>
+              <w:r><w:t>Gövde metni 12 punto olmalıdır.</w:t></w:r>
+            </w:p>
+            <w:p>
+              <w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr>
+              <w:r><w:t>Satır aralığı 1,5 olmalıdır.</w:t></w:r>
+            </w:p>
+          </w:body>
+        </w:document>`,
+      header1Xml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:p><w:r><w:t>Üstbilgi boşluğu 1,5 cm olarak ayarlanır.</w:t></w:r></w:p>
+        </w:hdr>`,
+      footer1Xml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:p><w:r><w:t>Sayfa numaraları alt ortada yer alır.</w:t></w:r></w:p>
+        </w:ftr>`,
+      footnotesXml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:footnote w:type="separator" w:id="-1">
+            <w:p><w:r><w:t>SEPARATOR_IGNORE</w:t></w:r></w:p>
+          </w:footnote>
+          <w:footnote w:id="1">
+            <w:p><w:r><w:t>Dipnotlar 10 punto ve tek satır aralığında yazılır.</w:t></w:r></w:p>
+          </w:footnote>
+        </w:footnotes>`,
+    });
+
+    const file = new File([docxBytes], 'sablon-kilavuz.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    });
+
+    const prepared = await readGuideFile(file);
+    assert.equal(prepared.kind, 'text');
+    assert.ok(prepared.text.includes('- Gövde metni 12 punto olmalıdır.'));
+    assert.ok(prepared.text.includes('  - Satır aralığı 1,5 olmalıdır.'));
+    assert.ok(prepared.text.includes('Üstbilgi boşluğu 1,5 cm olarak ayarlanır.'));
+    assert.ok(prepared.text.includes('Sayfa numaraları alt ortada yer alır.'));
+    assert.ok(prepared.text.includes('Dipnotlar 10 punto ve tek satır aralığında yazılır.'));
+    assert.equal(prepared.text.includes('SEPARATOR_IGNORE'), false);
   });
 
   it('.html dosyasındaki script/style etiketlerini temizler ve tabloları yapısal metne çevirir', async () => {

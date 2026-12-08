@@ -1,0 +1,94 @@
+# Formatiq
+
+**Formatiq**, Microsoft Word (`.docx`) belgelerini tarayıcınız üzerinde **%100 yerel olarak** biçim kurallarına göre denetleyen, tespit edilen tüm uyumsuzlukları kategorize edip metriklerle karşılaştıran ve tek tıkla OpenXML yapısını kayıpsız onaran modern bir Web Studio uygulamasıdır.
+
+Tezler, akademik makaleler, kurumsal raporlar ve teknik dokümanlar için sayfa düzeninden başlık hiyerarşisine, dipnotlardan kelime sınırlarına kadar tüm kuralları saniyeler içinde kontrol etmenizi ve düzeltmenizi sağlar.
+
+---
+
+## Temel Özellikler
+
+- **%100 Yerel Web Worker Denetimi:** Denetlenen `.docx` belgeleri hiçbir sunucuya yüklenmez. OpenXML (`word/document.xml`, `word/styles.xml`, `word/footnotes.xml`, üstbilgi/altbilgi) ayrıştırma ve onarım işlemleri Comlink tabanlı Web Worker içinde, ana arayüzü kilitlemeden sıfır kopya (`Transferable`) aktarımıyla çalışır.
+- **6 Modüllü Esnek Kural Paneli (01–06):**
+  1. **Sayfa Yapısı ve Boşluklar:** Kağıt boyutu (`A4`, `Letter`, `A5`), yönlendirme, üst/alt/sol/sağ/üstbilgi/altbilgi/cilt payı boşlukları ve kapak sayfası koruması.
+  2. **Gövde Tipografisi ve Dipnot:** İzin verilen yazı tipleri, punto, satır aralığı, paragraf öncesi/sonrası boşluk, ilk satır girintisi, hizalama ve dipnot biçimi.
+  3. **Başlık Formatları (H1–H4):** Düzey bazlı punto, kalın/italik, büyük-küçük harf kuralı, hizalama, boşluklar ve sayfa sonu kontrolü.
+  4. **Sayfa Numaralandırma:** Konum, biçim (`1, 2, 3` / Romen rakamları), ilk sayfada gizleme ve başlangıç numarası.
+  5. **Tablo, Şekil ve Blok Alıntı:** Tablo dikey çizgi/yazı boyutu, başlık konumu ve blok alıntı girinti/satır aralığı kuralları.
+  6. **Kelime Sınırı:** Minimum ve maksimum kelime sayısı denetimi.
+  - Boş bırakılan alanlar *"Belgede ne varsa dokunma ve denetleme"* ilkesiyle çalışır.
+- **Kayıpsız Otomatik Düzeltme (Auto-Fixer):** OpenXML şema sıralamasına sadık kalarak hatalı stilleri düzeltir; kapak sayfasını (`protectFirstPage`), asılı girintili kaynakça paragraflarını, kısa tarih/imza satırlarını ve özel üst/alt simgeleri korur.
+- **Canlı Sayfa Önizleme ve Yan Yana Karşılaştırma:** MIT lisanslı WASM tabanlı paylaşımlı Worker önizleyicisi (`react-docxodus-viewer` + `docxodus`) ile orijinal ve düzeltilmiş belgeleri sayfa sayfa, yüksek performanslı pinch-zoom ve tam ekran (View Transitions) desteğiyle inceleyebilirsiniz.
+- **İsteğe Bağlı BYOK AI Yazım Kılavuzu Okuyucu:**
+  - `.pdf`, `.docx`, `.txt`, `.md`, `.html` veya ekran görüntüsü (`.png`, `.jpg`, `.webp`) formatlarındaki yazım kılavuzlarını kendi **Google Gemini** veya **OpenAI** API anahtarınızla tarayıcıdan doğrudan okuyup kuralları otomatik doldurabilirsiniz.
+  - Anti-halüsinasyon alıntı doğrulaması (`evidenceQuote`), deterministik birim dönüşümü (`mm` / `cm` / `in`) ve seçmeli onay listesi sayesinde hiçbir kural onayınız olmadan forma yazılmaz.
+  - İsteyen kullanıcılar AI modülünü hiç kullanmadan tüm kuralları tamamen elle yönetebilir.
+
+---
+
+## Gizlilik ve Güvenlik Mimarisi
+
+- **Sunucusuz Mimari:** Formatiq'in arka uç sunucusu veya veritabanı yoktur; denetlediğiniz `.docx` belgeleri tarayıcınızdan dışarı çıkmaz.
+- **Sıfır Gömülü API Anahtarı (GitHub-Safe BYOK):** Depoda veya derleme (`dist/`) çıktısında herhangi bir API anahtarı ya da `VITE_*` gizli ortam değişkeni bulunmaz (bkz. [`.env.example`](.env.example)).
+- **İstemci Taraflı Anahtar Saklama:** AI kılavuz çıkarıcıya girilen API anahtarı varsayılan olarak yalnızca geçici tarayıcı sekmesi belleğinde (`sessionStorage`) tutulur; yalnızca kullanıcı açıkça onay verirse `localStorage` üzerine kaydedilir ve tek tıkla temizlenebilir.
+
+---
+
+## Teknoloji Yığını
+
+- **Arayüz:** React 19, TypeScript 5.8, Tailwind CSS v4, Motion (`motion/react`), Lucide React
+- **Durum Yönetimi & Eşzamanlılık:** Zustand (`persist`), Comlink Web Workers
+- **OpenXML & Önizleme:** `fflate`, `@xmldom/xmldom`, `docxodus` (WASM), `react-docxodus-viewer`
+- **Derleme & Test:** Vite 6, Node.js yerleşik test koşucusu (`node --import tsx --test`)
+
+---
+
+## Kurulum ve Çalıştırma
+
+### Gereksinimler
+- Node.js `>= 20` ve npm
+
+### Geliştirme Ortamı
+
+```bash
+# Bağımlılıkları yükleyin
+npm install
+
+# Geliştirme sunucusunu başlatın (Docxodus WASM varlıklarını otomatik kopyalar)
+npm run dev
+```
+
+### Kullanılabilir Komutlar
+
+| Komut | Açıklama |
+| --- | --- |
+| `npm run dev` | Docxodus WASM runtime varlıklarını kopyalar ve Vite geliştirme sunucusunu başlatır. |
+| `npm run build` | Üretim derlemesini (`dist/`) oluşturur. |
+| `npm run preview` | Oluşturulan üretim derlemesini yerel sunucuda önizler. |
+| `npm run lint` | TypeScript tip denetimini (`tsc --noEmit`) çalıştırır. |
+| `npm test` | Tüm birim ve regresyon testlerini (`src/test/*.spec.ts`) çalıştırır. |
+| `npm run clean` | `dist/` derleme klasörünü temizler. |
+
+---
+
+## Proje Dizin Yapısı
+
+```text
+src/
+├── core/
+│   ├── auditor/        # 01–06 kategori denetleyicileri ve dağılım biçimlendirici
+│   ├── autofixer/      # OpenXML kayıpsız otomatik onarım motoru
+│   ├── parser/         # OpenXML AST ayrıştırıcı, stil çözümleyici ve ZIP yardımcıları
+│   └── rules/          # Kural formu derleyici (ManualRuleFormState -> DocumentRules)
+├── features/
+│   ├── audit/          # Denetim raporu, metrik karşılaştırma ve belge yükleme alanı
+│   ├── legal/          # KVKK, gizlilik ve kullanım koşulları modalı
+│   ├── rules/          # Varsayılan kapalı akordeon kural paneli ve BYOK AI çıkarıcı
+│   └── viewer/         # Paylaşımlı WASM önizleyici, araç çubuğu ve akıcı pinch-zoom
+├── services/
+│   ├── ai/             # BYOK anahtar saklama, çoklu format okuyucu, şema ve API istemcisi
+│   └── docxWorkerService.ts
+├── store/              # Zustand belge ve kural durumu
+├── workers/            # Comlink Web Worker giriş noktası
+└── test/               # Birim ve regresyon test paketleri
+```

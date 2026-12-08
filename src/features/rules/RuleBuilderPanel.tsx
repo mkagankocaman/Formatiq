@@ -1,19 +1,21 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { PanelLeftClose, X, Check, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { useDocumentStore } from '../../store/useDocumentStore';
 import { countActiveRules } from '../../core/rules/ruleCompiler';
-import {
-  ExtractedRuleProposal,
-  compileProposalsToRuleForm,
-} from '../../services/ai/aiRuleSchema';
 import { AccordionCategory } from './components/CollapsibleSection';
-import { AiGuideRuleImporter } from './components/AiGuideRuleImporter';
 import { PageSetupRules } from './components/PageSetupRules';
 import { TypographyRules } from './components/TypographyRules';
 import { HeadingRules } from './components/HeadingRules';
 import { NumberingRules } from './components/NumberingRules';
 import { VisualsRules } from './components/VisualsRules';
 import { WordLimitRules } from './components/WordLimitRules';
+
+// Lazy-load the BYOK AI importer so initial page load stays light and under Vite's 500 kB chunk limit.
+const LazyAiGuideRuleImporter = lazy(() =>
+  import('./components/AiGuideRuleImporter').then((module) => ({
+    default: module.AiGuideRuleImporter,
+  }))
+);
 
 export const RuleBuilderPanel: React.FC = () => {
   const {
@@ -61,10 +63,6 @@ export const RuleBuilderPanel: React.FC = () => {
     ruleForm.alignment !== '' ||
     ruleForm.footnoteFontSizePt !== '' ||
     ruleForm.footnoteLineSpacing !== '';
-
-  const handleApplyAiProposals = (selectedProposals: ExtractedRuleProposal[]) => {
-    setRuleForm((prev) => compileProposalsToRuleForm(selectedProposals, prev));
-  };
 
   return (
     <aside className="flex flex-col h-full bg-white dark:bg-[#111620] md:border-r border-slate-200/90 dark:border-[#232D3F] w-full overflow-hidden">
@@ -132,7 +130,15 @@ export const RuleBuilderPanel: React.FC = () => {
           badge={<Sparkles className="w-3.5 h-3.5 text-[#1E3A5F] dark:text-[#7BA3D6]" />}
           title="Kılavuzdan Otomatik Doldur (AI)"
         >
-          <AiGuideRuleImporter onApplyProposals={handleApplyAiProposals} />
+          <Suspense
+            fallback={
+              <div className="rounded-lg border border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8]/70 dark:bg-[#161D2B]/55 p-3 text-xs text-slate-500 dark:text-slate-400">
+                AI kılavuz okuyucu yükleniyor...
+              </div>
+            }
+          >
+            <LazyAiGuideRuleImporter onApplyRuleForm={setRuleForm} />
+          </Suspense>
         </AccordionCategory>
 
         {/* 1. Sayfa Yapısı */}

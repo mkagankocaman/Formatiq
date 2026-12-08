@@ -253,6 +253,7 @@ export const TypographyRules: React.FC<TypographyRulesProps> = ({ form, onChange
               <option value="1">1.0 (Tek)</option>
               <option value="1.15">1.15</option>
               <option value="1.5">1.5</option>
+              <option value="2">2.0 (Çift)</option>
             </select>
           </div>
         </div>

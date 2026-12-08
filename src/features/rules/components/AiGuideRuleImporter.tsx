@@ -32,11 +32,20 @@ import {
   prepareGuideTextInput,
   readGuideFile,
 } from '../../../services/ai/guideDocumentReader';
-import { ExtractedRuleProposal } from '../../../services/ai/aiRuleSchema';
+import {
+  ExtractedRuleProposal,
+  compileProposalsToRuleForm,
+} from '../../../services/ai/aiRuleSchema';
 import { extractRulesFromGuide } from '../../../services/ai/aiRuleExtractor';
+import {
+  EMPTY_MANUAL_RULE_FORM,
+  ManualRuleFormState,
+} from '../../../types/document';
 
 interface AiGuideRuleImporterProps {
-  onApplyProposals: (selectedProposals: ExtractedRuleProposal[]) => void;
+  onApplyRuleForm: (
+    updater: (prev: ManualRuleFormState) => ManualRuleFormState
+  ) => void;
 }
 
 type SourceMode = 'file' | 'text';
@@ -53,7 +62,7 @@ function formatBytes(bytes: number): string {
 }
 
 export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
-  onApplyProposals,
+  onApplyRuleForm,
 }) => {
   const initialPrefs = useMemo(() => getStoredAiPrefs(), []);
   const [provider, setProvider] = useState<AiProviderId>(initialPrefs.provider);
@@ -260,9 +269,16 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
 
   const handleApplySelected = () => {
     if (selectedProposals.length === 0) return;
-    onApplyProposals(selectedProposals);
+    // Reset stale rules from previous sessions while preserving the user's cover-page protection
+    // unless the selected guide proposals explicitly override pageSetup.protectFirstPage.
+    onApplyRuleForm((prev) =>
+      compileProposalsToRuleForm(selectedProposals, {
+        ...EMPTY_MANUAL_RULE_FORM,
+        protectFirstPage: prev.protectFirstPage,
+      })
+    );
     setAppliedNotice(
-      `${selectedProposals.length} kural uygulandı. Aşağıdaki 01–06 kategorilerinden dilediğiniz alanı elle düzenleyebilirsiniz.`
+      `${selectedProposals.length} kural uygulandı (önceki kurallar sıfırlandı, kapak koruması korundu). Aşağıdaki 01–06 kategorilerinden dilediğiniz alanı elle düzenleyebilirsiniz.`
     );
   };
 

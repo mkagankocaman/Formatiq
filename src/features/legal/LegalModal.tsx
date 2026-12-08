@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Shield } from 'lucide-react';
 import { LEGAL_DOCUMENTS, LegalDocument } from '../../data/legalDocuments';
@@ -24,6 +24,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({
   defaultDocId,
   initialTab,
 }) => {
+  const titleId = useId();
   const [uncontrolledTab, setUncontrolledTab] = useState<LegalDocId>(
     defaultDocId || initialTab || 'kvkk'
   );
@@ -67,13 +68,21 @@ export const LegalModal: React.FC<LegalModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-white dark:bg-zinc-950 border-t sm:border border-zinc-200 dark:border-zinc-800 rounded-t-xl sm:rounded-lg w-full max-w-2xl shadow-xl overflow-hidden flex flex-col max-h-[90dvh] sm:max-h-[86vh] text-zinc-900 dark:text-zinc-100">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="bg-white dark:bg-zinc-950 border-t sm:border border-zinc-200 dark:border-zinc-800 rounded-t-xl sm:rounded-lg w-full max-w-2xl shadow-xl overflow-hidden flex flex-col max-h-[90dvh] sm:max-h-[86vh] text-zinc-900 dark:text-zinc-100"
+      >
         {/* Header */}
         <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <Shield className="w-4 h-4 text-zinc-600 dark:text-zinc-400 shrink-0" />
             <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+              <h3
+                id={titleId}
+                className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate"
+              >
                 Gizlilik ve Yasal Bilgilendirme
               </h3>
             </div>
