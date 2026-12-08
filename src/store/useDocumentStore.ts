@@ -7,7 +7,13 @@ import {
   DocumentAnalysisState,
 } from '../types/document';
 import { AuditService } from '../services/auditService';
-import { AutoFixResult } from '../core/autofixer';
+import type { AutoFixResult } from '../core/autofixer/docxAutoFixer';
+import {
+  FixTargetKey,
+  buildScopedRulesForFixKeys,
+  collectAllFixableKeys,
+  resolveFixTargetKeysForIssue,
+} from '../core/autofixer/issueFixMapper';
 import {
   normalizeFontSizePairsFromForm,
   syncTypographyFieldsFromPairs,
@@ -15,6 +21,52 @@ import {
 
 export type ReportIssueFilter = 'all' | 'critical' | 'warning' | 'info' | 'success';
 export type UploadPhase = 'idle' | 'reading' | 'analyzing';
+
+// Monotonic counter to discard stale async Web Worker completions on rapid fix/undo/reset clicks
+let fixOperationSeq = 0;
+
+const CLEARED_FIX_STATE = {
+  isFixing: false,
+  fixedDocxBlob: null,
+  fixedDocumentText: '',
+  fixedFileDetails: null,
+  appliedFixes: [] as string[],
+  appliedFixKeys: [] as FixTargetKey[],
+  pendingFixTarget: null,
+  fixedFileName: '',
+  activeDocVersion: 'original' as const,
+  isFixStale: false,
+};
+
+async function resolveDocxSourceInput(
+  docxSource: File | Blob | string
+): Promise<File | Blob> {
+  if (typeof docxSource === 'string') {
+    const res = await fetch(docxSource);
+    if (!res.ok) throw new Error('Belge kaynağı indirilemedi.');
+    return res.blob();
+  }
+  return docxSource;
+}
+
+async function extractFixedAnalysis(result: AutoFixResult): Promise<{
+  fixedDocumentText: string;
+  fixedFileDetails: DocumentAnalysisState['fileInfo'] | null;
+}> {
+  let fixedDocumentText = result.reparsed?.text || '';
+  let fixedFileDetails: DocumentAnalysisState['fileInfo'] | null =
+    result.reparsed?.fileInfo ?? null;
+  if (!fixedFileDetails) {
+    try {
+      const reparsed = await AuditService.parseDocx(result.fixedBlob);
+      fixedDocumentText = reparsed.text;
+      fixedFileDetails = reparsed.fileInfo;
+    } catch (parseErr) {
+      console.error('Error re-parsing fixed docx:', parseErr);
+    }
+  }
+  return { fixedDocumentText, fixedFileDetails };
+}
 
 /**
  * Merges a persisted ruleForm snapshot over EMPTY_MANUAL_RULE_FORM, migrates legacy
@@ -99,6 +151,8 @@ export interface DocumentStoreState {
   fixedDocumentText: string;
   fixedFileDetails: DocumentAnalysisState['fileInfo'] | null;
   appliedFixes: string[];
+  appliedFixKeys: FixTargetKey[];
+  pendingFixTarget: string | null;
   fixedFileName: string;
   activeDocVersion: 'original' | 'fixed';
   showAppliedFixesList: boolean;
@@ -128,6 +182,9 @@ export interface DocumentStoreState {
   // --- Eylemler ---
   handleFileUpload: (file: File) => Promise<void>;
   handleAutoFix: (rules: DocumentRules) => Promise<AutoFixResult>;
+  handleFixSingleIssue: (issueId: string, fullRules: DocumentRules) => Promise<void>;
+  handleUndoSingleIssue: (issueId: string, fullRules: DocumentRules) => Promise<void>;
+  handleUndoAllFixes: () => void;
   resetDocument: () => void;
 }
 
@@ -177,11 +234,16 @@ export const useDocumentStore = create<DocumentStoreState>()(
         });
       },
 
-      resetRuleForm: () =>
+      resetRuleForm: () => {
+        fixOperationSeq++;
         set({
           ruleForm: EMPTY_MANUAL_RULE_FORM,
+          appliedFixKeys: [],
+          pendingFixTarget: null,
+          isFixing: false,
           isFixStale: false,
-        }),
+        });
+      },
 
       documentText: '',
       fileName: '',
@@ -201,6 +263,8 @@ export const useDocumentStore = create<DocumentStoreState>()(
       fixedDocumentText: '',
       fixedFileDetails: null,
       appliedFixes: [],
+      appliedFixKeys: [],
+      pendingFixTarget: null,
       fixedFileName: '',
       activeDocVersion: 'original',
       showAppliedFixesList: true,
@@ -232,7 +296,8 @@ export const useDocumentStore = create<DocumentStoreState>()(
             typeof show === 'function' ? show(state.showAppliedFixesList) : show,
         })),
 
-      resetDocument: () =>
+      resetDocument: () => {
+        fixOperationSeq++;
         set({
           documentText: '',
           fileName: '',
@@ -241,17 +306,22 @@ export const useDocumentStore = create<DocumentStoreState>()(
           uploadPhase: 'idle',
           docxSource: null,
           errorMessage: null,
+          isFixing: false,
           fixedDocxBlob: null,
           fixedDocumentText: '',
           fixedFileDetails: null,
           appliedFixes: [],
+          appliedFixKeys: [],
+          pendingFixTarget: null,
           fixedFileName: '',
           activeDocVersion: 'original',
           isFixStale: false,
-        }),
+        });
+      },
 
       handleFileUpload: async (file: File) => {
         if (!file) return;
+        fixOperationSeq++;
         set({ isUploading: true, uploadPhase: 'reading', errorMessage: null });
         try {
           const isLegacyDoc =
@@ -270,10 +340,13 @@ export const useDocumentStore = create<DocumentStoreState>()(
               fileName: '',
               fileDetails: null,
               docxSource: null,
+              isFixing: false,
               fixedDocxBlob: null,
               fixedDocumentText: '',
               fixedFileDetails: null,
               appliedFixes: [],
+              appliedFixKeys: [],
+              pendingFixTarget: null,
               fixedFileName: '',
               activeDocVersion: 'original',
               isFixStale: false,
@@ -301,10 +374,13 @@ export const useDocumentStore = create<DocumentStoreState>()(
             docxSource: file,
             documentText: extracted.text,
             fileDetails: resolvedFileInfo,
+            isFixing: false,
             fixedDocxBlob: null,
             fixedDocumentText: '',
             fixedFileDetails: null,
             appliedFixes: [],
+            appliedFixKeys: [],
+            pendingFixTarget: null,
             fixedFileName: '',
             activeDocVersion: 'original',
             isFixStale: false,
@@ -321,10 +397,13 @@ export const useDocumentStore = create<DocumentStoreState>()(
             fileName: '',
             fileDetails: null,
             docxSource: null,
+            isFixing: false,
             fixedDocxBlob: null,
             fixedDocumentText: '',
             fixedFileDetails: null,
             appliedFixes: [],
+            appliedFixKeys: [],
+            pendingFixTarget: null,
             fixedFileName: '',
             activeDocVersion: 'original',
             isFixStale: false,
@@ -338,7 +417,7 @@ export const useDocumentStore = create<DocumentStoreState>()(
       },
 
       handleAutoFix: async (rules: DocumentRules) => {
-        const { docxSource, fileName } = get();
+        const { docxSource, fileName, fileDetails, documentText } = get();
         if (!rules) {
           const err = new Error('Aktif bir kural kümesi bulunamadı.');
           set({ errorMessage: err.message });
@@ -350,13 +429,18 @@ export const useDocumentStore = create<DocumentStoreState>()(
           throw err;
         }
 
-        set({ isFixing: true, errorMessage: null });
+        const opSeq = ++fixOperationSeq;
+        set({ isFixing: true, pendingFixTarget: 'all', errorMessage: null });
         try {
-          let targetInput: any = docxSource;
-          if (typeof docxSource === 'string') {
-            const res = await fetch(docxSource);
-            if (!res.ok) throw new Error('Belge kaynağı indirilemedi.');
-            targetInput = await res.blob();
+          const targetInput = await resolveDocxSourceInput(docxSource);
+
+          let allKeys: FixTargetKey[] = [];
+          if (fileDetails) {
+            const originalReport = AuditService.computeAuditReport(
+              { fileInfo: fileDetails, text: documentText },
+              rules
+            );
+            allKeys = collectAllFixableKeys(originalReport, fileDetails, rules);
           }
 
           const result = await AuditService.autoFix(
@@ -365,17 +449,13 @@ export const useDocumentStore = create<DocumentStoreState>()(
             fileName || 'duzeltilmis_belge.docx'
           );
 
-          let fixedDocumentText = result.reparsed?.text || '';
-          let fixedFileDetails: DocumentAnalysisState['fileInfo'] | null =
-            result.reparsed?.fileInfo ?? null;
-          if (!fixedFileDetails) {
-            try {
-              const reparsed = await AuditService.parseDocx(result.fixedBlob);
-              fixedDocumentText = reparsed.text;
-              fixedFileDetails = reparsed.fileInfo;
-            } catch (parseErr) {
-              console.error('Error re-parsing fixed docx:', parseErr);
-            }
+          if (opSeq !== fixOperationSeq) {
+            return result;
+          }
+
+          const { fixedDocumentText, fixedFileDetails } = await extractFixedAnalysis(result);
+          if (opSeq !== fixOperationSeq) {
+            return result;
           }
 
           set({
@@ -383,6 +463,7 @@ export const useDocumentStore = create<DocumentStoreState>()(
             fixedDocumentText,
             fixedFileDetails,
             appliedFixes: result.appliedFixes,
+            appliedFixKeys: allKeys,
             fixedFileName: result.fixedFileName,
             activeDocVersion: 'fixed',
             showAppliedFixesList: true,
@@ -392,14 +473,141 @@ export const useDocumentStore = create<DocumentStoreState>()(
 
           return result;
         } catch (err: any) {
-          set({
-            errorMessage:
-              err?.message || 'Otomatik düzeltme sırasında beklenmeyen bir hata oluştu.',
-          });
+          if (opSeq === fixOperationSeq) {
+            set({
+              errorMessage:
+                err?.message || 'Otomatik düzeltme sırasında beklenmeyen bir hata oluştu.',
+            });
+          }
           throw err;
         } finally {
-          set({ isFixing: false });
+          if (opSeq === fixOperationSeq) {
+            set({ isFixing: false, pendingFixTarget: null });
+          }
         }
+      },
+
+      handleFixSingleIssue: async (issueId: string, fullRules: DocumentRules) => {
+        const { docxSource, fileName, fileDetails, appliedFixKeys } = get();
+        if (!fullRules || !docxSource) return;
+
+        const targetKeys = resolveFixTargetKeysForIssue(issueId, fullRules, fileDetails);
+        if (targetKeys.length === 0) return;
+
+        const nextKeys = Array.from(new Set<FixTargetKey>([...appliedFixKeys, ...targetKeys]));
+        const scopedRules = buildScopedRulesForFixKeys(fullRules, nextKeys, fileDetails);
+        if (!scopedRules) return;
+
+        const opSeq = ++fixOperationSeq;
+        set({ isFixing: true, pendingFixTarget: issueId, errorMessage: null });
+        try {
+          const targetInput = await resolveDocxSourceInput(docxSource);
+          const result = await AuditService.autoFix(
+            targetInput,
+            scopedRules,
+            fileName || 'duzeltilmis_belge.docx'
+          );
+
+          if (opSeq !== fixOperationSeq) return;
+
+          const { fixedDocumentText, fixedFileDetails } = await extractFixedAnalysis(result);
+          if (opSeq !== fixOperationSeq) return;
+
+          set({
+            fixedDocxBlob: result.fixedBlob,
+            fixedDocumentText,
+            fixedFileDetails,
+            appliedFixes: result.appliedFixes,
+            appliedFixKeys: nextKeys,
+            fixedFileName: result.fixedFileName,
+            activeDocVersion: 'fixed',
+            showAppliedFixesList: true,
+            isFixStale: false,
+            errorMessage: null,
+          });
+        } catch (err: any) {
+          if (opSeq === fixOperationSeq) {
+            set({
+              errorMessage:
+                err?.message || 'Tekil düzeltme sırasında beklenmeyen bir hata oluştu.',
+            });
+          }
+        } finally {
+          if (opSeq === fixOperationSeq) {
+            set({ isFixing: false, pendingFixTarget: null });
+          }
+        }
+      },
+
+      handleUndoSingleIssue: async (issueId: string, fullRules: DocumentRules) => {
+        const { docxSource, fileName, fileDetails, appliedFixKeys } = get();
+        const targetKeys = resolveFixTargetKeysForIssue(issueId, fullRules, fileDetails);
+        if (targetKeys.length === 0) return;
+
+        const removeSet = new Set<FixTargetKey>(targetKeys);
+        const nextKeys = appliedFixKeys.filter((k) => !removeSet.has(k));
+        if (nextKeys.length === appliedFixKeys.length) return;
+
+        // Zero-worker instant reset when the last applied fix is undone
+        if (nextKeys.length === 0) {
+          fixOperationSeq++;
+          set({ ...CLEARED_FIX_STATE, errorMessage: null });
+          return;
+        }
+
+        if (!docxSource || !fullRules) return;
+
+        const scopedRules = buildScopedRulesForFixKeys(fullRules, nextKeys, fileDetails);
+        if (!scopedRules) {
+          fixOperationSeq++;
+          set({ ...CLEARED_FIX_STATE, errorMessage: null });
+          return;
+        }
+
+        const opSeq = ++fixOperationSeq;
+        set({ isFixing: true, pendingFixTarget: issueId, errorMessage: null });
+        try {
+          const targetInput = await resolveDocxSourceInput(docxSource);
+          const result = await AuditService.autoFix(
+            targetInput,
+            scopedRules,
+            fileName || 'duzeltilmis_belge.docx'
+          );
+
+          if (opSeq !== fixOperationSeq) return;
+
+          const { fixedDocumentText, fixedFileDetails } = await extractFixedAnalysis(result);
+          if (opSeq !== fixOperationSeq) return;
+
+          set({
+            fixedDocxBlob: result.fixedBlob,
+            fixedDocumentText,
+            fixedFileDetails,
+            appliedFixes: result.appliedFixes,
+            appliedFixKeys: nextKeys,
+            fixedFileName: result.fixedFileName,
+            activeDocVersion: 'fixed',
+            showAppliedFixesList: true,
+            isFixStale: false,
+            errorMessage: null,
+          });
+        } catch (err: any) {
+          if (opSeq === fixOperationSeq) {
+            set({
+              errorMessage:
+                err?.message || 'Düzeltme geri alınırken beklenmeyen bir hata oluştu.',
+            });
+          }
+        } finally {
+          if (opSeq === fixOperationSeq) {
+            set({ isFixing: false, pendingFixTarget: null });
+          }
+        }
+      },
+
+      handleUndoAllFixes: () => {
+        fixOperationSeq++;
+        set({ ...CLEARED_FIX_STATE, errorMessage: null });
       },
     }),
     {

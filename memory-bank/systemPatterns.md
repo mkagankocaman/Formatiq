@@ -11,8 +11,8 @@ Formatiq; %100 istemci tarafında (pure client-side) çalışan, Web Worker dest
 │  │   RuleBuilderPanel (8/8 Kapalı)│  │        DocumentAuditView (Sağ Çalışma Alanı)    │  │
 │  │  - Hazır Akademik Şablonlar    │  │  - DocumentUploadArea (.docx, uploadPhase,      │  │
 │  │    (APA 7, IEEE A4/Letter,MLA9)│  │    aşamalı Türkçe durum & inline hata)          │  │
-│  │  - BYOK AI Kılavuz Çıkarıcı    │  │  - AuditTabsNav, AuditIssueCard,                │  │
-│  │    (React.lazy AiGuideImporter)│  │    MetricsComparison (01–06 + Eşleşik Çiftler)  │  │
+│  │  - BYOK AI Kılavuz Çıkarıcı    │  │  - AuditTabsNav, AuditIssueCard (Düzelt/Geri Al)│  │
+│  │    (React.lazy AiGuideImporter)│  │    AuditIssuesList & MetricsComparison (01–06)  │  │
 │  │  - 01–06 Aktif Noktalı Grup    │  │  - DocxPreviewProvider (Tek Paylaşımlı Worker)  │  │
 │  │    (Font–Punto Eşleştirme UI)  │  │    └─ DocxDocumentViewer (WeakMap + <=3 GPU)    │  │
 │  └───────────────┬───────────────┘  └───────────────────────┬────────────────────────┘  │
@@ -20,7 +20,7 @@ Formatiq; %100 istemci tarafında (pure client-side) çalışan, Web Worker dest
 │  ┌───────────────▼────────────────┐  ┌──────────────────────▼────────────────────────┐  │
 │  │ BYOK AI Servis Katmanı         │  │ Zustand Store (useDocumentStore) + persist    │  │
 │  │ (src/services/ai/ — Pure TS)   │  │ - ruleForm (fontSizePairs + legacy migration) │  │
-│  │ - aiKeyStorage (session/local) │  │ - docxSource, fixedDocxBlob (RAM)             │  │
+│  │ - aiKeyStorage (session/local) │  │ - docxSource, fixedDocxBlob, appliedFixKeys   │  │
 │  │ - guideDocumentReader          │  └──────────────────────┬────────────────────────┘  │
 │  │ - aiRuleSchema (+fontSizePairs)│                         │                           │
 │  │ - aiRuleExtractor (Gemini/OAI) │  ┌──────────────────────▼────────────────────────┐  │
@@ -57,8 +57,10 @@ Core katmanı sıfır React bağımlılığına sahip, tamamen saf TypeScript i�
 * **`typographyChecker.ts` (`checkPairedFontAndSize`):** `font_size_pairs` içinde 2+ farklı puntolu eşleşme bulunduğunda belgedeki baskın gövde `(fontFamily, sizePt)` çiftini seçer: baskın font izin dışıysa `font_family_error` (`critical`), seçilen izinli font yanlış puntodaysa `font_size_error` (`critical`), belge içinde farklı font/punto (başka bir geçerli çift dahil!) karıştırılmışsa `font_family_outlier_error` / `font_size_outlier_error` (`warning`) üretir; tam uyumda `font_family_ok` ve `font_size_ok` (`success`) döner. Tekil/ortak puntolu kurallarda geriye dönük uyum %100 korunur.
 * **Eşitlenmiş `01–06` Kategorileri (`marginChecker`, `typographyChecker`, `headingChecker`, `numberingChecker`, `visualsChecker`, `contentChecker`):** `RuleBuilderPanel`, `AuditIssueCard` ve `MetricsComparison` aynı 6 kategoriyi ve eşleşik tipografi kurallarını paylaşır.
 
-### D. Auto-Fixer Katmanı (`src/core/autofixer/`) & Canlı Düzeltilmiş Denetim
-* **`docxAutoFixer.ts` & `headerFooterHelpers.ts`**: `word/styles.xml` ve `word/document.xml` onarımından önce çalışan `resolveTargetFontSizePair`, kapak dışı gövde metnindeki baskın izinli fontun çiftini (hiçbiri yoksa `font_size_pairs[0]`) tek hedef (`allowedFontSet`, `primaryFont`, `targetFontSizePt`) olarak kilitler; böylece stiller, gövde paragrafları, karışık run'lar, tablolar, başlıklar ve dipnotlar tek geçişte seçilen çifte eşitlenir. ECMA-376 çocuk sıralaması, asılı girintili Kaynakça ve tek sayfalık kapak koruması, `w:firstLine="0"`, `page_break_before: false`, tablo hücre kalıtsal font çözümlemesi ve tek turlu Worker `reparsed` akışı eksiksiz korunur.
+### D. Auto-Fixer Katmanı (`src/core/autofixer/`), Tekil Düzeltme & Bağımsız Geri Alma
+* **`issueFixMapper.ts` (59 Atomik `FixTargetKey`):** Tüm 6 denetleyicinin ihlal ve başarı kartlarını ortak kanonik `FixTargetKey` anahtarlarına (`margins`: 9, `typography`: 8, `headings` H1–H4: 32, `page_numbering`: 3, `visuals & block quotes`: 7) eşler (`getCanonicalSlotKeyForIssue`, `resolveFixTargetKeysForIssue`, `canAutoFixIssue`, `buildScopedRulesForFixKeys`, `collectAllFixableKeys`). Çoklu farklı puntolu APA 7 kurallarında izin dışı baskın fontun birleşik `font_family_error`/`font_family_ok` kartını `['body_font_family', 'body_font_size']` olarak yönetir; yalnız font veya yalnız punto seçimlerini sıkı biçimde yalıtır; metin yazarlığı gerektiren maddeleri ve `wrongAbove + wrongBelow === 0` eksik başlık uyarılarını eler.
+* **`docxAutoFixer.ts` & `headerFooterHelpers.ts`**: `word/styles.xml` ve `word/document.xml` onarımından önce çalışan `resolveTargetFontSizePair`, kapak dışı gövde metnindeki baskın izinli fontun çiftini (hiçbiri yoksa `font_size_pairs[0]`) tek hedef (`allowedFontSet`, `primaryFont`, `targetFontSizePt`) olarak kilitler. `hasAnyBodyTypographyTarget` ve `hasActiveHeadingRuleFields` izolasyon korumaları sayesinde kapsam dışı XML bloklarına dokunulmaz ve yanıltıcı `appliedFixes` üretilmez. ECMA-376 çocuk sıralaması, asılı girintili Kaynakça ve tek sayfalık kapak koruması, `w:firstLine="0"`, `page_break_before: false`, tablo hücre kalıtsal font çözümlemesi ve tek turlu Worker `reparsed` akışı eksiksiz korunur.
+* **Deklaratif Yeniden Yansıtma & Rapor Arayüzü (`useDocumentStore.ts`, `AuditIssueCard.tsx`, `AuditIssuesList.tsx`, `DocumentAuditView.tsx`):** `useDocumentStore` üzerinde RAM-only `appliedFixKeys`, `pendingFixTarget`, yarış korumalı `fixOperationSeq`, `handleFixSingleIssue`, `handleUndoSingleIssue` (son anahtar kaldırıldığında 0 ms sıfır-Worker sıfırlama) ve `handleUndoAllFixes` ile el değmemiş `docxSource` üzerinden kayıpsız sıra bağımsız geri alma sağlanır. `AuditIssueCard` (`e.stopPropagation()` korumalı `Düzelt` / `Düzeltildi` + `Geri Al`), `AuditIssuesList` (`critical`/`warning`/`info` sekmelerinde yerinde sabitleme) ve `DocumentAuditView` (`Kalanları Düzelt (N)` / `Yeniden Düzelt` / `Tümünü Geri Al`) doğrudan `issueFixMapper` ithalatıyla `docxAutoFixer` kodunu ana paketten ayrı tutar.
 
 ---
 

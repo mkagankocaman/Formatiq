@@ -1,6 +1,11 @@
 import React from 'react';
-import { DocumentRules, AuditReportResult, AuditIssue } from '../../../types/document';
-import { AuditIssueCard } from './AuditIssueCard';
+import {
+  DocumentRules,
+  AuditReportResult,
+  AuditIssue,
+  IssueSeverity,
+} from '../../../types/document';
+import { AuditIssueCard, IssueCardFixAction } from './AuditIssueCard';
 
 export type IssueFilterType = 'all' | 'critical' | 'warning' | 'info' | 'success';
 
@@ -9,6 +14,8 @@ export interface AuditIssuesListProps {
   auditReport: AuditReportResult;
   activeFilter: IssueFilterType;
   onFilterChange: (filter: IssueFilterType) => void;
+  issueActions?: Record<string, IssueCardFixAction>;
+  pinnedOriginalSeverities?: Record<string, IssueSeverity>;
 }
 
 export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
@@ -16,13 +23,23 @@ export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
   auditReport,
   activeFilter,
   onFilterChange,
+  issueActions,
+  pinnedOriginalSeverities,
 }) => {
   const hasActiveRules = Boolean(rules && rules.activeRuleCount && rules.activeRuleCount > 0);
 
+  // Retain user-fixed cards in place under their original severity tab (critical/warning/info) so they don't vanish on click
   const filteredIssues: AuditIssue[] =
     activeFilter === 'all'
       ? auditReport.issues
-      : auditReport.issues.filter((i) => i.severity === activeFilter);
+      : activeFilter === 'success'
+      ? auditReport.issues.filter((i) => i.severity === 'success')
+      : auditReport.issues.filter(
+          (i) =>
+            i.severity === activeFilter ||
+            (issueActions?.[i.id]?.mode === 'undo' &&
+              pinnedOriginalSeverities?.[i.id] === activeFilter)
+        );
 
   const filters: Array<{ id: IssueFilterType; label: string; count?: number }> = [
     { id: 'all', label: 'Tümü', count: hasActiveRules ? auditReport.issues.length : undefined },
@@ -81,7 +98,11 @@ export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
       ) : (
         <div className="divide-y divide-slate-100 dark:divide-[#1D2636]">
           {filteredIssues.map((issue) => (
-            <AuditIssueCard key={issue.id} issue={issue} />
+            <AuditIssueCard
+              key={issue.id}
+              issue={issue}
+              fixAction={issueActions?.[issue.id]}
+            />
           ))}
         </div>
       )}

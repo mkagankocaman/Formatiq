@@ -9,7 +9,7 @@ import {
   isBlockQuoteParagraph,
   isProtectedRun,
 } from '../parser/headingClassifier';
-import { CompiledFontSizePair, DocumentRules } from '../../types/document';
+import { CompiledFontSizePair, DocumentRules, HeadingLevelDetail } from '../../types/document';
 import { MM_TO_TWIP, CM_TO_TWIP, TWIP_TO_CM } from '../parser/units';
 import {
   normalizeAlignment,
@@ -73,6 +73,20 @@ function applySizeHalfPt(doc: Document, rPr: Element, halfPt: number): void {
   sz.setAttribute('w:val', String(halfPt));
   const szCs = getOrCreateChildInRPr(doc, rPr, 'w:szCs');
   szCs.setAttribute('w:val', String(halfPt));
+}
+
+function hasActiveHeadingRuleFields(hRule?: HeadingLevelDetail): boolean {
+  if (!hRule) return false;
+  return Boolean(
+    isValidValue(hRule.size_pt?.exact) ||
+      (hRule.bold?.exact !== null && hRule.bold?.exact !== undefined) ||
+      (hRule.italic?.exact !== null && hRule.italic?.exact !== undefined) ||
+      hasValidAllowed(hRule.case?.allowed) ||
+      hasValidAllowed(hRule.alignment?.allowed) ||
+      isValidValue(hRule.space_before_pt?.exact) ||
+      isValidValue(hRule.space_after_pt?.exact) ||
+      (hRule.page_break_before?.exact !== null && hRule.page_break_before?.exact !== undefined)
+  );
 }
 
 function applyBooleanRPrToggle(
@@ -602,6 +616,15 @@ export async function autoFixDocxWithRules(
 
   const bodyAlignAllowed = rules.typography.body_text.alignment?.allowed;
   const targetBodyAlign = hasValidAllowed(bodyAlignAllowed) && bodyAlignAllowed ? bodyAlignAllowed[0] : null;
+  const hasAnyBodyTypographyTarget = Boolean(
+    primaryFont ||
+      targetFontSizeHalfPt !== null ||
+      targetLineTwips !== null ||
+      targetSpaceBeforeTwips !== null ||
+      targetSpaceAfterTwips !== null ||
+      targetFirstLineTwips !== null ||
+      targetBodyAlign !== null
+  );
 
   // Margins & Gutter
   const targetLeftMm = isValidValue(rules.page_setup.margins_mm.left.exact)
@@ -826,30 +849,37 @@ export async function autoFixDocxWithRules(
           ? 'level_4'
           : null;
 
-      if (headingLevelMatch && rules.heading_system?.levels) {
-        const hRule = rules.heading_system.levels[headingLevelMatch];
-        if (hRule) {
-          const rPr = getOrCreateChild(stylesDoc, s, 'w:rPr');
-          if (primaryFont && !styleFontOk) {
-            const rf = getOrCreateChildInRPr(stylesDoc, rPr, 'w:rFonts');
-            applyExplicitFont(rf, primaryFont);
-          }
-          applyBooleanRPrToggle(stylesDoc, rPr, 'w:b', hRule.bold?.exact);
-          applyBooleanRPrToggle(stylesDoc, rPr, 'w:i', hRule.italic?.exact);
+      if (headingLevelMatch) {
+        const hRule = rules.heading_system?.levels?.[headingLevelMatch];
+        const hasHeadingRule = hasActiveHeadingRuleFields(hRule);
+        const needFontFix = Boolean(primaryFont && !styleFontOk);
+        if (hasHeadingRule || needFontFix) {
+          const needBold = hRule?.bold?.exact !== null && hRule?.bold?.exact !== undefined;
+          const needItalic = hRule?.italic?.exact !== null && hRule?.italic?.exact !== undefined;
+          const needSize = isValidValue(hRule?.size_pt?.exact);
 
-          if (isValidValue(hRule.size_pt?.exact)) {
-            applySizeHalfPt(stylesDoc, rPr, Math.round(hRule.size_pt.exact * 2));
+          if (needFontFix || needBold || needItalic || needSize) {
+            const rPr = getOrCreateChild(stylesDoc, s, 'w:rPr');
+            if (needFontFix && primaryFont) {
+              const rf = getOrCreateChildInRPr(stylesDoc, rPr, 'w:rFonts');
+              applyExplicitFont(rf, primaryFont);
+            }
+            if (needBold) applyBooleanRPrToggle(stylesDoc, rPr, 'w:b', hRule!.bold?.exact);
+            if (needItalic) applyBooleanRPrToggle(stylesDoc, rPr, 'w:i', hRule!.italic?.exact);
+            if (needSize) {
+              applySizeHalfPt(stylesDoc, rPr, Math.round(hRule!.size_pt.exact! * 2));
+            }
           }
 
-          if (hasValidAllowed(hRule.alignment?.allowed)) {
+          if (hRule && hasValidAllowed(hRule.alignment?.allowed)) {
             const pPr = getOrCreateChild(stylesDoc, s, 'w:pPr');
             const jc = getOrCreateChildInPPr(stylesDoc, pPr, 'w:jc');
             jc.setAttribute('w:val', toOoxmlJc(hRule.alignment.allowed![0]));
           }
 
-          const hHasBefore = isValidValue(hRule.space_before_pt?.exact);
-          const hHasAfter = isValidValue(hRule.space_after_pt?.exact);
-          if (hHasBefore || hHasAfter) {
+          const hHasBefore = isValidValue(hRule?.space_before_pt?.exact);
+          const hHasAfter = isValidValue(hRule?.space_after_pt?.exact);
+          if (hRule && (hHasBefore || hHasAfter)) {
             const pPr = getOrCreateChild(stylesDoc, s, 'w:pPr');
             const spacing = getOrCreateChildInPPr(stylesDoc, pPr, 'w:spacing');
             if (hHasBefore && hRule.space_before_pt?.exact != null) {
@@ -860,11 +890,11 @@ export async function autoFixDocxWithRules(
             }
           }
 
-          if (hRule.page_break_before?.exact === true) {
+          if (hRule?.page_break_before?.exact === true) {
             const pPr = getOrCreateChild(stylesDoc, s, 'w:pPr');
             const pb = getOrCreateChildInPPr(stylesDoc, pPr, 'w:pageBreakBefore');
             pb.removeAttribute('w:val');
-          } else if (hRule.page_break_before?.exact === false) {
+          } else if (hRule?.page_break_before?.exact === false) {
             const pPr = getOrCreateChild(stylesDoc, s, 'w:pPr');
             const pb = getOrCreateChildInPPr(stylesDoc, pPr, 'w:pageBreakBefore');
             pb.setAttribute('w:val', '0');
@@ -927,56 +957,62 @@ export async function autoFixDocxWithRules(
     levelKey: 'level_1' | 'level_2' | 'level_3' | 'level_4'
   ) => {
     const hRule = rules.heading_system?.levels?.[levelKey];
-    if (!hRule) return;
+    if (!hRule || !hasActiveHeadingRuleFields(hRule)) return;
 
-    const pPr = getOrCreateChild(xmlDoc, p, 'w:pPr');
-    ensurePPrFirst(p, pPr);
-
-    if (hasValidAllowed(hRule.alignment?.allowed)) {
-      const jc = getOrCreateChildInPPr(xmlDoc, pPr, 'w:jc');
-      jc.setAttribute('w:val', toOoxmlJc(hRule.alignment.allowed![0]));
-    }
-
+    const hasAlignment = hasValidAllowed(hRule.alignment?.allowed);
     const hasSpaceBefore = isValidValue(hRule.space_before_pt?.exact);
     const hasSpaceAfter = isValidValue(hRule.space_after_pt?.exact);
-    if (hasSpaceBefore || hasSpaceAfter) {
-      const spacing = getOrCreateChildInPPr(xmlDoc, pPr, 'w:spacing');
-      if (hasSpaceBefore && hRule.space_before_pt?.exact != null) {
-        spacing.setAttribute('w:before', String(Math.round(hRule.space_before_pt.exact * 20)));
-      }
-      if (hasSpaceAfter && hRule.space_after_pt?.exact != null) {
-        spacing.setAttribute('w:after', String(Math.round(hRule.space_after_pt.exact * 20)));
-      }
-    }
+    const hasPageBreak =
+      hRule.page_break_before?.exact === true || hRule.page_break_before?.exact === false;
 
-    if (hRule.page_break_before?.exact === true) {
-      if (!isPrecededByBreakOrStart(p, pIdx, directBodyParagraphs)) {
+    if (hasAlignment || hasSpaceBefore || hasSpaceAfter || hasPageBreak) {
+      const pPr = getOrCreateChild(xmlDoc, p, 'w:pPr');
+      ensurePPrFirst(p, pPr);
+
+      if (hasAlignment) {
+        const jc = getOrCreateChildInPPr(xmlDoc, pPr, 'w:jc');
+        jc.setAttribute('w:val', toOoxmlJc(hRule.alignment!.allowed![0]));
+      }
+
+      if (hasSpaceBefore || hasSpaceAfter) {
+        const spacing = getOrCreateChildInPPr(xmlDoc, pPr, 'w:spacing');
+        if (hasSpaceBefore && hRule.space_before_pt?.exact != null) {
+          spacing.setAttribute('w:before', String(Math.round(hRule.space_before_pt.exact * 20)));
+        }
+        if (hasSpaceAfter && hRule.space_after_pt?.exact != null) {
+          spacing.setAttribute('w:after', String(Math.round(hRule.space_after_pt.exact * 20)));
+        }
+      }
+
+      if (hRule.page_break_before?.exact === true) {
+        if (!isPrecededByBreakOrStart(p, pIdx, directBodyParagraphs)) {
+          const pb = getOrCreateChildInPPr(xmlDoc, pPr, 'w:pageBreakBefore');
+          pb.removeAttribute('w:val');
+        }
+      } else if (hRule.page_break_before?.exact === false) {
+        // Explicitly override any inherited style pageBreakBefore with w:val="0"
         const pb = getOrCreateChildInPPr(xmlDoc, pPr, 'w:pageBreakBefore');
-        pb.removeAttribute('w:val');
-      }
-    } else if (hRule.page_break_before?.exact === false) {
-      // Explicitly override any inherited style pageBreakBefore with w:val="0"
-      const pb = getOrCreateChildInPPr(xmlDoc, pPr, 'w:pageBreakBefore');
-      pb.setAttribute('w:val', '0');
+        pb.setAttribute('w:val', '0');
 
-      // Strip manual <w:br w:type="page"/> from preceding empty spacer paragraphs and the
-      // immediately preceding content paragraph (without touching a protected cover boundary)
-      for (let prevIdx = pIdx - 1; prevIdx >= 0; prevIdx--) {
-        if (coverEndIdx > 0 && prevIdx < coverEndIdx) break;
-        const prevP = directBodyParagraphs[prevIdx];
-        if (!prevP) break;
+        // Strip manual <w:br w:type="page"/> from preceding empty spacer paragraphs and the
+        // immediately preceding content paragraph (without touching a protected cover boundary)
+        for (let prevIdx = pIdx - 1; prevIdx >= 0; prevIdx--) {
+          if (coverEndIdx > 0 && prevIdx < coverEndIdx) break;
+          const prevP = directBodyParagraphs[prevIdx];
+          if (!prevP) break;
 
-        const brs = Array.from(prevP.getElementsByTagName('w:br'));
-        brs.forEach((br) => {
-          if (br.getAttribute('w:type') === 'page' && br.parentNode) {
-            br.parentNode.removeChild(br);
+          const brs = Array.from(prevP.getElementsByTagName('w:br'));
+          brs.forEach((br) => {
+            if (br.getAttribute('w:type') === 'page' && br.parentNode) {
+              br.parentNode.removeChild(br);
+            }
+          });
+
+          const prevHasContent =
+            isFigureParagraphElement(prevP) || getParagraphVisibleText(prevP).length > 0;
+          if (prevHasContent) {
+            break;
           }
-        });
-
-        const prevHasContent =
-          isFigureParagraphElement(prevP) || getParagraphVisibleText(prevP).length > 0;
-        if (prevHasContent) {
-          break;
         }
       }
     }
@@ -1141,18 +1177,21 @@ export async function autoFixDocxWithRules(
       isInstructionOrSentence,
     });
 
-    if (detectedHeadingLevel === 1 && rules.heading_system?.levels?.level_1) {
-      headingsFixedCount++;
-      applyHeadingFormatting(p, pIdx, runs, pInheritedFont, 'level_1');
-    } else if (detectedHeadingLevel === 2 && rules.heading_system?.levels?.level_2) {
-      headingsFixedCount++;
-      applyHeadingFormatting(p, pIdx, runs, pInheritedFont, 'level_2');
-    } else if (detectedHeadingLevel === 3 && rules.heading_system?.levels?.level_3) {
-      headingsFixedCount++;
-      applyHeadingFormatting(p, pIdx, runs, pInheritedFont, 'level_3');
-    } else if (detectedHeadingLevel === 4 && rules.heading_system?.levels?.level_4) {
-      headingsFixedCount++;
-      applyHeadingFormatting(p, pIdx, runs, pInheritedFont, 'level_4');
+    if (detectedHeadingLevel >= 1 && detectedHeadingLevel <= 4) {
+      const levelKey = `level_${detectedHeadingLevel}` as
+        | 'level_1'
+        | 'level_2'
+        | 'level_3'
+        | 'level_4';
+      const hRule = rules.heading_system?.levels?.[levelKey];
+      if (hasActiveHeadingRuleFields(hRule)) {
+        headingsFixedCount++;
+        applyHeadingFormatting(p, pIdx, runs, pInheritedFont, levelKey);
+      } else if (primaryFont) {
+        runs.forEach((r) => {
+          if (!isProtectedRun(r)) enforceRunFontIfDisallowed(r, pInheritedFont);
+        });
+      }
     } else if (isCaption) {
       const formatRule = isTableCaption
         ? rules.visual_elements?.tables
@@ -1162,17 +1201,21 @@ export async function autoFixDocxWithRules(
           ? formatRule.caption_font_size_pt.exact
           : null;
       const captionSizeHalfPt = captionSizePt !== null ? Math.round(captionSizePt * 2) : null;
+      const hasCaptionLabelBold =
+        formatRule?.label_bold?.exact !== null && formatRule?.label_bold?.exact !== undefined;
 
       runs.forEach((r) => {
         if (isProtectedRun(r)) return;
         enforceRunFontIfDisallowed(r, pInheritedFont);
-        if (captionSizeHalfPt !== null || formatRule?.label_bold?.exact !== undefined) {
+        if (captionSizeHalfPt !== null || hasCaptionLabelBold) {
           const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
           ensureRPrFirst(r, rPr);
           if (captionSizeHalfPt !== null) {
             applySizeHalfPt(xmlDoc, rPr, captionSizeHalfPt);
           }
-          applyBooleanRPrToggle(xmlDoc, rPr, 'w:b', formatRule?.label_bold?.exact);
+          if (hasCaptionLabelBold) {
+            applyBooleanRPrToggle(xmlDoc, rPr, 'w:b', formatRule?.label_bold?.exact);
+          }
         }
       });
     } else {
@@ -1229,53 +1272,70 @@ export async function autoFixDocxWithRules(
           }
         }
 
+        const hasBqItalic =
+          bqRule?.italic?.exact !== null && bqRule?.italic?.exact !== undefined;
         runs.forEach((r) => {
           if (isProtectedRun(r)) return;
           enforceRunFontIfDisallowed(r, pInheritedFont);
-          if (bqSizeHalfPt !== null || bqRule?.italic?.exact !== undefined) {
+          if (bqSizeHalfPt !== null || hasBqItalic) {
             const rPr = getOrCreateChild(xmlDoc, r, 'w:rPr');
             ensureRPrFirst(r, rPr);
             if (bqSizeHalfPt !== null) {
               applySizeHalfPt(xmlDoc, rPr, bqSizeHalfPt);
             }
-            applyBooleanRPrToggle(xmlDoc, rPr, 'w:i', bqRule?.italic?.exact);
+            if (hasBqItalic) {
+              applyBooleanRPrToggle(xmlDoc, rPr, 'w:i', bqRule?.italic?.exact);
+            }
           }
         });
         return;
       }
 
-      // Standard Body Paragraphs
+      // Standard Body Paragraphs — skip completely when no body typography rule is active
+      if (!hasAnyBodyTypographyTarget) {
+        return;
+      }
+
       bodyParagraphsFixedCount++;
-      const pPr = getOrCreateChild(xmlDoc, p, 'w:pPr');
-      ensurePPrFirst(p, pPr);
+      const hasBodyPPrTarget =
+        targetBodyAlign !== null ||
+        targetLineTwips !== null ||
+        targetSpaceBeforeTwips !== null ||
+        targetSpaceAfterTwips !== null ||
+        (!isNumberedOrBulletList && hangingCm <= 0.05 && targetFirstLineTwips !== null);
 
-      if (targetBodyAlign !== null) {
-        const targetJcVal = toOoxmlJc(targetBodyAlign);
-        if (targetJcVal === 'both' && pText.length < 45 && !endsWithSentenceStop) {
-          // Keep short non-sentence lines from stretching across page width
-        } else {
-          const jc = getOrCreateChildInPPr(xmlDoc, pPr, 'w:jc');
-          jc.setAttribute('w:val', targetJcVal);
-        }
-      }
+      if (hasBodyPPrTarget) {
+        const pPr = getOrCreateChild(xmlDoc, p, 'w:pPr');
+        ensurePPrFirst(p, pPr);
 
-      if (targetLineTwips !== null || targetSpaceBeforeTwips !== null || targetSpaceAfterTwips !== null) {
-        const spacing = getOrCreateChildInPPr(xmlDoc, pPr, 'w:spacing');
-        if (targetLineTwips !== null) {
-          spacing.setAttribute('w:line', String(targetLineTwips));
-          spacing.setAttribute('w:lineRule', 'auto');
+        if (targetBodyAlign !== null) {
+          const targetJcVal = toOoxmlJc(targetBodyAlign);
+          if (targetJcVal === 'both' && pText.length < 45 && !endsWithSentenceStop) {
+            // Keep short non-sentence lines from stretching across page width
+          } else {
+            const jc = getOrCreateChildInPPr(xmlDoc, pPr, 'w:jc');
+            jc.setAttribute('w:val', targetJcVal);
+          }
         }
-        if (targetSpaceBeforeTwips !== null) {
-          spacing.setAttribute('w:before', String(targetSpaceBeforeTwips));
-        }
-        if (targetSpaceAfterTwips !== null) {
-          spacing.setAttribute('w:after', String(targetSpaceAfterTwips));
-        }
-      }
 
-      if (!isNumberedOrBulletList && hangingCm <= 0.05 && targetFirstLineTwips !== null) {
-        const ind = getOrCreateChildInPPr(xmlDoc, pPr, 'w:ind');
-        ind.setAttribute('w:firstLine', String(Math.max(0, targetFirstLineTwips)));
+        if (targetLineTwips !== null || targetSpaceBeforeTwips !== null || targetSpaceAfterTwips !== null) {
+          const spacing = getOrCreateChildInPPr(xmlDoc, pPr, 'w:spacing');
+          if (targetLineTwips !== null) {
+            spacing.setAttribute('w:line', String(targetLineTwips));
+            spacing.setAttribute('w:lineRule', 'auto');
+          }
+          if (targetSpaceBeforeTwips !== null) {
+            spacing.setAttribute('w:before', String(targetSpaceBeforeTwips));
+          }
+          if (targetSpaceAfterTwips !== null) {
+            spacing.setAttribute('w:after', String(targetSpaceAfterTwips));
+          }
+        }
+
+        if (!isNumberedOrBulletList && hangingCm <= 0.05 && targetFirstLineTwips !== null) {
+          const ind = getOrCreateChildInPPr(xmlDoc, pPr, 'w:ind');
+          ind.setAttribute('w:firstLine', String(Math.max(0, targetFirstLineTwips)));
+        }
       }
 
       runs.forEach((r) => {

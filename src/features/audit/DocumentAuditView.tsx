@@ -7,6 +7,7 @@ import {
   Check,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Wrench,
   ChevronDown,
   AlertCircle,
@@ -21,10 +22,17 @@ import {
   DetectedHeadingInfo,
   DetectedValueListItem,
   HeadingLevelDetail,
+  IssueSeverity,
   RuleExactMinMax,
   ValueCountItem,
 } from '../../types/document';
 import { AuditService } from '../../services/auditService';
+import {
+  FixTargetKey,
+  canAutoFixIssue,
+  getCanonicalSlotKeyForIssue,
+  resolveFixTargetKeysForIssue,
+} from '../../core/autofixer/issueFixMapper';
 import {
   evaluateNumericRule,
   isPageNumStyleAllowed,
@@ -43,6 +51,7 @@ import {
   DocumentUploadArea,
   AuditTabsNav,
   AuditIssuesList,
+  IssueCardFixAction,
   MetricsComparison,
   ComparisonMetricRow,
   CATEGORY_LABELS,
@@ -525,6 +534,24 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
   const activeFileDetails = isViewingFixed ? store.fixedFileDetails : store.fileDetails;
   const activeDocumentText = isViewingFixed ? store.fixedDocumentText : store.documentText;
 
+  const originalAnalysisState: DocumentAnalysisState = useMemo(() => {
+    return {
+      fileInfo: store.fileDetails || { name: store.fileName || 'belge.docx' },
+      extractedText: store.documentText,
+    };
+  }, [store.fileDetails, store.documentText, store.fileName]);
+
+  const originalAuditReport: AuditReportResult = useMemo(() => {
+    if (!hasFile || !compiledRules) {
+      return {
+        timestamp: new Date().toISOString(),
+        issues: [],
+        summaryStats: { critical: 0, warning: 0, info: 0, success: 0, total: 0 },
+      };
+    }
+    return AuditService.computeAuditReport(originalAnalysisState, compiledRules);
+  }, [originalAnalysisState, compiledRules, hasFile]);
+
   const analysisState: DocumentAnalysisState = useMemo(() => {
     return {
       fileInfo: activeFileDetails || { name: store.fileName || 'belge.docx' },
@@ -533,6 +560,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
   }, [activeFileDetails, activeDocumentText, store.fileName]);
 
   const auditReport: AuditReportResult = useMemo(() => {
+    if (!isViewingFixed) return originalAuditReport;
     if (!hasFile || !compiledRules) {
       return {
         timestamp: new Date().toISOString(),
@@ -541,7 +569,95 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
       };
     }
     return AuditService.computeAuditReport(analysisState, compiledRules);
-  }, [analysisState, compiledRules, hasFile]);
+  }, [isViewingFixed, originalAuditReport, analysisState, compiledRules, hasFile]);
+
+  const { issueActions, pinnedOriginalSeverities, remainingFixableCount } = useMemo(() => {
+    const actions: Record<string, IssueCardFixAction> = {};
+    const pinnedSeverities: Record<string, IssueSeverity> = {};
+
+    if (!compiledRules || !hasFile) {
+      return {
+        issueActions: actions,
+        pinnedOriginalSeverities: pinnedSeverities,
+        remainingFixableCount: 0,
+      };
+    }
+
+    const appliedFixSet = new Set<FixTargetKey>(store.appliedFixKeys);
+
+    // Index original issues by canonical slot key so fixed issues preserve undo affordance and filter pinning
+    const originalBySlot = new Map<FixTargetKey, AuditReportResult['issues'][number]>();
+    for (const origIssue of originalAuditReport.issues) {
+      const origSlot = getCanonicalSlotKeyForIssue(origIssue.id);
+      if (!origSlot) continue;
+      const existing = originalBySlot.get(origSlot);
+      if (!existing || (existing.severity === 'success' && origIssue.severity !== 'success')) {
+        originalBySlot.set(origSlot, origIssue);
+      }
+    }
+
+    for (const issue of auditReport.issues) {
+      const targetKeys = resolveFixTargetKeysForIssue(issue.id, compiledRules, store.fileDetails);
+      const slotKey = getCanonicalSlotKeyForIssue(issue.id);
+      const origIssue = slotKey ? originalBySlot.get(slotKey) : undefined;
+      const origWasAutoFixable = Boolean(
+        origIssue && canAutoFixIssue(origIssue, store.fileDetails, compiledRules)
+      );
+      const isApplied = targetKeys.length > 0 && targetKeys.every((k) => appliedFixSet.has(k));
+
+      if (isApplied && origWasAutoFixable && origIssue) {
+        actions[issue.id] = {
+          mode: 'undo',
+          isPending: store.pendingFixTarget === issue.id,
+          disabled: store.isFixing,
+          onTrigger: () => {
+            if (!compiledRules) return;
+            store.clearError();
+            void store.handleUndoSingleIssue(issue.id, compiledRules).catch(() => {});
+          },
+        };
+        pinnedSeverities[issue.id] = origIssue.severity;
+      } else if (canAutoFixIssue(issue, store.fileDetails, compiledRules) && !isApplied) {
+        actions[issue.id] = {
+          mode: 'fix',
+          isPending: store.pendingFixTarget === issue.id,
+          disabled: store.isFixing,
+          onTrigger: () => {
+            if (!compiledRules) return;
+            store.clearError();
+            void store.handleFixSingleIssue(issue.id, compiledRules).catch(() => {});
+          },
+        };
+      }
+    }
+
+    let remaining = 0;
+    for (const origIssue of originalAuditReport.issues) {
+      if (!canAutoFixIssue(origIssue, store.fileDetails, compiledRules)) continue;
+      const keys = resolveFixTargetKeysForIssue(origIssue.id, compiledRules, store.fileDetails);
+      if (keys.length > 0 && !keys.every((k) => appliedFixSet.has(k))) {
+        remaining += 1;
+      }
+    }
+
+    return {
+      issueActions: actions,
+      pinnedOriginalSeverities: pinnedSeverities,
+      remainingFixableCount: remaining,
+    };
+  }, [
+    compiledRules,
+    hasFile,
+    store.appliedFixKeys,
+    store.fileDetails,
+    store.pendingFixTarget,
+    store.isFixing,
+    store.clearError,
+    store.handleFixSingleIssue,
+    store.handleUndoSingleIssue,
+    originalAuditReport,
+    auditReport,
+  ]);
 
   const comparisonMetrics: ComparisonMetricRow[] = useMemo(() => {
     if (!activeFileDetails) return [];
@@ -1563,7 +1679,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
               </button>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center sm:justify-end gap-2 shrink-0">
               {!store.fixedDocxBlob ? (
                 <button
                   type="button"
@@ -1585,41 +1701,71 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                 </button>
               ) : (
                 <>
-                  {(store.isFixStale || store.appliedFixes.length > 0) && (
-                    <div className="flex items-center gap-2">
-                      {store.isFixStale && (
-                        <button
-                          type="button"
-                          onClick={triggerAutoFix}
-                          disabled={store.isFixing}
-                          className="flex-1 sm:flex-none h-10 sm:h-9 px-3 rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#161D2B] text-slate-700 dark:text-slate-200 hover:bg-[#F3F5F8] dark:hover:bg-[#1E2738] text-[13px] sm:text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                        >
-                          <RefreshCw className={`w-3.5 h-3.5 ${store.isFixing ? 'animate-spin' : ''}`} />
-                          <span>{store.isFixing ? 'Belge işleniyor...' : 'Yeniden Düzelt'}</span>
-                        </button>
-                      )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {store.isFixStale ? (
+                      <button
+                        type="button"
+                        onClick={triggerAutoFix}
+                        disabled={store.isFixing}
+                        className="flex-1 sm:flex-none h-10 sm:h-9 px-3 rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#161D2B] text-slate-700 dark:text-slate-200 hover:bg-[#F3F5F8] dark:hover:bg-[#1E2738] text-[13px] sm:text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${store.isFixing ? 'animate-spin' : ''}`} />
+                        <span>{store.isFixing ? 'Belge işleniyor...' : 'Yeniden Düzelt'}</span>
+                      </button>
+                    ) : remainingFixableCount > 0 ? (
+                      <button
+                        type="button"
+                        onClick={triggerAutoFix}
+                        disabled={store.isFixing || !compiledRules}
+                        className="flex-1 sm:flex-none h-10 sm:h-9 px-3 rounded-md border border-[#1E3A5F]/25 dark:border-[#3A6396]/50 bg-[#1E3A5F]/[0.06] hover:bg-[#1E3A5F]/[0.12] text-[#1E3A5F] dark:bg-[#284B7A]/20 dark:hover:bg-[#284B7A]/35 dark:text-[#9FC0E6] text-[13px] sm:text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      >
+                        {store.isFixing && store.pendingFixTarget === 'all' ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Belge işleniyor...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Wrench className="w-3.5 h-3.5" />
+                            <span>Kalanları Düzelt ({remainingFixableCount})</span>
+                          </>
+                        )}
+                      </button>
+                    ) : null}
 
-                      {store.appliedFixes.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => store.setShowAppliedFixesList((prev) => !prev)}
-                          className="flex-1 sm:flex-none h-10 sm:h-9 px-3 rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#161D2B] text-slate-600 dark:text-slate-300 hover:bg-[#F3F5F8] dark:hover:bg-[#1E2738] text-[13px] sm:text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                        >
-                          <span>{store.appliedFixes.length} işlem</span>
-                          <ChevronDown
-                            className={`w-3.5 h-3.5 transition-transform ${
-                              store.showAppliedFixesList ? 'rotate-180' : ''
-                            }`}
-                          />
-                        </button>
-                      )}
-                    </div>
-                  )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        store.clearError();
+                        store.handleUndoAllFixes();
+                      }}
+                      disabled={store.isFixing}
+                      className="flex-1 sm:flex-none h-10 sm:h-9 px-3 rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#161D2B] text-slate-600 dark:text-slate-300 hover:bg-[#F3F5F8] dark:hover:bg-[#1E2738] hover:text-slate-900 dark:hover:text-slate-100 text-[13px] sm:text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Tümünü Geri Al</span>
+                    </button>
+
+                    {store.appliedFixes.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => store.setShowAppliedFixesList((prev) => !prev)}
+                        className="flex-1 sm:flex-none h-10 sm:h-9 px-3 rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#161D2B] text-slate-600 dark:text-slate-300 hover:bg-[#F3F5F8] dark:hover:bg-[#1E2738] text-[13px] sm:text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                      >
+                        <span>{store.appliedFixes.length} işlem</span>
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 transition-transform ${
+                            store.showAppliedFixesList ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                    )}
+                  </div>
 
                   <button
                     type="button"
                     onClick={handleDownloadFixedDocx}
-                    className="w-full sm:w-auto h-11 sm:h-9 px-4 rounded-md bg-[#1E3A5F] hover:bg-[#162C49] text-white dark:bg-[#284B7A] dark:hover:bg-[#315A91] dark:text-white text-sm sm:text-xs font-semibold sm:font-medium inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                    className="w-full sm:w-auto h-11 sm:h-9 px-4 rounded-md bg-[#1E3A5F] hover:bg-[#162C49] text-white dark:bg-[#284B7A] dark:hover:bg-[#315A91] dark:text-white text-sm sm:text-xs font-semibold sm:font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
                   >
                     <Download className="w-4 h-4" />
                     <span>İndir (.docx)</span>
@@ -1736,6 +1882,8 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
               auditReport={auditReport}
               activeFilter={store.activeFilter}
               onFilterChange={store.setActiveFilter}
+              issueActions={issueActions}
+              pinnedOriginalSeverities={pinnedOriginalSeverities}
             />
           )}
 
