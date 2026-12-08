@@ -4,12 +4,63 @@ export const SCROLL_TARGET_SELECTOR =
 export const VIEWER_PAGE_GAP_PX = 14;
 export const VIEWER_CONTAINER_PADDING_PX = 16;
 export const ZOOM_ACTIVE_ATTR = 'data-formatiq-zoom-active';
+export const PAGINATED_READY_ATTR = 'data-formatiq-ready';
 
 const ZOOM_LAYOUT_STYLE_ATTR = 'data-formatiq-zoom-layout';
 
 export interface PageBaseDimensions {
   widthPx: number;
   heightPx: number;
+}
+
+export interface PageDimensionsPt {
+  widthPt: number;
+  heightPt: number;
+}
+
+const DEFAULT_PAGE_DIMENSIONS_PT: PageDimensionsPt = {
+  widthPt: 595.28,
+  heightPt: 841.89,
+};
+
+const PAPER_SIZE_DIMENSIONS_PT: Record<string, PageDimensionsPt> = {
+  a4: DEFAULT_PAGE_DIMENSIONS_PT,
+  letter: { widthPt: 612, heightPt: 792 },
+  'us letter': { widthPt: 612, heightPt: 792 },
+  legal: { widthPt: 612, heightPt: 1008 },
+  a5: { widthPt: 419.53, heightPt: 595.28 },
+  b5: { widthPt: 498.9, heightPt: 708.66 },
+};
+
+/**
+ * Resolve physical page dimensions in typographic points (`pt`) from OpenXML paper
+ * size & orientation hints, avoiding a duplicate WASM `getDocumentMetadata` pass.
+ */
+export function resolveHintPageDimensionsPt(
+  paperSize?: string,
+  orientation?: 'portrait' | 'landscape'
+): PageDimensionsPt {
+  const key = paperSize?.trim().toLowerCase().replace(/\s+/g, ' ') ?? '';
+  const base = PAPER_SIZE_DIMENSIONS_PT[key] ?? DEFAULT_PAGE_DIMENSIONS_PT;
+  if (orientation === 'landscape') {
+    return { widthPt: base.heightPt, heightPt: base.widthPt };
+  }
+  return { widthPt: base.widthPt, heightPt: base.heightPt };
+}
+
+/**
+ * Estimate document page count from parser word count (~275 words/page) for the
+ * loading badge without invoking a second WASM Worker metadata parse.
+ */
+export function estimatePageCountFromWords(totalWordCount?: number): number | null {
+  if (
+    typeof totalWordCount !== 'number' ||
+    !Number.isFinite(totalWordCount) ||
+    totalWordCount <= 0
+  ) {
+    return null;
+  }
+  return Math.max(1, Math.round(totalWordCount / 275));
 }
 
 // Cache unscaled base dimensions per `.page-box` element so animation/pinch frames perform 0 layout reads.
@@ -80,7 +131,9 @@ export function countActivePageBoxes(root: ParentNode | null): number {
  * Inject ShadowDOM CSS ensuring `#pagination-container` / `.page-container`
  * expands to `width: max-content` (while at least `100%`) with `safe center`,
  * constant unscaled gap (`14px`) & padding (`16px`), opaque white page surfaces,
- * and GPU layer promotion strictly limited to `[data-formatiq-zoom-active="true"]` pages.
+ * GPU layer promotion strictly limited to `[data-formatiq-zoom-active="true"]` pages
+ * (including during `[inert]` pagination), and post-pagination offscreen paint
+ * virtualization (`content-visibility: auto`) gated on `[data-formatiq-ready="true"]`.
  */
 export function ensureShadowZoomLayoutStyle(shadow: ShadowRoot | null): void {
   if (!shadow) return;
@@ -109,9 +162,10 @@ export function ensureShadowZoomLayoutStyle(shadow: ShadowRoot | null): void {
     '  transform-origin: top left !important;',
     '  background-color: #ffffff !important;',
     '}',
-    `.rdv-document-html:not([inert]) .page-box:not([${ZOOM_ACTIVE_ATTR}="true"]),`,
-    `.rdv-document-html:not([inert]) #pagination-container > [data-page-number]:not([${ZOOM_ACTIVE_ATTR}="true"]),`,
-    `.rdv-document-html:not([inert]) .page-container > [data-page-number]:not([${ZOOM_ACTIVE_ATTR}="true"]) {`,
+    // Prevent 100+ GPU layer allocations both during [inert] pagination and idle reading
+    `.rdv-document-html .page-box:not([${ZOOM_ACTIVE_ATTR}="true"]),`,
+    `.rdv-document-html #pagination-container > [data-page-number]:not([${ZOOM_ACTIVE_ATTR}="true"]),`,
+    `.rdv-document-html .page-container > [data-page-number]:not([${ZOOM_ACTIVE_ATTR}="true"]) {`,
     '  will-change: auto !important;',
     '}',
     `.rdv-document-html:not([inert]) .page-box[${ZOOM_ACTIVE_ATTR}="true"],`,
@@ -120,9 +174,65 @@ export function ensureShadowZoomLayoutStyle(shadow: ShadowRoot | null): void {
     '  will-change: transform !important;',
     '  backface-visibility: hidden;',
     '}',
+    // Post-pagination offscreen paint virtualization (never active while PaginatedDocument measures)
+    `.rdv-document-html:not([inert]) .rdv-document-body[${PAGINATED_READY_ATTR}="true"] .page-box:not([${ZOOM_ACTIVE_ATTR}="true"]),`,
+    `.rdv-document-html:not([inert]) .rdv-document-body[${PAGINATED_READY_ATTR}="true"] #pagination-container > [data-page-number]:not([${ZOOM_ACTIVE_ATTR}="true"]),`,
+    `.rdv-document-html:not([inert]) .rdv-document-body[${PAGINATED_READY_ATTR}="true"] .page-container > [data-page-number]:not([${ZOOM_ACTIVE_ATTR}="true"]) {`,
+    '  content-visibility: auto;',
+    '  contain: layout style paint;',
+    '}',
   ].join('\n');
 
   shadow.appendChild(styleEl);
+}
+
+function isDocumentBodyElement(node: ParentNode): node is HTMLElement {
+  const candidate = node as Partial<HTMLElement>;
+  if (typeof candidate.matches === 'function') {
+    try {
+      if (candidate.matches('.rdv-document-body')) return true;
+    } catch {
+      // Fall back to classList check on lightweight mocks
+    }
+  }
+  return Boolean(candidate.classList?.contains?.('rdv-document-body'));
+}
+
+/**
+ * Stamp or clear `data-formatiq-ready="true"` on the active `.rdv-document-body`
+ * so post-pagination offscreen paint virtualization only activates once Docxodus
+ * pagination and fragment normalization have completely finished.
+ */
+export function markPaginatedDocumentReady(
+  rootOrBody: ParentNode | null,
+  ready: boolean = true
+): void {
+  if (!rootOrBody) return;
+
+  let bodyEl: HTMLElement | null = null;
+  if (isDocumentBodyElement(rootOrBody)) {
+    bodyEl = rootOrBody;
+  } else {
+    const shadow = getPaginatedShadowRoot(rootOrBody);
+    const searchRoots: ParentNode[] = shadow ? [shadow, rootOrBody] : [rootOrBody];
+    for (const searchRoot of searchRoots) {
+      const candidate = searchRoot.querySelector?.<HTMLElement>(
+        '.rdv-document-html:not([inert]) .rdv-document-body'
+      );
+      if (candidate && !candidate.closest?.('[inert]')) {
+        bodyEl = candidate;
+        break;
+      }
+    }
+  }
+
+  if (!bodyEl) return;
+
+  if (ready) {
+    bodyEl.setAttribute?.(PAGINATED_READY_ATTR, 'true');
+  } else {
+    bodyEl.removeAttribute?.(PAGINATED_READY_ATTR);
+  }
 }
 
 const PT_TO_PX = 96 / 72;
@@ -607,4 +717,96 @@ export function patchElementScrollIntoView(
       behavior,
     });
   };
+}
+
+/**
+ * Lazily patch `scrollIntoView` on the single `#id` / `[name]` target of a clicked
+ * internal hash link (`a[href^="#"]`) in O(1) during capture phase, right before
+ * `PaginatedDocument`'s bubble handler invokes `scrollIntoView`. Performs zero DOM
+ * queries for all non-anchor clicks.
+ */
+export function patchHashTargetOnClick(
+  eventTarget: EventTarget | null,
+  searchRoot: ParentNode | null,
+  getPagesContainer: () => HTMLElement | null,
+  patchedSet: WeakSet<Element>
+): boolean {
+  if (!eventTarget || !searchRoot) return false;
+  const candidateEl = eventTarget as Partial<Element>;
+  if (typeof candidateEl.closest !== 'function') return false;
+
+  const anchor = candidateEl.closest('a[href^="#"]');
+  if (!anchor) return false;
+
+  const href = anchor.getAttribute?.('href');
+  if (!href || !href.startsWith('#')) return false;
+
+  const rawId = href.slice(1);
+  if (!rawId) return false;
+
+  let decodedId: string | null = null;
+  try {
+    const decoded = decodeURIComponent(rawId);
+    if (decoded && decoded !== rawId) {
+      decodedId = decoded;
+    }
+  } catch {
+    // Malformed percent-encoding in hash: use rawId as-is
+  }
+
+  const candidateIds = decodedId ? [rawId, decodedId] : [rawId];
+  let targetEl: HTMLElement | null = null;
+
+  // Fast O(1) CSS selector lookup when CSS.escape is available
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    for (const id of candidateIds) {
+      const escaped = CSS.escape(id);
+      const selector = `#${escaped}, [name="${escaped}"]`;
+      try {
+        if (typeof searchRoot.querySelectorAll === 'function') {
+          const matches = Array.from(searchRoot.querySelectorAll<HTMLElement>(selector) ?? []);
+          const activeMatch = matches.find((el) => !el.closest?.('[inert]'));
+          if (activeMatch) {
+            targetEl = activeMatch;
+            break;
+          }
+        } else if (typeof searchRoot.querySelector === 'function') {
+          const match = searchRoot.querySelector<HTMLElement>(selector);
+          if (match && !match.closest?.('[inert]')) {
+            targetEl = match;
+            break;
+          }
+        }
+      } catch {
+        // Fall through to safe attribute match scan
+      }
+    }
+  }
+
+  // Safe attribute match fallback (handles environments without CSS.escape or exotic IDs)
+  if (!targetEl && typeof searchRoot.querySelectorAll === 'function') {
+    let decodedMatch: HTMLElement | null = null;
+    const allTargets = Array.from(searchRoot.querySelectorAll<HTMLElement>('[id], [name]') ?? []);
+    for (const el of allTargets) {
+      if (el.closest?.('[inert]')) continue;
+      const elId =
+        typeof el.id === 'string' && el.id.length > 0 ? el.id : el.getAttribute?.('id') ?? '';
+      const elName = el.getAttribute?.('name') ?? '';
+      if (elId === rawId || elName === rawId) {
+        targetEl = el;
+        break;
+      }
+      if (!decodedMatch && decodedId && (elId === decodedId || elName === decodedId)) {
+        decodedMatch = el;
+      }
+    }
+    if (!targetEl) {
+      targetEl = decodedMatch;
+    }
+  }
+
+  if (!targetEl) return false;
+
+  patchElementScrollIntoView(targetEl, getPagesContainer, patchedSet);
+  return true;
 }

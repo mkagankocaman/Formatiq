@@ -56,7 +56,7 @@ export interface DocxPreviewProviderProps {
  */
 export const DocxPreviewProvider: React.FC<DocxPreviewProviderProps> = ({
   children,
-  warmup = false,
+  warmup = true,
 }) => {
   const hasParentProvider = useContext(HasSharedDocxodusProviderContext);
   const wasmBasePath = useMemo(() => resolveDocxodusWasmBasePath(), []);

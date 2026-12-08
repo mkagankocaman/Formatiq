@@ -15,15 +15,18 @@ import {
 import { ViewerToolbar } from './ViewerToolbar';
 import { DEFAULT_ZOOM_PERCENT, useSmoothZoom } from './useSmoothZoom';
 import {
+  type PageDimensionsPt,
   type ProgrammaticPageLock,
-  SCROLL_TARGET_SELECTOR,
   VIEWER_CONTAINER_PADDING_PX,
   VIEWER_PAGE_GAP_PX,
   applyGeometricPageScale,
   ensureShadowZoomLayoutStyle,
+  estimatePageCountFromWords,
   findFirstPageElement,
   getPaginatedShadowRoot,
-  patchElementScrollIntoView,
+  markPaginatedDocumentReady,
+  patchHashTargetOnClick,
+  resolveHintPageDimensionsPt,
   scrollToPageNumber,
   shouldAcceptVisiblePage,
 } from './viewerDomUtils';
@@ -31,15 +34,20 @@ import {
 const DOCX_MIME =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const PT_TO_PX = 96 / 72;
-const DEFAULT_PAGE_WIDTH_PT = 595.28; // A4 width in pt
-const DEFAULT_PAGE_HEIGHT_PT = 841.89; // A4 height in pt
 const TOOLBAR_HEIGHT = 48; // Matches ViewerToolbar h-12
 const MIN_VIEWER_HEIGHT = 360;
 const MIN_PAGES_VERTICAL_PADDING = 2 * VIEWER_CONTAINER_PADDING_PX;
 const PAGE_GAP_PX = VIEWER_PAGE_GAP_PX;
 const PROGRAMMATIC_PAGE_LOCK_MS = 700;
+const MAX_SHADOW_STYLE_CHECK_FRAMES = 12;
 
 const MemoizedPaginatedDocument = React.memo(PaginatedDocument);
+
+export interface DocumentPreviewHint {
+  paperSize?: string;
+  orientation?: 'portrait' | 'landscape';
+  totalWordCount?: number;
+}
 
 export interface DocxDocumentViewerProps {
   fileOrUrlOrBuffer: File | Blob | string | ArrayBuffer;
@@ -48,11 +56,7 @@ export interface DocxDocumentViewerProps {
   onDownloadDocx?: () => void;
   isActive?: boolean;
   warmup?: boolean;
-}
-
-interface PageDimensionsPt {
-  widthPt: number;
-  heightPt: number;
+  documentHint?: DocumentPreviewHint;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -106,6 +110,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
   onDownloadDocx,
   isActive = true,
   warmup = false,
+  documentHint,
   wasmBasePath,
 }) => {
   const runtime = useDocxodusRuntime({
@@ -119,11 +124,9 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
   const [pagesEl, setPagesEl] = useState<HTMLDivElement | null>(null);
 
   const page1Ref = useRef<HTMLElement | null>(null);
-  const observedShadowRootRef = useRef<ShadowRoot | null>(null);
-  const shadowObserverRef = useRef<MutationObserver | null>(null);
-  const shadowClickCleanupRef = useRef<(() => void) | null>(null);
+  const docBodyRef = useRef<HTMLElement | null>(null);
+  const docBodyClickCleanupRef = useRef<(() => void) | null>(null);
   const pageResizeObserverRef = useRef<ResizeObserver | null>(null);
-  const syncDomEnhancementsRef = useRef<() => void>(() => {});
   const patchedElementsRef = useRef<WeakSet<Element>>(new WeakSet());
 
   const savedScrollTopRef = useRef(0);
@@ -146,11 +149,14 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
   const [isConverting, setIsConverting] = useState<boolean>(false);
   const [isPaginatedReady, setIsPaginatedReady] = useState<boolean>(false);
   const [showOverlay, setShowOverlay] = useState<boolean>(true);
-  const [estimatedPageCount, setEstimatedPageCount] = useState<number | null>(null);
-  const [pageDimensions, setPageDimensions] = useState<PageDimensionsPt>({
-    widthPt: DEFAULT_PAGE_WIDTH_PT,
-    heightPt: DEFAULT_PAGE_HEIGHT_PT,
-  });
+  const [pageDimensions, setPageDimensions] = useState<PageDimensionsPt>(() =>
+    resolveHintPageDimensionsPt(documentHint?.paperSize, documentHint?.orientation)
+  );
+
+  const estimatedPageCount = useMemo(
+    () => estimatePageCountFromWords(documentHint?.totalWordCount),
+    [documentHint?.totalWordCount]
+  );
 
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [totalPages, setTotalPages] = useState<number>(0);
@@ -288,15 +294,27 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
     setLoadError('Geçersiz belge biçimi.');
   }, [fileOrUrlOrBuffer, fileName]);
 
+  // Keep pre-pagination page dimensions synced with parser hints (paperSize/orientation)
+  useEffect(() => {
+    if (isPaginatedReady) return;
+    const next = resolveHintPageDimensionsPt(documentHint?.paperSize, documentHint?.orientation);
+    setPageDimensions((prev) =>
+      prev.widthPt === next.widthPt && prev.heightPt === next.heightPt ? prev : next
+    );
+  }, [documentHint?.orientation, documentHint?.paperSize, isPaginatedReady]);
+
   // Reset pagination state whenever the resolved File changes
   useEffect(() => {
     clearProgrammaticPageLock();
+    markPaginatedDocumentReady(docBodyRef.current ?? wrapperRef.current, false);
+    pageResizeObserverRef.current?.disconnect();
+    pageResizeObserverRef.current = null;
+    page1Ref.current = null;
     setHtml(null);
     isPaginatedReadyRef.current = false;
     totalPagesRef.current = 0;
     setIsPaginatedReady(false);
     setShowOverlay(true);
-    setEstimatedPageCount(null);
     setTotalPages(0);
     setCurrentPage(1);
     setConversionError(null);
@@ -307,39 +325,13 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
     savedScrollRatioRef.current = null;
   }, [clearProgrammaticPageLock, resolvedFile, setZoomImmediate]);
 
-  // Convert document & fetch metadata when runtime is ready, cancelling stale requests
+  // Convert document as the single WASM Worker call (no redundant getDocumentMetadata pass)
   useEffect(() => {
     if (!runtime.isReady || !resolvedFile) return;
 
     const reqId = ++requestIdRef.current;
     setIsConverting(true);
     setConversionError(null);
-
-    // Progressive metadata for accurate A4/Letter dimensions and estimated page count
-    runtime
-      .getDocumentMetadata(resolvedFile)
-      .then((meta) => {
-        if (reqId !== requestIdRef.current) return;
-        const firstSection = meta.sections?.[0];
-        if (
-          firstSection &&
-          Number.isFinite(firstSection.pageWidthPt) &&
-          firstSection.pageWidthPt > 0 &&
-          Number.isFinite(firstSection.pageHeightPt) &&
-          firstSection.pageHeightPt > 0
-        ) {
-          setPageDimensions({
-            widthPt: firstSection.pageWidthPt,
-            heightPt: firstSection.pageHeightPt,
-          });
-        }
-        if (Number.isFinite(meta.estimatedPageCount) && meta.estimatedPageCount > 0) {
-          setEstimatedPageCount(meta.estimatedPageCount);
-        }
-      })
-      .catch(() => {
-        // Metadata is progressive enhancement; conversion proceeds with A4 defaults
-      });
 
     runtime
       .convertToHtml(resolvedFile, {
@@ -369,7 +361,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
         requestIdRef.current += 1;
       }
     };
-  }, [resolvedFile, runtime.convertToHtml, runtime.getDocumentMetadata, runtime.isReady]);
+  }, [resolvedFile, runtime.convertToHtml, runtime.isReady]);
 
   // Fade loading overlay out smoothly in 180ms after pagination finishes
   useEffect(() => {
@@ -438,60 +430,13 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
     );
   }, [getPagesContainer, isActive, isFullscreen]);
 
-  // Patch scrollIntoView on page & footnote anchor targets so internal links never scroll <main>
-  const patchScrollTargets = useCallback(() => {
+  const measureSinglePageHeightRef = useRef(measureSinglePageHeight);
+  measureSinglePageHeightRef.current = measureSinglePageHeight;
+
+  // Observe active page 1 for size changes once pagination has completed
+  const attachPage1ResizeObserver = useCallback(() => {
     const root = wrapperRef.current;
     if (!root) return;
-
-    const shadow = getPaginatedShadowRoot(root);
-    const searchRoots: ParentNode[] = shadow ? [shadow, root] : [root];
-
-    for (const searchRoot of searchRoots) {
-      searchRoot
-        .querySelectorAll<HTMLElement>(SCROLL_TARGET_SELECTOR)
-        .forEach((el) => {
-          patchElementScrollIntoView(el, getPagesContainer, patchedElementsRef.current);
-        });
-    }
-  }, [getPagesContainer]);
-
-  const attachShadowObserverIfReady = useCallback(() => {
-    const root = wrapperRef.current;
-    if (!root) return;
-
-    const shadow = getPaginatedShadowRoot(root);
-    if (shadow) {
-      ensureShadowZoomLayoutStyle(shadow);
-    }
-    if (shadow && shadow !== observedShadowRootRef.current) {
-      shadowObserverRef.current?.disconnect();
-      shadowClickCleanupRef.current?.();
-      observedShadowRootRef.current = shadow;
-
-      const shadowObserver = new MutationObserver(() => {
-        syncDomEnhancementsRef.current();
-      });
-      shadowObserver.observe(shadow, { childList: true, subtree: true });
-      shadowObserverRef.current = shadowObserver;
-
-      // Patch footnote/anchor targets synchronously before PaginatedDocument's bubble handler scrolls them
-      const handleShadowClick = () => {
-        patchScrollTargets();
-      };
-      shadow.addEventListener('click', handleShadowClick, true);
-      shadowClickCleanupRef.current = () => {
-        shadow.removeEventListener('click', handleShadowClick, true);
-      };
-    }
-  }, [patchScrollTargets]);
-
-  const syncDomEnhancements = useCallback(() => {
-    const root = wrapperRef.current;
-    if (!root) return;
-
-    attachShadowObserverIfReady();
-    applyGeometricPageScale(root, effectiveScaleRef.current);
-    patchScrollTargets();
 
     const page1 = findFirstPageElement(root);
     if (page1 && page1 !== page1Ref.current) {
@@ -499,19 +444,78 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
       page1Ref.current = page1;
       if (typeof ResizeObserver !== 'undefined') {
         const observer = new ResizeObserver(() => {
-          measureSinglePageHeight();
+          measureSinglePageHeightRef.current();
         });
         observer.observe(page1);
         pageResizeObserverRef.current = observer;
       }
     }
+  }, []);
 
-    measureSinglePageHeight();
-  }, [attachShadowObserverIfReady, measureSinglePageHeight, patchScrollTargets]);
-
+  // Inject shadow stylesheet as soon as PaginatedDocument attaches its shadowRoot
+  // (bounded rAF check, zero MutationObservers) so [inert] pages never allocate GPU layers
   useEffect(() => {
-    syncDomEnhancementsRef.current = syncDomEnhancements;
-  }, [syncDomEnhancements]);
+    if (!html) return;
+
+    let cancelled = false;
+    let rafId: number | null = null;
+    let attempts = 0;
+
+    const injectShadowStyleOnceReady = () => {
+      if (cancelled) return;
+      const shadow = getPaginatedShadowRoot(wrapperRef.current);
+      if (shadow) {
+        ensureShadowZoomLayoutStyle(shadow);
+        return;
+      }
+      attempts += 1;
+      if (attempts < MAX_SHADOW_STYLE_CHECK_FRAMES) {
+        rafId = requestAnimationFrame(injectShadowStyleOnceReady);
+      }
+    };
+
+    injectShadowStyleOnceReady();
+
+    return () => {
+      cancelled = true;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+      }
+    };
+  }, [html]);
+
+  // Attach a single O(1) capture-phase click listener on the active `.rdv-document-body`
+  // so internal hash links patch `scrollIntoView` lazily right before Docxodus scrolls
+  const handlePaginatedRootChange = useCallback(
+    (docBody: HTMLElement | null) => {
+      docBodyClickCleanupRef.current?.();
+      docBodyClickCleanupRef.current = null;
+      docBodyRef.current = docBody;
+
+      if (!docBody) return;
+
+      const rootNode = typeof docBody.getRootNode === 'function' ? docBody.getRootNode() : null;
+      const shadow =
+        (rootNode && 'host' in rootNode ? (rootNode as ShadowRoot) : null) ??
+        getPaginatedShadowRoot(wrapperRef.current);
+      ensureShadowZoomLayoutStyle(shadow);
+
+      const handleDocBodyClick = (e: Event) => {
+        patchHashTargetOnClick(
+          e.target,
+          docBody,
+          getPagesContainer,
+          patchedElementsRef.current
+        );
+      };
+
+      docBody.addEventListener('click', handleDocBodyClick, true);
+      docBodyClickCleanupRef.current = () => {
+        docBody.removeEventListener('click', handleDocBodyClick, true);
+      };
+    },
+    [getPagesContainer]
+  );
 
   // Re-measure locked 1-page height when fitScale/effectiveScale changes at 100% zoom
   useEffect(() => {
@@ -525,20 +529,10 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
     measureSinglePageHeight();
   }, [effectiveScale, isFullscreen, isPaginatedReady, measureSinglePageHeight]);
 
-  // Observe wrapper width, DOM mutations, and capture-phase events for anchor scroll locking
+  // Observe wrapper width changes and clean up observers/listeners on unmount
   useEffect(() => {
     const root = wrapperRef.current;
     if (!root) return;
-
-    const syncScrollTargetsBeforeAction = () => {
-      attachShadowObserverIfReady();
-      patchScrollTargets();
-    };
-
-    root.addEventListener('pointerdown', syncScrollTargetsBeforeAction, true);
-    root.addEventListener('click', syncScrollTargetsBeforeAction, true);
-    root.addEventListener('change', syncScrollTargetsBeforeAction, true);
-    root.addEventListener('keydown', syncScrollTargetsBeforeAction, true);
 
     const updateWidth = () => {
       const width = Math.round(root.getBoundingClientRect().width);
@@ -551,17 +545,12 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
           setMeasuredHeight(null);
         }
       }
-      measureSinglePageHeight();
+      if (isPaginatedReadyRef.current) {
+        measureSinglePageHeightRef.current();
+      }
     };
 
     updateWidth();
-    syncDomEnhancements();
-
-    const rootObserver = new MutationObserver(() => {
-      attachShadowObserverIfReady();
-      syncDomEnhancements();
-    });
-    rootObserver.observe(root, { childList: true, subtree: true });
 
     let containerObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
@@ -572,22 +561,15 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
     }
 
     return () => {
-      root.removeEventListener('pointerdown', syncScrollTargetsBeforeAction, true);
-      root.removeEventListener('click', syncScrollTargetsBeforeAction, true);
-      root.removeEventListener('change', syncScrollTargetsBeforeAction, true);
-      root.removeEventListener('keydown', syncScrollTargetsBeforeAction, true);
-      rootObserver.disconnect();
-      shadowObserverRef.current?.disconnect();
-      shadowObserverRef.current = null;
-      shadowClickCleanupRef.current?.();
-      shadowClickCleanupRef.current = null;
-      observedShadowRootRef.current = null;
+      docBodyClickCleanupRef.current?.();
+      docBodyClickCleanupRef.current = null;
+      docBodyRef.current = null;
       pageResizeObserverRef.current?.disconnect();
       pageResizeObserverRef.current = null;
       page1Ref.current = null;
       containerObserver?.disconnect();
     };
-  }, [attachShadowObserverIfReady, measureSinglePageHeight, patchScrollTargets, syncDomEnhancements]);
+  }, []);
 
   // Preserve .rdv-pages scroll offset across keep-alive tab switches
   useEffect(() => {
@@ -617,8 +599,13 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
           lastContainerWidthRef.current = width;
           setContainerWidth(width);
         }
+        if (isPaginatedReadyRef.current) {
+          ensureShadowZoomLayoutStyle(getPaginatedShadowRoot(root));
+          applyGeometricPageScale(root, effectiveScaleRef.current);
+          attachPage1ResizeObserver();
+          measureSinglePageHeightRef.current();
+        }
       }
-      syncDomEnhancements();
       const currentPagesEl = getPagesContainer();
       if (currentPagesEl) {
         if (savedScrollTopRef.current > 0) {
@@ -630,7 +617,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
       }
     });
     return () => cancelAnimationFrame(rafId);
-  }, [getPagesContainer, isActive, syncDomEnhancements]);
+  }, [attachPage1ResizeObserver, getPagesContainer, isActive]);
 
   // Smooth fullscreen enter & exit using View Transitions API (with per-instance
   // class cleanup so Split-Screen viewers never collide on view-transition-name)
@@ -742,12 +729,14 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
         }
       }
       savedScrollRatioRef.current = null;
-      if (!isFullscreen) {
-        syncDomEnhancements();
+      if (!isFullscreen && isPaginatedReadyRef.current) {
+        applyGeometricPageScale(wrapperRef.current, effectiveScaleRef.current);
+        attachPage1ResizeObserver();
+        measureSinglePageHeightRef.current();
       }
     });
     return () => cancelAnimationFrame(rafId);
-  }, [getPagesContainer, isFullscreen, syncDomEnhancements]);
+  }, [attachPage1ResizeObserver, getPagesContainer, isFullscreen]);
 
   const handlePaginationComplete = useCallback(
     (result: PaginationResult) => {
@@ -757,13 +746,14 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
 
       if (!isInitialOrRepaginated) {
         applyGeometricPageScale(wrapperRef.current, effectiveScaleRef.current);
+        markPaginatedDocumentReady(docBodyRef.current ?? wrapperRef.current, true);
         // Skip heavy DOM scans during zoom settle updates (DOM nodes are unchanged)
         if (
           measuredHeightRef.current === null &&
           Math.abs(zoomPercentRef.current - DEFAULT_ZOOM_PERCENT) < 0.5 &&
           Math.abs(committedZoomPercentRef.current - DEFAULT_ZOOM_PERCENT) < 0.5
         ) {
-          measureSinglePageHeight();
+          measureSinglePageHeightRef.current();
         }
         return;
       }
@@ -774,13 +764,13 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
       setCurrentPage((prev) => (nextTotal > 0 ? clamp(prev, 1, nextTotal) : 1));
       setIsPaginatedReady(true);
 
+      ensureShadowZoomLayoutStyle(getPaginatedShadowRoot(wrapperRef.current));
       applyGeometricPageScale(wrapperRef.current, effectiveScaleRef.current);
-      syncDomEnhancements();
-      requestAnimationFrame(() => {
-        syncDomEnhancements();
-      });
+      markPaginatedDocumentReady(docBodyRef.current ?? wrapperRef.current, true);
+      attachPage1ResizeObserver();
+      measureSinglePageHeightRef.current();
     },
-    [measureSinglePageHeight, syncDomEnhancements]
+    [attachPage1ResizeObserver]
   );
 
   // Release programmatic page lock as soon as smooth scroll finishes or user scrolls manually
@@ -890,7 +880,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
   const viewerHeight = measuredHeight ?? estimatedOnePageHeight;
   const roundedZoomPercent = Math.round(zoomPercent);
   const showFitWidthButton =
-    isPaginatedReady && Math.abs(roundedZoomPercent - DEFAULT_ZOOM_PERCENT) >= 1;
+    isActive && isPaginatedReady && Math.abs(roundedZoomPercent - DEFAULT_ZOOM_PERCENT) >= 1;
 
   const fallbackTransitionClass =
     fallbackTransitionStage === 'entering'
@@ -923,7 +913,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
           minZoomPercent={minZoomPercent}
           maxZoomPercent={maxZoomPercent}
           isFullscreen={isFullscreen}
-          disabled={!isPaginatedReady}
+          disabled={!isPaginatedReady || !isActive}
           onPrevPage={handlePrevPage}
           onNextPage={handleNextPage}
           onGoToPage={handleGoToPage}
@@ -949,6 +939,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
                 fragmentParagraphs={true}
                 backgroundColor="var(--rdv-background, #eceff4)"
                 className="rdv-paginated-document"
+                onRootChange={handlePaginatedRootChange}
                 onPaginationComplete={handlePaginationComplete}
                 onPageVisible={handlePageVisible}
                 onError={handlePaginationError}

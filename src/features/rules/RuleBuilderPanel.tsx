@@ -3,7 +3,6 @@ import { BookMarked, PanelLeftClose, X, Check, SlidersHorizontal, Sparkles } fro
 import { useDocumentStore } from '../../store/useDocumentStore';
 import { countActiveRules } from '../../core/rules/ruleCompiler';
 import { AccordionCategory } from './components/CollapsibleSection';
-import { AcademicPresetsPanel } from './components/AcademicPresetsPanel';
 import { detectMatchingAcademicPreset } from './presets/academicPresets';
 import { PageSetupRules } from './components/PageSetupRules';
 import { TypographyRules } from './components/TypographyRules';
@@ -12,7 +11,13 @@ import { NumberingRules } from './components/NumberingRules';
 import { VisualsRules } from './components/VisualsRules';
 import { WordLimitRules } from './components/WordLimitRules';
 
-// Lazy-load the BYOK AI importer so initial page load stays light and under Vite's 500 kB chunk limit.
+// Lazy-load the collapsed presets panel and BYOK AI importer so initial load stays well under Vite's 500 kB chunk limit.
+const LazyAcademicPresetsPanel = lazy(() =>
+  import('./components/AcademicPresetsPanel').then((module) => ({
+    default: module.AcademicPresetsPanel,
+  }))
+);
+
 const LazyAiGuideRuleImporter = lazy(() =>
   import('./components/AiGuideRuleImporter').then((module) => ({
     default: module.AiGuideRuleImporter,
@@ -143,10 +148,18 @@ export const RuleBuilderPanel: React.FC = () => {
           title="Hazır Akademik Şablonlar"
           hasActiveIndicator={Boolean(matchedPreset)}
         >
-          <AcademicPresetsPanel
-            currentForm={ruleForm}
-            onApplyPreset={(presetForm) => setRuleForm(() => presetForm)}
-          />
+          <Suspense
+            fallback={
+              <div className="rounded-lg border border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8]/70 dark:bg-[#161D2B]/55 p-3 text-xs text-slate-500 dark:text-slate-400">
+                Akademik şablonlar yükleniyor...
+              </div>
+            }
+          >
+            <LazyAcademicPresetsPanel
+              currentForm={ruleForm}
+              onApplyPreset={(presetForm) => setRuleForm(() => presetForm)}
+            />
+          </Suspense>
         </AccordionCategory>
 
         {/* AI Yazım Kılavuzu Okuyucu */}

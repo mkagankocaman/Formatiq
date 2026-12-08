@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  PAGINATED_READY_ATTR,
   VIEWER_CONTAINER_PADDING_PX,
   VIEWER_PAGE_GAP_PX,
   ZOOM_ACTIVE_ATTR,
@@ -10,13 +11,17 @@ import {
   computePageAnchoredScrollTarget,
   countActivePageBoxes,
   ensureShadowZoomLayoutStyle,
+  estimatePageCountFromWords,
   findAnchorPageElement,
   findFirstPageElement,
   findPageElement,
   getActivePageBoxes,
   getPaginatedShadowRoot,
+  markPaginatedDocumentReady,
   parseAndClampPageInput,
   patchElementScrollIntoView,
+  patchHashTargetOnClick,
+  resolveHintPageDimensionsPt,
   resolvePageBaseDimensions,
   scalePageBoxes,
   scrollToPageNumber,
@@ -934,5 +939,410 @@ describe('viewerDomUtils', () => {
     assert.equal(shouldAcceptVisiblePage(-1, null, 100), false);
     assert.equal(shouldAcceptVisiblePage(1.5, null, 100), false);
     assert.equal(shouldAcceptVisiblePage(Number.NaN, lock, 2000), false);
+  });
+
+  it('ensureShadowZoomLayoutStyle disables will-change during [inert] pagination and gates content-visibility on data-formatiq-ready', () => {
+    const appended: Array<{ attrs: Record<string, string>; textContent: string }> = [];
+    const fakeDoc = {
+      createElement: () => {
+        const node = {
+          attrs: {} as Record<string, string>,
+          textContent: '',
+          setAttribute: (k: string, v: string) => {
+            node.attrs[k] = v;
+          },
+        };
+        return node;
+      },
+    };
+    const fakeShadow = {
+      ownerDocument: fakeDoc,
+      querySelector: () => (appended.length > 0 ? appended[0] : null),
+      appendChild: (node: { attrs: Record<string, string>; textContent: string }) => {
+        appended.push(node);
+      },
+    } as unknown as ShadowRoot;
+
+    ensureShadowZoomLayoutStyle(fakeShadow);
+    assert.equal(appended.length, 1);
+    const css = appended[0].textContent;
+
+    // will-change: auto !important must apply even while .rdv-document-html is [inert]
+    const willChangeBlockMatch = css.match(/([^}]+)\{\s*will-change:\s*auto\s*!important;\s*\}/);
+    assert.ok(willChangeBlockMatch, 'expected a will-change: auto !important rule block');
+    const willChangeSelectors = willChangeBlockMatch[1];
+    assert.ok(
+      willChangeSelectors.includes(`.rdv-document-html .page-box:not([${ZOOM_ACTIVE_ATTR}="true"])`)
+    );
+    assert.ok(
+      willChangeSelectors.includes(
+        `.rdv-document-html #pagination-container > [data-page-number]:not([${ZOOM_ACTIVE_ATTR}="true"])`
+      )
+    );
+    assert.ok(
+      willChangeSelectors.includes(
+        `.rdv-document-html .page-container > [data-page-number]:not([${ZOOM_ACTIVE_ATTR}="true"])`
+      )
+    );
+    assert.ok(
+      !willChangeSelectors.includes(':not([inert])'),
+      'will-change reset must not be restricted to :not([inert])'
+    );
+
+    // content-visibility: auto & contain: layout style paint must be strictly gated on [data-formatiq-ready="true"]
+    const paintVirtBlockMatch = css.match(
+      /([^}]+)\{\s*content-visibility:\s*auto;\s*contain:\s*layout style paint;\s*\}/
+    );
+    assert.ok(paintVirtBlockMatch, 'expected a post-pagination paint virtualization rule block');
+    const paintVirtSelectors = paintVirtBlockMatch[1];
+    assert.ok(
+      paintVirtSelectors.includes(
+        `.rdv-document-html:not([inert]) .rdv-document-body[${PAGINATED_READY_ATTR}="true"] .page-box:not([${ZOOM_ACTIVE_ATTR}="true"])`
+      )
+    );
+    assert.ok(
+      paintVirtSelectors.includes(
+        `.rdv-document-html:not([inert]) .rdv-document-body[${PAGINATED_READY_ATTR}="true"] #pagination-container > [data-page-number]:not([${ZOOM_ACTIVE_ATTR}="true"])`
+      )
+    );
+    assert.ok(
+      paintVirtSelectors.includes(
+        `.rdv-document-html:not([inert]) .rdv-document-body[${PAGINATED_READY_ATTR}="true"] .page-container > [data-page-number]:not([${ZOOM_ACTIVE_ATTR}="true"])`
+      )
+    );
+  });
+
+  it('markPaginatedDocumentReady toggles data-formatiq-ready cleanly on direct .rdv-document-body and via ShadowRoot while skipping [inert]', () => {
+    // Null input is ignored safely
+    markPaginatedDocumentReady(null, true);
+    markPaginatedDocumentReady(null, false);
+
+    const makeBody = (opts: { viaMatches?: boolean; inert?: boolean } = {}) => {
+      const attrs: Record<string, string> = {};
+      return {
+        attrs,
+        matches: opts.viaMatches
+          ? (sel: string) => sel === '.rdv-document-body'
+          : undefined,
+        classList: { contains: (cls: string) => cls === 'rdv-document-body' },
+        closest: (sel: string) => (opts.inert && sel === '[inert]' ? {} : null),
+        setAttribute: (k: string, v: string) => {
+          attrs[k] = v;
+        },
+        removeAttribute: (k: string) => {
+          delete attrs[k];
+        },
+      };
+    };
+
+    // 1. Direct .rdv-document-body element (via matches)
+    const directBody = makeBody({ viaMatches: true });
+    markPaginatedDocumentReady(directBody as unknown as ParentNode);
+    assert.equal(directBody.attrs[PAGINATED_READY_ATTR], 'true');
+    markPaginatedDocumentReady(directBody as unknown as ParentNode, false);
+    assert.equal(directBody.attrs[PAGINATED_READY_ATTR], undefined);
+
+    // 2. Direct .rdv-document-body element (via classList fallback)
+    const classListBody = makeBody({ viaMatches: false });
+    markPaginatedDocumentReady(classListBody as unknown as ParentNode, true);
+    assert.equal(classListBody.attrs[PAGINATED_READY_ATTR], 'true');
+    markPaginatedDocumentReady(classListBody as unknown as ParentNode, false);
+    assert.equal(classListBody.attrs[PAGINATED_READY_ATTR], undefined);
+
+    // 3. Nested ShadowRoot lookup skips [inert] candidate and toggles active body
+    const inertBody = makeBody({ inert: true });
+    const activeShadowBody = makeBody();
+    const mockShadow = {
+      querySelector: (sel: string) =>
+        sel === '.rdv-document-html:not([inert]) .rdv-document-body'
+          ? activeShadowBody
+          : null,
+    } as unknown as ShadowRoot;
+    const mockRoot = {
+      querySelector: (sel: string) => {
+        if (sel === '.rdv-paginated-document') {
+          return { shadowRoot: mockShadow, querySelectorAll: () => [] };
+        }
+        return inertBody;
+      },
+    } as unknown as ParentNode;
+
+    markPaginatedDocumentReady(mockRoot, true);
+    assert.equal(activeShadowBody.attrs[PAGINATED_READY_ATTR], 'true');
+    assert.equal(inertBody.attrs[PAGINATED_READY_ATTR], undefined);
+
+    markPaginatedDocumentReady(mockRoot, false);
+    assert.equal(activeShadowBody.attrs[PAGINATED_READY_ATTR], undefined);
+
+    // 4. When only an [inert] body is returned, it is never stamped
+    const inertOnlyRoot = {
+      querySelector: (sel: string) =>
+        sel === '.rdv-document-html:not([inert]) .rdv-document-body' ? inertBody : null,
+    } as unknown as ParentNode;
+    markPaginatedDocumentReady(inertOnlyRoot, true);
+    assert.equal(inertBody.attrs[PAGINATED_READY_ATTR], undefined);
+  });
+
+  it('patchHashTargetOnClick bails out in O(1) with 0 DOM queries on non-anchor clicks and lazily patches single #id/[name] targets once', () => {
+    let queryCount = 0;
+    const scrollToCalls: Array<{ top?: number; behavior?: ScrollBehavior }> = [];
+    const pagesContainer = {
+      clientHeight: 600,
+      scrollTop: 100,
+      getBoundingClientRect: () => ({ top: 200, height: 600 }),
+      scrollTo: (opts: ScrollToOptions) => {
+        scrollToCalls.push({ top: opts.top, behavior: opts.behavior });
+      },
+    } as unknown as HTMLElement;
+
+    const makeTargetEl = (opts: {
+      id?: string;
+      name?: string;
+      rectTop: number;
+      inert?: boolean;
+    }) => {
+      let nativeCalls = 0;
+      const el = {
+        id: opts.id ?? '',
+        getAttribute: (k: string) => {
+          if (k === 'id') return opts.id ?? null;
+          if (k === 'name') return opts.name ?? null;
+          return null;
+        },
+        closest: (sel: string) => (opts.inert && sel === '[inert]' ? {} : null),
+        getBoundingClientRect: () => ({ top: opts.rectTop, height: 40 }),
+        scrollIntoView: () => {
+          nativeCalls += 1;
+        },
+        getNativeCalls: () => nativeCalls,
+      };
+      return el;
+    };
+
+    const inertFootnote = makeTargetEl({ id: '_ftn1', rectTop: 500, inert: true });
+    const activeFootnote = makeTargetEl({ id: '_ftn1', rectTop: 900 });
+    const namedBookmark = makeTargetEl({ name: '_Toc123', rectTop: 1200 });
+    const encodedHeading = makeTargetEl({ id: 'bölüm 1: giriş', rectTop: 1500 });
+    const specialIdTarget = makeTargetEl({ id: 'sec.1:alpha[0]', rectTop: 1800 });
+    const malformedTarget = makeTargetEl({ id: '%E0%A4%A', rectTop: 2000 });
+    const allTargets = [
+      inertFootnote,
+      activeFootnote,
+      namedBookmark,
+      encodedHeading,
+      specialIdTarget,
+      malformedTarget,
+    ];
+
+    const searchRoot = {
+      querySelector: () => {
+        queryCount += 1;
+        return null;
+      },
+      querySelectorAll: (selector: string) => {
+        queryCount += 1;
+        if (selector === '[id], [name]') return allTargets;
+        return [];
+      },
+    } as unknown as ParentNode;
+
+    const patchedSet = new WeakSet<Element>();
+    const makeAnchorClick = (href: string) => {
+      const anchor = {
+        getAttribute: (k: string) => (k === 'href' ? href : null),
+      };
+      // Simulate clicking a child <span> inside <a href="...">
+      return {
+        closest: (sel: string) => (sel === 'a[href^="#"]' ? anchor : null),
+      } as unknown as EventTarget;
+    };
+
+    // 1. O(1) early bailout: null, non-Element, plain paragraph, or empty "#" perform 0 DOM queries
+    const plainParagraph = { closest: () => null } as unknown as EventTarget;
+    assert.equal(patchHashTargetOnClick(null, searchRoot, () => pagesContainer, patchedSet), false);
+    assert.equal(patchHashTargetOnClick({} as EventTarget, searchRoot, () => pagesContainer, patchedSet), false);
+    assert.equal(patchHashTargetOnClick(plainParagraph, searchRoot, () => pagesContainer, patchedSet), false);
+    assert.equal(patchHashTargetOnClick(makeAnchorClick('#'), searchRoot, () => pagesContainer, patchedSet), false);
+    assert.equal(patchHashTargetOnClick(makeAnchorClick('#_ftn1'), null, () => pagesContainer, patchedSet), false);
+    assert.equal(queryCount, 0);
+
+    // 2. Matching [id] skips [inert] clone, patches active target, and stays idempotent via WeakSet
+    assert.equal(
+      patchHashTargetOnClick(makeAnchorClick('#_ftn1'), searchRoot, () => pagesContainer, patchedSet),
+      true
+    );
+    assert.equal(patchedSet.has(inertFootnote as unknown as Element), false);
+    assert.equal(patchedSet.has(activeFootnote as unknown as Element), true);
+    const patchedFn = activeFootnote.scrollIntoView;
+    assert.equal(
+      patchHashTargetOnClick(makeAnchorClick('#_ftn1'), searchRoot, () => pagesContainer, patchedSet),
+      true
+    );
+    assert.equal(activeFootnote.scrollIntoView, patchedFn);
+
+    // Triggering scrollIntoView scrolls .rdv-pages without calling native scrollIntoView
+    (activeFootnote as unknown as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'start' });
+    assert.equal(activeFootnote.getNativeCalls(), 0);
+    // elTopInPages = 100 + (900 - 200) = 800; topInset = 12 -> 788
+    assert.deepEqual(scrollToCalls, [{ top: 788, behavior: 'smooth' }]);
+
+    // 3. Matching [name] target
+    assert.equal(
+      patchHashTargetOnClick(makeAnchorClick('#_Toc123'), searchRoot, () => pagesContainer, patchedSet),
+      true
+    );
+    assert.equal(patchedSet.has(namedBookmark as unknown as Element), true);
+
+    // 4. URL-encoded Unicode target (#b%C3%B6l%C3%BCm%201%3A%20giri%C5%9F -> "bölüm 1: giriş")
+    assert.equal(
+      patchHashTargetOnClick(
+        makeAnchorClick('#b%C3%B6l%C3%BCm%201%3A%20giri%C5%9F'),
+        searchRoot,
+        () => pagesContainer,
+        patchedSet
+      ),
+      true
+    );
+    assert.equal(patchedSet.has(encodedHeading as unknown as Element), true);
+
+    // 5. Special CSS characters in ID
+    assert.equal(
+      patchHashTargetOnClick(
+        makeAnchorClick('#sec.1:alpha[0]'),
+        searchRoot,
+        () => pagesContainer,
+        patchedSet
+      ),
+      true
+    );
+    assert.equal(patchedSet.has(specialIdTarget as unknown as Element), true);
+
+    // 6. Malformed percent-encoding does not throw and matches raw ID
+    assert.equal(
+      patchHashTargetOnClick(
+        makeAnchorClick('#%E0%A4%A'),
+        searchRoot,
+        () => pagesContainer,
+        patchedSet
+      ),
+      true
+    );
+    assert.equal(patchedSet.has(malformedTarget as unknown as Element), true);
+
+    // 7. Missing target returns false
+    assert.equal(
+      patchHashTargetOnClick(
+        makeAnchorClick('#nonexistent-target'),
+        searchRoot,
+        () => pagesContainer,
+        patchedSet
+      ),
+      false
+    );
+
+    // 8. CSS.escape fast path uses single escaped selector without full [id], [name] scan
+    const prevCss = (globalThis as { CSS?: unknown }).CSS;
+    try {
+      (globalThis as { CSS?: unknown }).CSS = {
+        escape: (val: string) => val.replace(/([^\w-])/g, '\\$1'),
+      };
+      const seenSelectors: string[] = [];
+      const cssEscapeRoot = {
+        querySelectorAll: (selector: string) => {
+          seenSelectors.push(selector);
+          if (selector === '#sec\\.1\\:alpha\\[0\\], [name="sec\\.1\\:alpha\\[0\\]"]') {
+            return [inertFootnote, specialIdTarget];
+          }
+          return [];
+        },
+      } as unknown as ParentNode;
+      const freshPatchedSet = new WeakSet<Element>();
+      assert.equal(
+        patchHashTargetOnClick(
+          makeAnchorClick('#sec.1:alpha[0]'),
+          cssEscapeRoot,
+          () => pagesContainer,
+          freshPatchedSet
+        ),
+        true
+      );
+      assert.deepEqual(seenSelectors, ['#sec\\.1\\:alpha\\[0\\], [name="sec\\.1\\:alpha\\[0\\]"]']);
+      assert.equal(freshPatchedSet.has(specialIdTarget as unknown as Element), true);
+    } finally {
+      if (prevCss === undefined) {
+        delete (globalThis as { CSS?: unknown }).CSS;
+      } else {
+        (globalThis as { CSS?: unknown }).CSS = prevCss;
+      }
+    }
+  });
+
+  it('resolveHintPageDimensionsPt maps A4/Letter/Legal/A5/B5 in portrait and landscape with safe A4 fallback', () => {
+    // Portrait defaults and case/whitespace normalization
+    assert.deepEqual(resolveHintPageDimensionsPt('A4', 'portrait'), {
+      widthPt: 595.28,
+      heightPt: 841.89,
+    });
+    assert.deepEqual(resolveHintPageDimensionsPt('Letter'), { widthPt: 612, heightPt: 792 });
+    assert.deepEqual(resolveHintPageDimensionsPt('  us   letter  ', 'portrait'), {
+      widthPt: 612,
+      heightPt: 792,
+    });
+    assert.deepEqual(resolveHintPageDimensionsPt('LEGAL'), { widthPt: 612, heightPt: 1008 });
+    assert.deepEqual(resolveHintPageDimensionsPt('a5'), { widthPt: 419.53, heightPt: 595.28 });
+    assert.deepEqual(resolveHintPageDimensionsPt('B5'), { widthPt: 498.9, heightPt: 708.66 });
+
+    // Landscape swaps widthPt and heightPt
+    assert.deepEqual(resolveHintPageDimensionsPt('A4', 'landscape'), {
+      widthPt: 841.89,
+      heightPt: 595.28,
+    });
+    assert.deepEqual(resolveHintPageDimensionsPt('US Letter', 'landscape'), {
+      widthPt: 792,
+      heightPt: 612,
+    });
+    assert.deepEqual(resolveHintPageDimensionsPt('Legal', 'landscape'), {
+      widthPt: 1008,
+      heightPt: 612,
+    });
+    assert.deepEqual(resolveHintPageDimensionsPt('A5', 'landscape'), {
+      widthPt: 595.28,
+      heightPt: 419.53,
+    });
+    assert.deepEqual(resolveHintPageDimensionsPt('B5', 'landscape'), {
+      widthPt: 708.66,
+      heightPt: 498.9,
+    });
+
+    // Missing or unknown paper sizes fall back to A4
+    assert.deepEqual(resolveHintPageDimensionsPt(undefined, undefined), {
+      widthPt: 595.28,
+      heightPt: 841.89,
+    });
+    assert.deepEqual(resolveHintPageDimensionsPt('', 'portrait'), {
+      widthPt: 595.28,
+      heightPt: 841.89,
+    });
+    assert.deepEqual(resolveHintPageDimensionsPt('Custom 12x18', 'landscape'), {
+      widthPt: 841.89,
+      heightPt: 595.28,
+    });
+  });
+
+  it('estimatePageCountFromWords estimates pages at ~275 words/page and rejects invalid/non-positive counts', () => {
+    assert.equal(estimatePageCountFromWords(undefined), null);
+    assert.equal(estimatePageCountFromWords(0), null);
+    assert.equal(estimatePageCountFromWords(-100), null);
+    assert.equal(estimatePageCountFromWords(Number.NaN), null);
+    assert.equal(estimatePageCountFromWords(Number.POSITIVE_INFINITY), null);
+
+    // Clamps small positive counts to at least 1 page
+    assert.equal(estimatePageCountFromWords(1), 1);
+    assert.equal(estimatePageCountFromWords(50), 1);
+    assert.equal(estimatePageCountFromWords(275), 1);
+    // Standard rounding around 275 words/page
+    assert.equal(estimatePageCountFromWords(413), 2);
+    assert.equal(estimatePageCountFromWords(550), 2);
+    assert.equal(estimatePageCountFromWords(27500), 100);
   });
 });

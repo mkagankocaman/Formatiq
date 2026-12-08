@@ -473,7 +473,8 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
 }) => {
   const store = useDocumentStore();
   const [previewMode, setPreviewMode] = useState<'single' | 'split'>('single');
-  const [hasOpenedPreview, setHasOpenedPreview] = useState(false);
+  const [isPreviewMounted, setIsPreviewMounted] = useState(false);
+  const [debouncedFixedBlob, setDebouncedFixedBlob] = useState<Blob | null>(null);
 
   const compiledRules: DocumentRules | null = useMemo(() => {
     return compileManualRules(store.ruleForm);
@@ -481,10 +482,11 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
 
   const activeRuleCount = countActiveRules(store.ruleForm);
   const hasFile = Boolean(store.fileName || store.documentText || store.docxSource);
+  const isPreviewTabActive = store.activeMainTab === 'preview';
 
   // Reset preview mount cache when document changes or is cleared
   useEffect(() => {
-    setHasOpenedPreview(false);
+    setIsPreviewMounted(false);
     setPreviewMode('single');
   }, [store.docxSource]);
 
@@ -520,12 +522,105 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     };
   }, [store.docxSource]);
 
-  // Mount preview once the user visits the preview tab and keep it alive across tab changes
+  // Mount preview immediately when active, or during idle time once upload completes so
+  // Denetim Raporu paints first while WASM pre-paginates cooperatively offscreen.
   useEffect(() => {
-    if (store.activeMainTab === 'preview' && store.docxSource) {
-      setHasOpenedPreview(true);
+    if (!store.docxSource) return;
+
+    if (isPreviewTabActive) {
+      setIsPreviewMounted(true);
+      return;
     }
-  }, [store.activeMainTab, store.docxSource]);
+
+    if (isPreviewMounted || store.isUploading || typeof window === 'undefined') {
+      return;
+    }
+
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (
+        callback: IdleRequestCallback,
+        options?: IdleRequestOptions
+      ) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+
+    if (typeof idleWindow.requestIdleCallback === 'function') {
+      const idleId = idleWindow.requestIdleCallback(
+        () => setIsPreviewMounted(true),
+        { timeout: 1200 }
+      );
+      return () => {
+        idleWindow.cancelIdleCallback?.(idleId);
+      };
+    }
+
+    const timerId = window.setTimeout(() => {
+      setIsPreviewMounted(true);
+    }, 350);
+    return () => {
+      window.clearTimeout(timerId);
+    };
+  }, [store.docxSource, isPreviewTabActive, store.isUploading, isPreviewMounted]);
+
+  // Debounce offscreen fixed-document preview updates during rapid per-issue fix/undo clicks
+  // while syncing immediately when the user is actively viewing the Preview tab.
+  useEffect(() => {
+    if (!store.fixedDocxBlob) {
+      setDebouncedFixedBlob(null);
+      return;
+    }
+
+    if (isPreviewTabActive) {
+      setDebouncedFixedBlob(store.fixedDocxBlob);
+      return;
+    }
+
+    if (store.isFixing || store.pendingFixTarget) {
+      return;
+    }
+
+    const timerId = window.setTimeout(() => {
+      setDebouncedFixedBlob(store.fixedDocxBlob);
+    }, 1500);
+
+    return () => {
+      window.clearTimeout(timerId);
+    };
+  }, [store.fixedDocxBlob, store.isFixing, store.pendingFixTarget, isPreviewTabActive]);
+
+  const effectiveFixedPreviewBlob = isPreviewTabActive
+    ? store.fixedDocxBlob
+    : debouncedFixedBlob;
+
+  const originalPaperSize = store.fileDetails?.detectedPaperSize;
+  const originalOrientation = store.fileDetails?.detectedOrientation;
+  const originalTotalWordCount = store.fileDetails?.totalWordCount;
+  const originalDocumentHint = useMemo(
+    () =>
+      originalPaperSize || originalOrientation || originalTotalWordCount !== undefined
+        ? {
+            paperSize: originalPaperSize,
+            orientation: originalOrientation,
+            totalWordCount: originalTotalWordCount,
+          }
+        : undefined,
+    [originalPaperSize, originalOrientation, originalTotalWordCount]
+  );
+
+  const fixedPaperSize = store.fixedFileDetails?.detectedPaperSize;
+  const fixedOrientation = store.fixedFileDetails?.detectedOrientation;
+  const fixedTotalWordCount = store.fixedFileDetails?.totalWordCount;
+  const fixedDocumentHint = useMemo(
+    () =>
+      fixedPaperSize || fixedOrientation || fixedTotalWordCount !== undefined
+        ? {
+            paperSize: fixedPaperSize,
+            orientation: fixedOrientation,
+            totalWordCount: fixedTotalWordCount,
+          }
+        : undefined,
+    [fixedPaperSize, fixedOrientation, fixedTotalWordCount]
+  );
 
   const isViewingFixed =
     Boolean(store.fixedDocxBlob && store.fixedFileDetails) &&
@@ -1595,7 +1690,6 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
   };
 
   const isSplitPreview = previewMode === 'split' && Boolean(store.fixedDocxBlob);
-  const isPreviewTabActive = store.activeMainTab === 'preview';
   const isOriginalSlotVisible =
     isSplitPreview || !store.fixedDocxBlob || store.activeDocVersion === 'original';
   const isFixedSlotVisible =
@@ -1892,15 +1986,19 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
             <MetricsComparison metrics={comparisonMetrics} />
           )}
 
-          {/* Sekme 3: Belge Önizleme (React.lazy + Keep-Alive + Tek Paylaşılan WASM Worker) */}
-          {hasOpenedPreview && store.docxSource && (
+          {/* Sekme 3: Belge Önizleme (React.lazy + Idle Arka Plan Ön-Sayfalama + Tek Paylaşılan WASM Worker) */}
+          {isPreviewMounted && store.docxSource && (
             <div
-              className={isPreviewTabActive ? 'block space-y-3' : 'hidden'}
+              className={
+                isPreviewTabActive
+                  ? 'block space-y-3'
+                  : 'h-0 !mt-0 overflow-hidden opacity-0 pointer-events-none select-none'
+              }
               aria-hidden={!isPreviewTabActive}
             >
               <Suspense fallback={<PreviewLoadingFallback />}>
-                <DocxPreviewProvider>
-                  {/* Mobilde alt alta, masaüstünde yan yana karşılaştırma; Orijinal ve Düzeltilmiş örnekleri kalıcı tut */}
+                <DocxPreviewProvider warmup>
+                  {/* Mobilde alt alta, masaüstünde yan yana karşılaştırma; offscreen yuvalarda genişlik & visibility korunur */}
                   <div className={isSplitPreview ? 'grid grid-cols-1 lg:grid-cols-2 gap-4' : 'space-y-0'}>
                     <div
                       className={
@@ -1908,8 +2006,9 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                           ? isSplitPreview
                             ? 'space-y-1.5 min-w-0'
                             : 'block'
-                          : 'hidden'
+                          : 'h-0 !mt-0 overflow-hidden opacity-0 pointer-events-none select-none'
                       }
+                      aria-hidden={!isOriginalSlotVisible}
                     >
                       {isSplitPreview && (
                         <div className="text-xs font-medium text-slate-500 dark:text-slate-400 px-1">
@@ -1919,19 +2018,21 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                       <DocxDocumentViewer
                         fileOrUrlOrBuffer={store.docxSource}
                         fileName={store.fileName || 'Belge.docx'}
+                        documentHint={originalDocumentHint}
                         isActive={isPreviewTabActive && isOriginalSlotVisible}
                       />
                     </div>
 
-                    {store.fixedDocxBlob && (
+                    {effectiveFixedPreviewBlob && (
                       <div
                         className={
                           isFixedSlotVisible
                             ? isSplitPreview
                               ? 'space-y-1.5 min-w-0'
                               : 'block'
-                            : 'hidden'
+                            : 'h-0 !mt-0 overflow-hidden opacity-0 pointer-events-none select-none'
                         }
+                        aria-hidden={!isFixedSlotVisible}
                       >
                         {isSplitPreview && (
                           <div className="text-xs font-medium text-slate-500 dark:text-slate-400 px-1">
@@ -1939,8 +2040,9 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                           </div>
                         )}
                         <DocxDocumentViewer
-                          fileOrUrlOrBuffer={store.fixedDocxBlob}
+                          fileOrUrlOrBuffer={effectiveFixedPreviewBlob}
                           fileName={store.fixedFileName || 'Duzeltilmis.docx'}
+                          documentHint={fixedDocumentHint}
                           onDownloadDocx={handleDownloadFixedDocx}
                           isActive={isPreviewTabActive && isFixedSlotVisible}
                         />
