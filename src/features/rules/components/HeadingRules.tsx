@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ManualRuleFormState, HeadingFormDetail } from '../../../types/document';
+import { pickLang, useLanguage } from '../../../i18n';
 import { SwitchToggle } from './SwitchToggle';
 import { AnimatedSubPanel } from './CollapsibleSection';
 
@@ -24,6 +25,7 @@ function parseTriStateSelectVal(val: string): boolean | '' {
 }
 
 export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) => {
+  const { resolvedLanguage: lang, t } = useLanguage();
   const [selectedLevel, setSelectedLevel] = useState<1 | 2 | 3 | 4>(1);
 
   const levelKey = `level_${selectedLevel}` as keyof ManualRuleFormState['headings'];
@@ -56,8 +58,12 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
     <div className="space-y-3">
       <SwitchToggle
         id="headingsEnabled"
-        label="Başlık kurallarını etkinleştir"
-        description="H1–H4 başlıkları için punto, stil ve boşluk kontrolü."
+        label={pickLang(lang, 'Başlık kurallarını etkinleştir', 'Enable heading rules')}
+        description={pickLang(
+          lang,
+          'H1–H4 başlıkları için punto, stil ve boşluk kontrolü.',
+          'Audit font size, style, alignment, and spacing for H1–H4 headings.'
+        )}
         checked={form.headingsEnabled}
         onChange={(checked) => onChange({ headingsEnabled: checked })}
       />
@@ -65,7 +71,7 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
       <AnimatedSubPanel isOpen={form.headingsEnabled && Boolean(currentHeading)}>
         {currentHeading && (
           <div className="rounded-lg border border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8]/80 dark:bg-[#161D2B]/55 p-3.5 space-y-3.5">
-          {/* Düzey Sekmeleri */}
+          {/* Level Tabs */}
           <div className="grid grid-cols-4 gap-1 bg-slate-200/70 dark:bg-[#0C1017]/80 p-1 rounded-md border border-slate-200/60 dark:border-[#232D3F]">
             {([1, 2, 3, 4] as const).map((lvl) => (
               <button
@@ -85,7 +91,9 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">Boyut</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
+                {pickLang(lang, 'Boyut', 'Font Size')}
+              </span>
               <div className="relative">
                 <input
                   type="number"
@@ -102,7 +110,9 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
             </div>
 
             <div>
-              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">Sayfa Başı</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
+                {pickLang(lang, 'Sayfa Başı', 'Page Break')}
+              </span>
               <select
                 value={toTriStateSelectVal(currentHeading.pageBreakBefore)}
                 onChange={(e) =>
@@ -110,16 +120,18 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
                 }
                 className={INPUT_CLS}
               >
-                <option value="">Belirtilmedi</option>
-                <option value="true">Yeni Sayfadan Başla</option>
-                <option value="false">Aynı Sayfada Devam</option>
+                <option value="">{t.common.unspecified}</option>
+                <option value="true">{pickLang(lang, 'Yeni Sayfadan Başla', 'Start on New Page')}</option>
+                <option value="false">{pickLang(lang, 'Aynı Sayfada Devam', 'Keep on Same Page')}</option>
               </select>
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">Kalın</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
+                {pickLang(lang, 'Kalın', 'Bold')}
+              </span>
               <select
                 value={toTriStateSelectVal(currentHeading.bold)}
                 onChange={(e) =>
@@ -127,14 +139,16 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
                 }
                 className={INPUT_CLS}
               >
-                <option value="">Belirtilmedi</option>
-                <option value="true">Kalın</option>
-                <option value="false">Normal</option>
+                <option value="">{t.common.unspecified}</option>
+                <option value="true">{pickLang(lang, 'Kalın', 'Bold')}</option>
+                <option value="false">{pickLang(lang, 'Normal', 'Regular')}</option>
               </select>
             </div>
 
             <div>
-              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">İtalik</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
+                {pickLang(lang, 'İtalik', 'Italic')}
+              </span>
               <select
                 value={toTriStateSelectVal(currentHeading.italic)}
                 onChange={(e) =>
@@ -142,46 +156,52 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
                 }
                 className={INPUT_CLS}
               >
-                <option value="">Belirtilmedi</option>
-                <option value="true">İtalik</option>
-                <option value="false">Düz</option>
+                <option value="">{t.common.unspecified}</option>
+                <option value="true">{pickLang(lang, 'İtalik', 'Italic')}</option>
+                <option value="false">{pickLang(lang, 'Düz', 'Regular')}</option>
               </select>
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">Hizalama</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
+                {pickLang(lang, 'Hizalama', 'Alignment')}
+              </span>
               <select
                 value={currentHeading.alignment}
                 onChange={(e) => updateCurrentHeading({ alignment: e.target.value as any })}
                 className={INPUT_CLS}
               >
-                <option value="">Belirtilmedi</option>
-                <option value="left">Sola</option>
-                <option value="center">Ortala</option>
-                <option value="right">Sağa</option>
-                <option value="justified">İki Yana</option>
+                <option value="">{t.common.unspecified}</option>
+                <option value="left">{pickLang(lang, 'Sola', 'Left')}</option>
+                <option value="center">{pickLang(lang, 'Ortala', 'Center')}</option>
+                <option value="right">{pickLang(lang, 'Sağa', 'Right')}</option>
+                <option value="justified">{pickLang(lang, 'İki Yana', 'Justified')}</option>
               </select>
             </div>
 
             <div>
-              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">Harf Düzeni</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
+                {pickLang(lang, 'Harf Düzeni', 'Letter Case')}
+              </span>
               <select
                 value={currentHeading.caseType}
                 onChange={(e) => updateCurrentHeading({ caseType: e.target.value as any })}
                 className={INPUT_CLS}
               >
-                <option value="">Belirtilmedi</option>
-                <option value="uppercase">TÜMÜ BÜYÜK</option>
-                <option value="title_case">Baş Harfler Büyük</option>
+                <option value="">{t.common.unspecified}</option>
+                <option value="uppercase">{pickLang(lang, 'TÜMÜ BÜYÜK', 'ALL CAPS')}</option>
+                <option value="title_case">{pickLang(lang, 'Baş Harfler Büyük', 'Title Case')}</option>
               </select>
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200/70 dark:border-[#232D3F]">
             <div>
-              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">Önce (pt)</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
+                {pickLang(lang, 'Önce (pt)', 'Before (pt)')}
+              </span>
               <input
                 type="number"
                 inputMode="decimal"
@@ -195,7 +215,9 @@ export const HeadingRules: React.FC<HeadingRulesProps> = ({ form, onChange }) =>
             </div>
 
             <div>
-              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">Sonra (pt)</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
+                {pickLang(lang, 'Sonra (pt)', 'After (pt)')}
+              </span>
               <input
                 type="number"
                 inputMode="decimal"

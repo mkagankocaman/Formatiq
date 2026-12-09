@@ -1,24 +1,21 @@
 import React from 'react';
-import { LEGAL_DOCUMENTS, LegalDocument } from '../../../data/legalDocuments';
+import { getLegalDocuments, LegalDocument } from '../../../data/legalDocuments';
+import { useLanguage } from '../../../i18n';
 
 export interface LegalTabsNavProps {
   activeTab: string;
   onTabChange: (id: string) => void;
 }
 
-const TAB_SHORT_TITLES: Record<string, string> = {
-  kvkk: 'KVKK Metni',
-  privacy: 'Gizlilik Politikası',
-  terms: 'Kullanım Şartları',
-  disclaimer: 'Sorumluluk Reddi',
-};
-
 export const LegalTabsNav: React.FC<LegalTabsNavProps> = ({ activeTab, onTabChange }) => {
+  const { resolvedLanguage, t } = useLanguage();
+  const legalDocs = getLegalDocuments(resolvedLanguage);
+
   return (
     <div className="px-4 py-2 border-b border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8]/70 dark:bg-[#161D2B]/60 shrink-0 flex items-center gap-1 overflow-x-auto no-scrollbar">
-      {Object.values(LEGAL_DOCUMENTS).map((doc: LegalDocument) => {
+      {Object.values(legalDocs).map((doc: LegalDocument) => {
         const isActive = activeTab === doc.id;
-        const label = TAB_SHORT_TITLES[doc.id] || doc.title;
+        const label = t.legal.tabTitles[doc.id] || doc.title;
 
         return (
           <button

@@ -20,8 +20,15 @@ export default defineConfig(() => {
     build: {
       rollupOptions: {
         output: {
-          manualChunks: {
-            motion: ['motion'],
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) {
+              return 'reactVendor';
+            }
+            if (/[\\/]node_modules[\\/](motion|motion-dom|motion-utils)[\\/]/.test(id)) {
+              return 'motion';
+            }
+            return undefined;
           },
         },
       },

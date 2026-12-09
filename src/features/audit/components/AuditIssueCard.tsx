@@ -11,6 +11,7 @@ import {
   Check,
 } from 'lucide-react';
 import { AuditIssue } from '../../../types/document';
+import { pickLang, useLanguage } from '../../../i18n';
 import { resolveDetectedItemStyle } from './MetricsComparison';
 
 export const CATEGORY_LABELS: Record<string, string> = {
@@ -35,9 +36,15 @@ export interface AuditIssueCardProps {
 }
 
 export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue, fixAction }) => {
+  const { resolvedLanguage: lang, t } = useLanguage();
   const [expanded, setExpanded] = useState(false);
   const canExpand = issue.severity !== 'success' && Boolean(issue.fixInstructions);
   const hasMultiActualItems = Boolean(issue.actualItems && issue.actualItems.length > 1);
+
+  const categoryLabel =
+    (t.categories as Record<string, string>)[issue.category] ||
+    CATEGORY_LABELS[issue.category] ||
+    issue.category;
 
   return (
     <div className="bg-white dark:bg-[#111620] transition-colors hover:bg-slate-50/70 dark:hover:bg-[#161D2B]/60">
@@ -70,7 +77,7 @@ export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue, fixAction
                   {issue.title}
                 </h4>
                 <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
-                  {CATEGORY_LABELS[issue.category] || issue.category}
+                  {categoryLabel}
                 </span>
               </div>
 
@@ -79,7 +86,7 @@ export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue, fixAction
                 <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono tabular-nums shrink-0">
                   {hasMultiActualItems ? (
                     <span className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border border-zinc-200/80 dark:border-zinc-800 break-words">
-                      Hedef: {issue.ruleExpected}
+                      {pickLang(lang, 'Hedef:', 'Target:')} {issue.ruleExpected}
                     </span>
                   ) : (
                     <>
@@ -130,7 +137,7 @@ export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue, fixAction
 
             {issue.location && issue.severity !== 'success' && (
               <p className="text-xs text-zinc-400 dark:text-zinc-500 break-words">
-                Konum: {issue.location}
+                {pickLang(lang, 'Konum:', 'Location:')} {issue.location}
               </p>
             )}
           </div>
@@ -154,12 +161,12 @@ export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue, fixAction
                   {fixAction.isPending ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Düzeltiliyor...</span>
+                      <span>{pickLang(lang, 'Düzeltiliyor...', 'Fixing...')}</span>
                     </>
                   ) : (
                     <>
                       <Wrench className="w-3.5 h-3.5" />
-                      <span>Düzelt</span>
+                      <span>{pickLang(lang, 'Düzelt', 'Fix')}</span>
                     </>
                   )}
                 </button>
@@ -167,7 +174,7 @@ export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue, fixAction
                 <>
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-900/60 whitespace-nowrap">
                     <Check className="w-3 h-3" aria-hidden="true" />
-                    <span>Düzeltildi</span>
+                    <span>{pickLang(lang, 'Düzeltildi', 'Fixed')}</span>
                   </span>
                   <button
                     type="button"
@@ -182,12 +189,12 @@ export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue, fixAction
                     {fixAction.isPending ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Geri alınıyor...</span>
+                        <span>{pickLang(lang, 'Geri alınıyor...', 'Undoing...')}</span>
                       </>
                     ) : (
                       <>
                         <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Geri Al</span>
+                        <span>{pickLang(lang, 'Geri Al', 'Undo')}</span>
                       </>
                     )}
                   </button>
@@ -200,7 +207,11 @@ export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue, fixAction
         {canExpand && (
           <button
             type="button"
-            aria-label={expanded ? 'Detayı gizle' : 'Word çözümünü göster'}
+            aria-label={
+              expanded
+                ? pickLang(lang, 'Detayı gizle', 'Hide details')
+                : pickLang(lang, 'Word çözümünü göster', 'Show manual Word fix')
+            }
             className="mt-0.5 w-7 h-7 inline-flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 shrink-0 cursor-pointer"
           >
             <ChevronRight
@@ -215,7 +226,7 @@ export const AuditIssueCard: React.FC<AuditIssueCardProps> = ({ issue, fixAction
         <div className="px-3.5 pb-3.5 sm:px-4 sm:pl-11">
           <div className="px-3 py-2.5 rounded-md bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800 text-[13px] text-zinc-600 dark:text-zinc-300 leading-relaxed">
             <span className="font-medium text-zinc-800 dark:text-zinc-200 mr-1.5">
-              Word’de düzeltme:
+              {pickLang(lang, 'Word’de düzeltme:', 'How to fix in Word:')}
             </span>
             {issue.fixInstructions}
           </div>

@@ -1,5 +1,6 @@
 import React from 'react';
 import { ManualRuleFormState } from '../../../types/document';
+import { pickLang, useLanguage } from '../../../i18n';
 import { SwitchToggle } from './SwitchToggle';
 import { AnimatedSubPanel } from './CollapsibleSection';
 
@@ -12,6 +13,8 @@ const INPUT_CLS =
   'w-full h-11 rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#161D2B] px-3 text-base text-[#141A23] dark:text-[#E6ECF5] placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-[#1E3A5F] dark:focus:border-[#6B93C6] focus:outline-none transition-colors';
 
 export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) => {
+  const { resolvedLanguage: lang, t } = useLanguage();
+
   const handleNumChange = (field: keyof ManualRuleFormState, val: string) => {
     if (val === '') {
       onChange({ [field]: '' });
@@ -27,39 +30,47 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
     <div className="space-y-3">
       <SwitchToggle
         id="visualsEnabled"
-        label="Tablo, şekil ve alıntı kuralları"
-        description="Tablo kenarlığı, ayrı başlık puntoları, başlık konumları ve blok alıntı ayarları."
+        label={pickLang(lang, 'Tablo, şekil ve alıntı kuralları', 'Table, figure & quote rules')}
+        description={pickLang(
+          lang,
+          'Tablo kenarlığı, ayrı başlık puntoları, başlık konumları ve blok alıntı ayarları.',
+          'Checks table borders, caption sizes & positions, and block quote formatting.'
+        )}
         checked={form.visualsEnabled}
         onChange={(checked) => onChange({ visualsEnabled: checked })}
       />
 
       <AnimatedSubPanel isOpen={form.visualsEnabled}>
         <div className="rounded-lg border border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8]/80 dark:bg-[#161D2B]/55 p-3.5 space-y-3.5">
-          {/* Alt Grup 1: Tablo Kuralları */}
+          {/* Subgroup 1: Table Rules */}
           <div className="space-y-3">
             <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-              Tablo
+              {pickLang(lang, 'Tablo', 'Tables')}
             </span>
 
             <div>
               <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
-                Tablo Dikey Kenarlıkları
+                {pickLang(lang, 'Tablo Dikey Kenarlıkları', 'Table Vertical Borders')}
               </span>
               <select
                 value={form.tableVerticalBorders}
                 onChange={(e) => onChange({ tableVerticalBorders: e.target.value as any })}
                 className={INPUT_CLS}
               >
-                <option value="">Belirtilmedi</option>
-                <option value="forbid">Yasakla (Dikey Çizgisiz / APA)</option>
-                <option value="allow">Zorunlu Tut (Tam Kenarlıklı)</option>
+                <option value="">{t.common.unspecified}</option>
+                <option value="forbid">
+                  {pickLang(lang, 'Yasakla (Dikey Çizgisiz / APA)', 'Forbid (No Vertical Lines / APA)')}
+                </option>
+                <option value="allow">
+                  {pickLang(lang, 'Zorunlu Tut (Tam Kenarlıklı)', 'Require (Full Grid Borders)')}
+                </option>
               </select>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
-                  Tablo İçi Punto
+                  {pickLang(lang, 'Tablo İçi Punto', 'Table Cell Size')}
                 </span>
                 <div className="relative">
                   <input
@@ -80,7 +91,7 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
 
               <div>
                 <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
-                  Başlık Puntosu
+                  {pickLang(lang, 'Başlık Puntosu', 'Caption Size')}
                 </span>
                 <div className="relative">
                   <input
@@ -102,30 +113,30 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
 
             <div>
               <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
-                Tablo Başlığı Konumu
+                {pickLang(lang, 'Tablo Başlığı Konumu', 'Table Caption Position')}
               </span>
               <select
                 value={form.tableCaptionPosition}
                 onChange={(e) => onChange({ tableCaptionPosition: e.target.value as any })}
                 className={INPUT_CLS}
               >
-                <option value="">Belirtilmedi</option>
-                <option value="above">Tablo Üstünde</option>
-                <option value="below">Tablo Altında</option>
+                <option value="">{t.common.unspecified}</option>
+                <option value="above">{pickLang(lang, 'Tablo Üstünde', 'Above Table')}</option>
+                <option value="below">{pickLang(lang, 'Tablo Altında', 'Below Table')}</option>
               </select>
             </div>
           </div>
 
-          {/* Alt Grup 2: Şekil / Görsel Kuralları */}
+          {/* Subgroup 2: Figure / Image Rules */}
           <div className="space-y-3 pt-3 border-t border-slate-200/70 dark:border-[#232D3F]">
             <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-              Şekil / Görsel
+              {pickLang(lang, 'Şekil / Görsel', 'Figures / Images')}
             </span>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
-                  Başlık Puntosu
+                  {pickLang(lang, 'Başlık Puntosu', 'Caption Size')}
                 </span>
                 <div className="relative">
                   <input
@@ -146,31 +157,31 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
 
               <div>
                 <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
-                  Başlık Konumu
+                  {pickLang(lang, 'Başlık Konumu', 'Caption Position')}
                 </span>
                 <select
                   value={form.figureCaptionPosition}
                   onChange={(e) => onChange({ figureCaptionPosition: e.target.value as any })}
                   className={INPUT_CLS}
                 >
-                  <option value="">Belirtilmedi</option>
-                  <option value="below">Şekil Altında</option>
-                  <option value="above">Şekil Üstünde</option>
+                  <option value="">{t.common.unspecified}</option>
+                  <option value="below">{pickLang(lang, 'Şekil Altında', 'Below Figure')}</option>
+                  <option value="above">{pickLang(lang, 'Şekil Üstünde', 'Above Figure')}</option>
                 </select>
               </div>
             </div>
           </div>
 
-          {/* Alt Grup 3: Blok Alıntı Kuralları */}
+          {/* Subgroup 3: Block Quote Rules */}
           <div className="space-y-3 pt-3 border-t border-slate-200/70 dark:border-[#232D3F]">
             <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-              Blok Alıntı
+              {pickLang(lang, 'Blok Alıntı', 'Block Quotes')}
             </span>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
-                  Alıntı Puntosu
+                  {pickLang(lang, 'Alıntı Puntosu', 'Quote Font Size')}
                 </span>
                 <div className="relative">
                   <input
@@ -191,7 +202,7 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
 
               <div>
                 <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
-                  Sol Girinti
+                  {pickLang(lang, 'Sol Girinti', 'Left Indent')}
                 </span>
                 <div className="relative">
                   <input
@@ -213,18 +224,18 @@ export const VisualsRules: React.FC<VisualsRulesProps> = ({ form, onChange }) =>
 
             <div>
               <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
-                Satır Aralığı
+                {pickLang(lang, 'Satır Aralığı', 'Line Spacing')}
               </span>
               <select
                 value={form.blockQuoteLineSpacing}
                 onChange={(e) => handleNumChange('blockQuoteLineSpacing', e.target.value)}
                 className={INPUT_CLS}
               >
-                <option value="">Belirtilmedi</option>
-                <option value="1">1.0 (Tek)</option>
+                <option value="">{t.common.unspecified}</option>
+                <option value="1">{pickLang(lang, '1.0 (Tek)', '1.0 (Single)')}</option>
                 <option value="1.15">1.15</option>
                 <option value="1.5">1.5</option>
-                <option value="2">2.0 (Çift)</option>
+                <option value="2">{pickLang(lang, '2.0 (Çift)', '2.0 (Double)')}</option>
               </select>
             </div>
           </div>

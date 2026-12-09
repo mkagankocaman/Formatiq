@@ -1,41 +1,43 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Sun, Moon, Laptop, Check, ChevronDown } from 'lucide-react';
 import { useTheme, ThemeMode } from '../context/ThemeContext';
+import { useLanguage } from '../i18n';
 
 interface ThemeToggleProps {
   className?: string;
 }
 
-const themeOptions: Array<{
-  id: ThemeMode;
-  label: string;
-  subLabel: string;
-  icon: React.ComponentType<{ className?: string }>;
-}> = [
-  {
-    id: 'light',
-    label: 'Açık Tema',
-    subLabel: 'Aydınlık çalışma yüzeyi',
-    icon: Sun,
-  },
-  {
-    id: 'dark',
-    label: 'Koyu Tema',
-    subLabel: 'Düşük ışıklı ortam modu',
-    icon: Moon,
-  },
-  {
-    id: 'auto',
-    label: 'Sistem Teması',
-    subLabel: 'Cihaz tercihini izler',
-    icon: Laptop,
-  },
-];
-
 export const ThemeToggle: React.FC<ThemeToggleProps> = ({ className = '' }) => {
   const { themeMode, resolvedTheme, setThemeMode, toggleTheme } = useTheme();
+  const { t } = useLanguage();
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const themeOptions: Array<{
+    id: ThemeMode;
+    label: string;
+    subLabel: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    {
+      id: 'light',
+      label: t.theme.lightLabel,
+      subLabel: t.theme.lightSub,
+      icon: Sun,
+    },
+    {
+      id: 'dark',
+      label: t.theme.darkLabel,
+      subLabel: t.theme.darkSub,
+      icon: Moon,
+    },
+    {
+      id: 'auto',
+      label: t.theme.autoLabel,
+      subLabel: t.theme.autoSub,
+      icon: Laptop,
+    },
+  ];
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -55,6 +57,9 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ className = '' }) => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen]);
 
+  const nextThemeShort = resolvedTheme === 'dark' ? t.theme.lightShort : t.theme.darkShort;
+  const activeThemeShort = resolvedTheme === 'dark' ? t.theme.darkShort : t.theme.lightShort;
+
   return (
     <div className={`relative inline-flex items-center ${className}`} ref={menuRef}>
       <div className="inline-flex items-center h-10 rounded-md bg-white dark:bg-[#161D2B] border border-slate-200/90 dark:border-[#232D3F] divide-x divide-slate-200/90 dark:divide-[#232D3F]">
@@ -63,8 +68,8 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ className = '' }) => {
           type="button"
           onClick={toggleTheme}
           className="flex items-center justify-center w-10 h-full rounded-l-md text-slate-600 dark:text-slate-300 hover:bg-[#F3F5F8] dark:hover:bg-[#1E283A] hover:text-[#141A23] dark:hover:text-[#E6ECF5] transition-colors cursor-pointer select-none"
-          title={`Temayı Değiştir (${resolvedTheme === 'dark' ? 'Açık' : 'Koyu'})`}
-          aria-label="Hızlı Tema Değiştir"
+          title={t.theme.quickToggleTitle(nextThemeShort)}
+          aria-label={t.theme.quickToggleAria}
         >
           {resolvedTheme === 'dark' ? (
             <Moon className="w-4 h-4" />
@@ -78,10 +83,10 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ className = '' }) => {
           type="button"
           onClick={() => setIsOpen((prev) => !prev)}
           className="flex items-center justify-center w-7 h-full rounded-r-md text-slate-500 dark:text-slate-400 hover:bg-[#F3F5F8] dark:hover:bg-[#1E283A] hover:text-[#141A23] dark:hover:text-[#E6ECF5] transition-colors cursor-pointer select-none"
-          aria-label="Tema Seçenekleri Menüsü"
-          aria-haspopup="true"
+          aria-label={t.theme.menuAria}
+          aria-haspopup="menu"
           aria-expanded={isOpen}
-          title="Görünüm Seçenekleri"
+          title={t.theme.menuTitle}
         >
           <ChevronDown
             className={`w-3.5 h-3.5 transition-transform duration-150 ${
@@ -96,13 +101,14 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ className = '' }) => {
           className="absolute right-0 top-full mt-2 w-60 rounded-lg bg-white dark:bg-[#111620] border border-slate-200/90 dark:border-[#232D3F] shadow-lg p-1.5 z-50"
           role="menu"
           aria-orientation="vertical"
+          aria-label={t.theme.menuAria}
         >
           <div className="px-2.5 py-1.5 mb-1 border-b border-slate-100 dark:border-[#1D2636] flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Görünüm
+              {t.theme.menuHeader}
             </span>
             <span className="text-xs text-slate-400 dark:text-slate-500">
-              {resolvedTheme === 'dark' ? 'Koyu' : 'Açık'}
+              {activeThemeShort}
             </span>
           </div>
 
@@ -124,7 +130,8 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ className = '' }) => {
                       ? 'bg-[#F3F5F8] dark:bg-[#161D2B] text-[#1E3A5F] dark:text-[#E6ECF5] font-medium'
                       : 'text-slate-600 dark:text-slate-400 hover:bg-[#F3F5F8]/70 dark:hover:bg-[#161D2B]/60 hover:text-[#141A23] dark:hover:text-[#E6ECF5]'
                   }`}
-                  role="menuitem"
+                  role="menuitemradio"
+                  aria-checked={isSelected}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <OptionIcon className="w-4 h-4 shrink-0" />

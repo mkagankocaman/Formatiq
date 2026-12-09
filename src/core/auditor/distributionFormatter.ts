@@ -6,9 +6,52 @@ import {
   ValueCountItem,
 } from '../../types/document';
 
+export type AuditLocale = 'tr' | 'en';
+
+export type AuditUnitKind =
+  | 'item'
+  | 'section'
+  | 'paragraph'
+  | 'table'
+  | 'figure'
+  | 'footnote'
+  | 'quote'
+  | 'word';
+
+const UNIT_LABELS: Record<AuditLocale, Record<AuditUnitKind, string>> = {
+  tr: {
+    item: 'adet',
+    section: 'bölüm',
+    paragraph: 'paragraf',
+    table: 'tablo',
+    figure: 'şekil',
+    footnote: 'dipnot',
+    quote: 'alıntı',
+    word: 'kelime',
+  },
+  en: {
+    item: 'items',
+    section: 'sections',
+    paragraph: 'paragraphs',
+    table: 'tables',
+    figure: 'figures',
+    footnote: 'footnotes',
+    quote: 'quotes',
+    word: 'words',
+  },
+};
+
+export function resolveLocaleUnitLabel(
+  kind: AuditUnitKind,
+  locale: AuditLocale = 'tr'
+): string {
+  return UNIT_LABELS[locale]?.[kind] ?? UNIT_LABELS.tr[kind];
+}
+
 export interface CountedValueItemOptions<T> {
   alwaysIncludeCountForSingle?: boolean;
   isMatch?: (v: T) => boolean;
+  locale?: AuditLocale;
 }
 
 /**
@@ -35,10 +78,12 @@ export function fromTypographyDistribution<T extends string | number>(
 export function buildCountedValueItems<T extends string | number>(
   items: ValueCountItem<T>[] | undefined,
   formatVal: (v: T) => string,
-  unitLabel = 'adet',
+  unitLabel?: string,
   options?: CountedValueItemOptions<T>
 ): DetectedValueListItem[] {
   if (!items || items.length === 0) return [];
+  const resolvedUnitLabel =
+    unitLabel ?? resolveLocaleUnitLabel('item', options?.locale ?? 'tr');
   const alwaysIncludeCountForSingle = options?.alwaysIncludeCountForSingle ?? false;
   const isMatch = options?.isMatch;
 
@@ -52,7 +97,7 @@ export function buildCountedValueItems<T extends string | number>(
     return [
       {
         text: alwaysIncludeCountForSingle
-          ? `${formatVal(only.value)} (${only.count} ${unitLabel})`
+          ? `${formatVal(only.value)} (${only.count} ${resolvedUnitLabel})`
           : formatVal(only.value),
         matchState: resolveState(only.value),
       },
@@ -62,7 +107,7 @@ export function buildCountedValueItems<T extends string | number>(
   return [...items]
     .sort((a, b) => b.count - a.count)
     .map((it) => ({
-      text: `${formatVal(it.value)} (${it.count} ${unitLabel})`,
+      text: `${formatVal(it.value)} (${it.count} ${resolvedUnitLabel})`,
       matchState: resolveState(it.value),
     }));
 }
@@ -74,11 +119,13 @@ export function buildCountedValueItems<T extends string | number>(
 export function formatCountedValues<T extends string | number>(
   items: ValueCountItem<T>[] | undefined,
   formatVal: (v: T) => string,
-  unitLabel = 'adet',
-  alwaysIncludeCountForSingle = false
+  unitLabel?: string,
+  alwaysIncludeCountForSingle = false,
+  locale: AuditLocale = 'tr'
 ): string {
   return buildCountedValueItems(items, formatVal, unitLabel, {
     alwaysIncludeCountForSingle,
+    locale,
   })
     .map((item) => item.text)
     .join(', ');
@@ -105,17 +152,19 @@ export function resolveProportionalSeverity(
 function formatHeadingProfileLabel(
   h: DetectedHeadingInfo,
   alignLabels: Record<string, string>,
-  caseLabels: Record<string, string>
+  caseLabels: Record<string, string>,
+  locale: AuditLocale = 'tr'
 ): string {
+  const isEn = locale === 'en';
   const parts: string[] = [];
   if (h.fontSizePt !== undefined) {
     parts.push(`${h.fontSizePt} pt`);
   }
   if (h.bold !== undefined) {
-    parts.push(h.bold ? 'Kalın' : 'Normal');
+    parts.push(isEn ? (h.bold ? 'Bold' : 'Regular') : h.bold ? 'Kalın' : 'Normal');
   }
   if (h.italic) {
-    parts.push('İtalik');
+    parts.push(isEn ? 'Italic' : 'İtalik');
   }
   if (h.alignment) {
     parts.push(alignLabels[h.alignment] || h.alignment);
@@ -124,9 +173,9 @@ function formatHeadingProfileLabel(
     parts.push(caseLabels[h.caseType] || h.caseType);
   }
   if (h.pageBreakBefore) {
-    parts.push('Yeni Sayfa');
+    parts.push(isEn ? 'Page Break' : 'Yeni Sayfa');
   }
-  return parts.length > 0 ? parts.join(' · ') : 'Standart';
+  return parts.length > 0 ? parts.join(' · ') : isEn ? 'Standard' : 'Standart';
 }
 
 /**
@@ -137,14 +186,16 @@ export function buildHeadingProfileItems(
   headings: DetectedHeadingInfo[],
   alignLabels: Record<string, string>,
   caseLabels: Record<string, string>,
-  isHeadingMatch?: (h: DetectedHeadingInfo) => boolean
+  isHeadingMatch?: (h: DetectedHeadingInfo) => boolean,
+  locale: AuditLocale = 'tr'
 ): DetectedValueListItem[] {
   if (!headings || headings.length === 0) return [];
 
+  const unitLabel = resolveLocaleUnitLabel('item', locale);
   const groups = new Map<string, { count: number; hasMismatch: boolean }>();
 
   for (const h of headings) {
-    const profile = formatHeadingProfileLabel(h, alignLabels, caseLabels);
+    const profile = formatHeadingProfileLabel(h, alignLabels, caseLabels, locale);
     const matches = isHeadingMatch ? isHeadingMatch(h) : true;
     const existing = groups.get(profile);
     if (existing) {
@@ -160,7 +211,7 @@ export function buildHeadingProfileItems(
   return Array.from(groups.entries())
     .sort((a, b) => b[1].count - a[1].count)
     .map(([profile, group]) => ({
-      text: `${profile} (${group.count} adet)`,
+      text: `${profile} (${group.count} ${unitLabel})`,
       matchState: !isHeadingMatch
         ? 'neutral'
         : group.hasMismatch
@@ -176,9 +227,10 @@ export function buildHeadingProfileItems(
 export function summarizeHeadingProfiles(
   headings: DetectedHeadingInfo[],
   alignLabels: Record<string, string>,
-  caseLabels: Record<string, string>
+  caseLabels: Record<string, string>,
+  locale: AuditLocale = 'tr'
 ): string {
-  return buildHeadingProfileItems(headings, alignLabels, caseLabels)
+  return buildHeadingProfileItems(headings, alignLabels, caseLabels, undefined, locale)
     .map((item) => item.text)
     .join(' | ');
 }

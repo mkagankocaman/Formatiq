@@ -6,6 +6,7 @@ import {
 } from '../../../types/document';
 import { syncTypographyFieldsFromPairs } from '../../../core/rules/ruleCompiler';
 
+export type ServiceLocale = 'tr' | 'en';
 export type AcademicPresetId = 'apa7' | 'ieee' | 'mla9';
 export type PresetPaperStandard = 'A4' | 'Letter';
 
@@ -86,6 +87,57 @@ export const ACADEMIC_PRESETS: AcademicPresetMeta[] = [
     ],
   },
 ];
+
+const ACADEMIC_PRESETS_EN: AcademicPresetMeta[] = [
+  {
+    id: 'apa7',
+    name: 'APA 7',
+    editionBadge: '7th Edition',
+    domainLabel: 'Social Sciences & Psychology',
+    description: '6 paired font–size combinations, double spacing, and cover-page protection.',
+    getSummaryItems: (paperStandard) => [
+      `${paperStandard === 'A4' ? 'A4' : 'US Letter'} · 25.4 mm margins (1 in)`,
+      'TNR 12 pt, Calibri/Arial/Georgia 11 pt, Lucida/CM 10 pt',
+      'Double (2.0) · 1.27 cm indent · Left · Tables & Figures above',
+    ],
+  },
+  {
+    id: 'ieee',
+    name: 'IEEE',
+    editionBadge: 'Official Template',
+    domainLabel: 'Engineering & Computer Science',
+    description:
+      'Official IEEE conference Word template margins, 10 pt single-spaced text, and 8 pt captions.',
+    getSummaryItems: (paperStandard) => [
+      paperStandard === 'A4'
+        ? 'A4 · Top 19 / Bottom 43 / Sides 14.3 mm'
+        : 'US Letter · Top 19.05 / Bottom 25.4 / Sides 15.9 mm',
+      'Times New Roman 10 pt · Single (1.0) · Justified',
+      'Page numbers off · H1 centered ALL CAPS · Tables/Figures 8 pt',
+    ],
+  },
+  {
+    id: 'mla9',
+    name: 'MLA 9',
+    editionBadge: '9th Edition',
+    domainLabel: 'Humanities & Literature',
+    description:
+      'Times New Roman 12 pt, double spacing, top-right page numbers, and no separate cover page.',
+    getSummaryItems: (paperStandard) => [
+      `${paperStandard === 'A4' ? 'A4' : 'US Letter'} · 25.4 mm margins (1 in)`,
+      'Times New Roman 12 pt · Double (2.0) · 1.27 cm indent',
+      'Left-aligned · Top-right page no. · Tables above / Figures below',
+    ],
+  },
+];
+
+/**
+ * Returns localized metadata for built-in academic presets (APA 7, IEEE, MLA 9).
+ * Defaults to 'tr' so existing callers and tests stay backwards compatible.
+ */
+export function getAcademicPresets(locale: ServiceLocale = 'tr'): AcademicPresetMeta[] {
+  return locale === 'en' ? ACADEMIC_PRESETS_EN : ACADEMIC_PRESETS;
+}
 
 function createCleanBaseForm(paperStandard: PresetPaperStandard): ManualRuleFormState {
   return {

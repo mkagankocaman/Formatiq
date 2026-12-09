@@ -15,9 +15,10 @@ import {
   X,
 } from 'lucide-react';
 import {
-  AI_PROVIDER_CONFIG,
   AiProviderId,
   clearStoredAiKey,
+  getAllProviderConfigs,
+  getProviderConfig,
   getStoredAiKey,
   getStoredAiModel,
   getStoredAiPrefs,
@@ -41,6 +42,7 @@ import {
   EMPTY_MANUAL_RULE_FORM,
   ManualRuleFormState,
 } from '../../../types/document';
+import { pickLang, useLanguage } from '../../../i18n';
 
 interface AiGuideRuleImporterProps {
   onApplyRuleForm: (
@@ -64,6 +66,7 @@ function formatBytes(bytes: number): string {
 export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
   onApplyRuleForm,
 }) => {
+  const { resolvedLanguage } = useLanguage();
   const initialPrefs = useMemo(() => getStoredAiPrefs(), []);
   const [provider, setProvider] = useState<AiProviderId>(initialPrefs.provider);
   const [selectedModel, setSelectedModel] = useState<string>(() =>
@@ -86,7 +89,7 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
   const [hasAnalyzedEmpty, setHasAnalyzedEmpty] = useState(false);
   const [proposals, setProposals] = useState<ExtractedRuleProposal[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [appliedNotice, setAppliedNotice] = useState<string | null>(null);
+  const [appliedCount, setAppliedCount] = useState<number | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -102,7 +105,14 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
     };
   }, []);
 
-  const providerMeta = AI_PROVIDER_CONFIG[provider];
+  const allProviders = useMemo(
+    () => getAllProviderConfigs(resolvedLanguage),
+    [resolvedLanguage]
+  );
+  const providerMeta = useMemo(
+    () => getProviderConfig(provider, resolvedLanguage),
+    [provider, resolvedLanguage]
+  );
   const cleanKey = sanitizeApiKey(apiKeyInput);
   const hasStoredOrEnteredKey =
     cleanKey.length > 0 || getStoredAiKey(provider).length > 0;
@@ -114,7 +124,7 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
     setSelectedModel(getStoredAiModel(nextProvider));
     setApiKeyInput(getStoredAiKey(nextProvider));
     setErrorMsg(null);
-    setAppliedNotice(null);
+    setAppliedCount(null);
   };
 
   const handleModelChange = (nextModel: string) => {
@@ -151,7 +161,7 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
     setSelectedFile(file);
     setErrorMsg(null);
     setHasAnalyzedEmpty(false);
-    setAppliedNotice(null);
+    setAppliedCount(null);
   };
 
   const handleClearFile = () => {
@@ -166,7 +176,13 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
 
   const handleAnalyze = async () => {
     if (!cleanKey) {
-      setErrorMsg('Devam etmek için lütfen bir API anahtarı girin.');
+      setErrorMsg(
+        pickLang(
+          resolvedLanguage,
+          'Devam etmek için lütfen bir API anahtarı girin.',
+          'Please enter an API key to continue.'
+        )
+      );
       return;
     }
 
@@ -177,7 +193,7 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
     setIsAnalyzing(true);
     setErrorMsg(null);
     setHasAnalyzedEmpty(false);
-    setAppliedNotice(null);
+    setAppliedCount(null);
     setProposals([]);
     setSelectedIds(new Set());
 
@@ -186,11 +202,17 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
         sourceMode === 'file'
           ? await (async () => {
               if (!selectedFile) {
-                throw new Error('Lütfen analiz edilecek bir kılavuz dosyası seçin.');
+                throw new Error(
+                  pickLang(
+                    resolvedLanguage,
+                    'Lütfen analiz edilecek bir kılavuz dosyası seçin.',
+                    'Please select a style guide file to analyze.'
+                  )
+                );
               }
-              return readGuideFile(selectedFile);
+              return readGuideFile(selectedFile, resolvedLanguage);
             })()
-          : prepareGuideTextInput(pastedText);
+          : prepareGuideTextInput(pastedText, resolvedLanguage);
 
       const result = await extractRulesFromGuide({
         provider,
@@ -198,6 +220,7 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
         apiKey: cleanKey,
         input: preparedInput,
         signal: controller.signal,
+        locale: resolvedLanguage,
       });
 
       if (controller.signal.aborted) return;
@@ -221,7 +244,11 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
       const message =
         err instanceof Error
           ? err.message
-          : 'Kılavuz analizi sırasında beklenmeyen bir hata oluştu.';
+          : pickLang(
+              resolvedLanguage,
+              'Kılavuz analizi sırasında beklenmeyen bir hata oluştu.',
+              'An unexpected error occurred while analyzing the style guide.'
+            );
       setErrorMsg(redactSecrets(message, cleanKey));
     } finally {
       if (abortControllerRef.current === controller) {
@@ -247,7 +274,7 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
       }
       return next;
     });
-    setAppliedNotice(null);
+    setAppliedCount(null);
   };
 
   const allSelected =
@@ -259,7 +286,7 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
     } else {
       setSelectedIds(new Set(proposals.map((p) => p.id)));
     }
-    setAppliedNotice(null);
+    setAppliedCount(null);
   };
 
   const selectedProposals = useMemo(
@@ -277,28 +304,37 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
         protectFirstPage: prev.protectFirstPage,
       })
     );
-    setAppliedNotice(
-      `${selectedProposals.length} kural uygulandı (önceki kurallar sıfırlandı, kapak koruması korundu). Aşağıdaki 01–06 kategorilerinden dilediğiniz alanı elle düzenleyebilirsiniz.`
-    );
+    setAppliedCount(selectedProposals.length);
   };
+
+  const appliedNotice =
+    appliedCount !== null
+      ? pickLang(
+          resolvedLanguage,
+          `${appliedCount} kural uygulandı (önceki kurallar sıfırlandı, kapak koruması korundu). Aşağıdaki 01–06 kategorilerinden dilediğiniz alanı elle düzenleyebilirsiniz.`,
+          `${appliedCount} ${appliedCount === 1 ? 'rule' : 'rules'} applied (previous rules reset, cover-page protection preserved). You can fine-tune any field manually in categories 01–06 below.`
+        )
+      : null;
 
   return (
     <div className="space-y-3.5 rounded-lg border border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8]/70 dark:bg-[#161D2B]/55 p-3">
-      {/* BYOK Gizlilik Notu */}
+      {/* BYOK Privacy Notice */}
       <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
-        Denetlenen Word belgeleriniz yerel kalır. Yalnızca yüklediğiniz yazım
-        kılavuzu, kendi API anahtarınızla doğrudan seçtiğiniz AI sağlayıcısına
-        gönderilir.
+        {pickLang(
+          resolvedLanguage,
+          'Denetlenen Word belgeleriniz yerel kalır. Yalnızca yüklediğiniz yazım kılavuzu, kendi API anahtarınızla doğrudan seçtiğiniz AI sağlayıcısına gönderilir.',
+          'Your audited Word documents stay local. Only the style guide you provide is sent directly to your chosen AI provider using your own API key.'
+        )}
       </p>
 
-      {/* Sağlayıcı Seçici */}
+      {/* Provider Selector */}
       <div className="space-y-1.5">
         <span className="block text-xs font-medium text-slate-600 dark:text-slate-300">
-          AI Sağlayıcı (BYOK)
+          {pickLang(resolvedLanguage, 'AI Sağlayıcı (BYOK)', 'AI Provider (BYOK)')}
         </span>
         <div
           role="tablist"
-          aria-label="AI sağlayıcı seçimi"
+          aria-label={pickLang(resolvedLanguage, 'AI sağlayıcı seçimi', 'Select AI provider')}
           className="grid grid-cols-2 gap-1 bg-slate-200/75 dark:bg-[#0C1017]/80 p-1 rounded-md border border-slate-200/70 dark:border-[#232D3F]"
         >
           {(['gemini', 'openai'] as const).map((id) => {
@@ -316,14 +352,14 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
                     : 'text-slate-600 hover:text-[#141A23] dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
-                {AI_PROVIDER_CONFIG[id].label}
+                {allProviders[id].label}
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Aktif Model Seçici */}
+      {/* Active Model Selector */}
       <div className="space-y-1.5">
         <label
           htmlFor={modelSelectId}
@@ -344,11 +380,12 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
           ))}
         </select>
         <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-          Seçili model kodu: {selectedModel}
+          {pickLang(resolvedLanguage, 'Seçili model kodu:', 'Selected model ID:')}{' '}
+          {selectedModel}
         </p>
       </div>
 
-      {/* API Anahtarı Girişi */}
+      {/* API Key Input */}
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <label
@@ -356,7 +393,7 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
             className="text-xs font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1.5"
           >
             <KeyRound className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
-            <span>API Anahtarı</span>
+            <span>{pickLang(resolvedLanguage, 'API Anahtarı', 'API Key')}</span>
           </label>
           <a
             href={providerMeta.consoleUrl}
@@ -384,8 +421,16 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
             <button
               type="button"
               onClick={() => setShowApiKey((v) => !v)}
-              aria-label={showApiKey ? 'API anahtarını gizle' : 'API anahtarını göster'}
-              title={showApiKey ? 'Gizle' : 'Göster'}
+              aria-label={
+                showApiKey
+                  ? pickLang(resolvedLanguage, 'API anahtarını gizle', 'Hide API key')
+                  : pickLang(resolvedLanguage, 'API anahtarını göster', 'Show API key')
+              }
+              title={
+                showApiKey
+                  ? pickLang(resolvedLanguage, 'Gizle', 'Hide')
+                  : pickLang(resolvedLanguage, 'Göster', 'Show')
+              }
               className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center rounded text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 cursor-pointer"
             >
               {showApiKey ? (
@@ -400,12 +445,20 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
             <button
               type="button"
               onClick={handleClearKey}
-              title="Kayıtlı API anahtarını sil"
-              aria-label="Kayıtlı API anahtarını sil"
+              title={pickLang(
+                resolvedLanguage,
+                'Kayıtlı API anahtarını sil',
+                'Clear saved API key'
+              )}
+              aria-label={pickLang(
+                resolvedLanguage,
+                'Kayıtlı API anahtarını sil',
+                'Clear saved API key'
+              )}
               className="h-11 px-2.5 shrink-0 inline-flex items-center gap-1 rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#111620] text-xs font-medium text-slate-600 hover:text-rose-600 hover:border-rose-200 dark:text-slate-300 dark:hover:text-rose-400 dark:hover:border-rose-900/60 transition-colors cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Sil</span>
+              <span>{pickLang(resolvedLanguage, 'Sil', 'Clear')}</span>
             </button>
           )}
         </div>
@@ -421,15 +474,25 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
             onChange={(e) => handleRememberToggle(e.target.checked)}
             className="h-4 w-4 rounded border-slate-300 text-[#1E3A5F] focus:ring-[#1E3A5F] dark:border-[#2A364B] dark:bg-[#111620]"
           />
-          <span>Bu tarayıcıda hatırla (localStorage)</span>
+          <span>
+            {pickLang(
+              resolvedLanguage,
+              'Bu tarayıcıda hatırla (localStorage)',
+              'Remember in this browser (localStorage)'
+            )}
+          </span>
         </label>
       </div>
 
-      {/* Kılavuz Kaynağı Seçici */}
+      {/* Style Guide Source Selector */}
       <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-[#232D3F]">
         <div
           role="tablist"
-          aria-label="Kılavuz girdi biçimi"
+          aria-label={pickLang(
+            resolvedLanguage,
+            'Kılavuz girdi biçimi',
+            'Style guide input mode'
+          )}
           className="grid grid-cols-2 gap-1 bg-slate-200/75 dark:bg-[#0C1017]/80 p-1 rounded-md border border-slate-200/70 dark:border-[#232D3F]"
         >
           <button
@@ -446,7 +509,7 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
                 : 'text-slate-600 hover:text-[#141A23] dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
-            Dosya Yükle
+            {pickLang(resolvedLanguage, 'Dosya Yükle', 'Upload File')}
           </button>
           <button
             type="button"
@@ -462,7 +525,7 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
                 : 'text-slate-600 hover:text-[#141A23] dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
-            Metin Yapıştır
+            {pickLang(resolvedLanguage, 'Metin Yapıştır', 'Paste Text')}
           </button>
         </div>
 
@@ -481,10 +544,20 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
               className="w-full min-h-11 px-3 py-2.5 rounded-md border border-dashed border-slate-300 dark:border-[#2E3B52] bg-white/80 dark:bg-[#111620]/80 hover:border-[#1E3A5F] dark:hover:border-[#6B93C6] text-xs font-medium text-slate-700 dark:text-slate-300 flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <Upload className="w-4 h-4 text-[#1E3A5F] dark:text-[#7BA3D6] shrink-0" />
-              <span>Kılavuz Dosyası Seç</span>
+              <span>
+                {pickLang(
+                  resolvedLanguage,
+                  'Kılavuz Dosyası Seç',
+                  'Select Style Guide File'
+                )}
+              </span>
             </button>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-              Desteklenenler: PDF, DOCX, TXT, MD, HTML, PNG, JPG, WEBP
+              {pickLang(
+                resolvedLanguage,
+                'Desteklenenler: PDF, DOCX, TXT, MD, HTML, PNG, JPG, WEBP',
+                'Supported: PDF, DOCX, TXT, MD, HTML, PNG, JPG, WEBP'
+              )}
             </p>
 
             {selectedFile && (
@@ -502,7 +575,11 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
                   <button
                     type="button"
                     onClick={handleClearFile}
-                    aria-label="Seçili kılavuz dosyasını kaldır"
+                    aria-label={pickLang(
+                      resolvedLanguage,
+                      'Seçili kılavuz dosyasını kaldır',
+                      'Remove selected style guide file'
+                    )}
                     className="w-7 h-7 flex items-center justify-center rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -514,7 +591,7 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
         ) : (
           <div>
             <label htmlFor={pasteInputId} className="sr-only">
-              Yazım kılavuzu metni
+              {pickLang(resolvedLanguage, 'Yazım kılavuzu metni', 'Style guide text')}
             </label>
             <textarea
               id={pasteInputId}
@@ -524,25 +601,35 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
                 setPastedText(e.target.value);
                 setErrorMsg(null);
               }}
-              placeholder="Üniversite veya kurum yazım kılavuzu maddelerini buraya yapıştırın..."
+              placeholder={pickLang(
+                resolvedLanguage,
+                'Üniversite veya kurum yazım kılavuzu maddelerini buraya yapıştırın...',
+                'Paste university, journal, or corporate style guide rules here...'
+              )}
               className="w-full min-h-[104px] rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#111620] p-2.5 text-base sm:text-xs text-[#141A23] dark:text-[#E6ECF5] placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-[#1E3A5F] dark:focus:border-[#6B93C6] focus:outline-none transition-colors resize-y"
             />
           </div>
         )}
 
-        {/* Analiz Et / İptal Et Butonu */}
+        {/* Analyze / Cancel Button */}
         {isAnalyzing ? (
           <div className="flex items-center gap-2">
             <div className="flex-1 h-11 px-3 rounded-lg bg-[#1E3A5F]/90 dark:bg-[#284B7A]/90 text-white text-xs font-semibold flex items-center justify-center gap-2">
               <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-              <span>Kılavuz Analiz Ediliyor...</span>
+              <span>
+                {pickLang(
+                  resolvedLanguage,
+                  'Kılavuz Analiz Ediliyor...',
+                  'Analyzing Style Guide...'
+                )}
+              </span>
             </div>
             <button
               type="button"
               onClick={handleCancelAnalyze}
               className="h-11 px-3 rounded-lg border border-slate-300 dark:border-[#2E3B52] bg-white dark:bg-[#111620] text-xs font-semibold text-slate-700 hover:text-rose-600 dark:text-slate-200 dark:hover:text-rose-400 cursor-pointer transition-colors"
             >
-              İptal Et
+              {pickLang(resolvedLanguage, 'İptal Et', 'Cancel')}
             </button>
           </div>
         ) : (
@@ -553,12 +640,18 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
             className="w-full h-11 px-4 rounded-lg bg-[#1E3A5F] hover:bg-[#162C49] disabled:bg-slate-300 disabled:text-slate-500 dark:bg-[#284B7A] dark:hover:bg-[#315A91] dark:disabled:bg-[#1E2636] dark:disabled:text-slate-500 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
           >
             <Sparkles className="w-4 h-4 shrink-0" />
-            <span>Kılavuzu Analiz Et</span>
+            <span>
+              {pickLang(
+                resolvedLanguage,
+                'Kılavuzu Analiz Et',
+                'Analyze Style Guide'
+              )}
+            </span>
           </button>
         )}
       </div>
 
-      {/* Hata Banner */}
+      {/* Error Banner */}
       {errorMsg && (
         <div
           role="alert"
@@ -569,7 +662,11 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
           <button
             type="button"
             onClick={() => setErrorMsg(null)}
-            aria-label="Hata mesajını kapat"
+            aria-label={pickLang(
+              resolvedLanguage,
+              'Hata mesajını kapat',
+              'Dismiss error message'
+            )}
             className="shrink-0 text-rose-500 hover:text-rose-700 dark:hover:text-rose-200 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
@@ -577,28 +674,36 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
         </div>
       )}
 
-      {/* Boş Sonuç Bildirimi */}
+      {/* Empty Result Notice */}
       {hasAnalyzedEmpty && proposals.length === 0 && !errorMsg && (
         <div className="rounded-md border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/30 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
-          Kılavuzda açıkça belirtilmiş bir biçimlendirme kuralı bulunamadı.
-          Lütfen kılavuzun ilgili sayfasını veya metin bölümünü girdiğinizden
-          emin olun.
+          {pickLang(
+            resolvedLanguage,
+            'Kılavuzda açıkça belirtilmiş bir biçimlendirme kuralı bulunamadı. Lütfen kılavuzun ilgili sayfasını veya metin bölümünü girdiğinizden emin olun.',
+            'No explicitly stated formatting rules were found in the guide. Please make sure you provided the relevant page or text section of the style guide.'
+          )}
         </div>
       )}
 
-      {/* Kanıtlı Önizleme Listesi */}
+      {/* Grounded Proposals Preview List */}
       {proposals.length > 0 && (
         <div className="space-y-2.5 pt-2 border-t border-slate-200/70 dark:border-[#232D3F]">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[#141A23] dark:text-[#E6ECF5]">
-              Çıkarılan Kurallar ({proposals.length})
+              {pickLang(
+                resolvedLanguage,
+                `Çıkarılan Kurallar (${proposals.length})`,
+                `Extracted Rules (${proposals.length})`
+              )}
             </span>
             <button
               type="button"
               onClick={handleToggleAll}
               className="text-xs font-medium text-[#1E3A5F] hover:underline dark:text-[#7BA3D6] cursor-pointer"
             >
-              {allSelected ? 'Seçimi Kaldır' : 'Tümünü Seç'}
+              {allSelected
+                ? pickLang(resolvedLanguage, 'Seçimi Kaldır', 'Deselect All')
+                : pickLang(resolvedLanguage, 'Tümünü Seç', 'Select All')}
             </button>
           </div>
 
@@ -649,12 +754,18 @@ export const AiGuideRuleImporter: React.FC<AiGuideRuleImporterProps> = ({
             className="w-full h-11 px-4 rounded-lg bg-[#1E3A5F] hover:bg-[#162C49] disabled:bg-slate-300 disabled:text-slate-500 dark:bg-[#284B7A] dark:hover:bg-[#315A91] dark:disabled:bg-[#1E2636] dark:disabled:text-slate-500 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
           >
             <Check className="w-4 h-4 shrink-0" />
-            <span>Seçili Kuralları Uygula ({selectedProposals.length})</span>
+            <span>
+              {pickLang(
+                resolvedLanguage,
+                `Seçili Kuralları Uygula (${selectedProposals.length})`,
+                `Apply Selected Rules (${selectedProposals.length})`
+              )}
+            </span>
           </button>
         </div>
       )}
 
-      {/* Uygulama Onay Bildirimi */}
+      {/* Applied Confirmation Notice */}
       {appliedNotice && (
         <div
           role="status"

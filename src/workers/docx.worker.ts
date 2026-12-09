@@ -1,6 +1,7 @@
 import * as Comlink from 'comlink';
 import { parseDocxFile, ExtractedDocxData } from '../core/parser/openXmlParser';
 import { autoFixDocxWithRules } from '../core/autofixer/docxAutoFixer';
+import type { AuditLocale } from '../core/auditor/distributionFormatter';
 import { DocumentRules } from '../types/document';
 
 export interface WorkerAutoFixResult {
@@ -19,12 +20,13 @@ export const docxWorkerApi = {
   async autoFixDocx(
     fileBuffer: ArrayBuffer,
     rules: DocumentRules,
-    customFileName?: string
+    customFileName?: string,
+    locale: AuditLocale = 'tr'
   ): Promise<WorkerAutoFixResult> {
     const blob = new Blob([fileBuffer], {
       type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     });
-    const result = await autoFixDocxWithRules(blob, rules, customFileName);
+    const result = await autoFixDocxWithRules(blob, rules, customFileName, locale);
     const fixedArrayBuffer = await result.fixedBlob.arrayBuffer();
 
     // Re-parse inside the same Worker turn before transferring ownership of fixedArrayBuffer

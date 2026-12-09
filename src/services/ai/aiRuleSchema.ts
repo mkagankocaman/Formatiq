@@ -10,6 +10,9 @@ import {
   ManualRuleFormState,
 } from '../../types/document';
 import { syncTypographyFieldsFromPairs } from '../../core/rules/ruleCompiler';
+import type { ServiceLocale } from './aiKeyStorage';
+
+export type { ServiceLocale };
 
 export type RuleCategoryKey =
   | 'pageSetup'
@@ -81,7 +84,10 @@ const evidenceField = (valueNode: SchemaDslNode, description?: string): SchemaDs
     sObj(
       {
         value: valueNode,
-        evidenceQuote: sStr(undefined, 'Kılavuzdaki birebir kanıt cümlesi veya tablo satırı'),
+        evidenceQuote: sStr(
+          undefined,
+          'Exact verbatim evidence sentence or table row from the style guide (in its original language)'
+        ),
       },
       description
     )
@@ -93,7 +99,10 @@ const lengthField = (description?: string): SchemaDslNode =>
       {
         value: sNum(),
         unit: sStr(['mm', 'cm', 'in']),
-        evidenceQuote: sStr(undefined, 'Kılavuzdaki birebir kanıt cümlesi veya tablo satırı'),
+        evidenceQuote: sStr(
+          undefined,
+          'Exact verbatim evidence sentence or table row from the style guide (in its original language)'
+        ),
       },
       description
     )
@@ -132,17 +141,17 @@ const ROOT_RULE_SCHEMA_DSL: SchemaDslNode = sObj({
           sizePt: sNum(),
         })
       ),
-      'Birden fazla yazı tipine farklı puntolarla izin verildiğinde eşleşik font-punto çiftleri (ör. Times New Roman 12 pt, Calibri 11 pt)'
+      'Paired font-size combinations when multiple fonts are allowed with different sizes (e.g., Times New Roman 12 pt, Calibri 11 pt)'
     ),
     allowedFonts: evidenceField(sArr(sStr())),
     fontSizePt: evidenceField(sNum()),
-    lineSpacing: evidenceField(sNum('Standart satır aralığı: 1, 1.15, 1.5 veya 2')),
+    lineSpacing: evidenceField(sNum('Standard line spacing: 1, 1.15, 1.5, or 2')),
     spaceBeforePt: evidenceField(sNum()),
     spaceAfterPt: evidenceField(sNum()),
     firstLineIndent: lengthField(),
     alignment: evidenceField(sStr(['justified', 'left', 'center', 'right'])),
     footnoteFontSizePt: evidenceField(sNum()),
-    footnoteLineSpacing: evidenceField(sNum('Dipnot satır aralığı: 1, 1.15, 1.5 veya 2')),
+    footnoteLineSpacing: evidenceField(sNum('Footnote line spacing: 1, 1.15, 1.5, or 2')),
   }),
   headings: sObj({
     level_1: headingLevelSchema(),
@@ -172,7 +181,7 @@ const ROOT_RULE_SCHEMA_DSL: SchemaDslNode = sObj({
     figureCaptionFontSizePt: evidenceField(sNum()),
     figureCaptionPosition: evidenceField(sStr(['above', 'below'])),
     blockQuoteFontSizePt: evidenceField(sNum()),
-    blockQuoteLineSpacing: evidenceField(sNum('Blok alıntı satır aralığı: 1, 1.15, 1.5 veya 2')),
+    blockQuoteLineSpacing: evidenceField(sNum('Block quote line spacing: 1, 1.15, 1.5, or 2')),
     blockQuoteLeftIndent: lengthField(),
   }),
   wordLimits: sObj({
@@ -330,6 +339,9 @@ const GENERIC_QUOTE_BLACKLIST = new Set([
   'geçerli değil',
   'unspecified',
   'not specified',
+  'not mentioned',
+  'not stated',
+  'unknown',
   'empty',
   '...',
   '-',
@@ -338,7 +350,10 @@ const GENERIC_QUOTE_BLACKLIST = new Set([
 function normalizeForGrounding(text: string): string {
   return text
     .normalize('NFKC')
+    // Fold Turkish İ -> i cleanly, then map dotless ı (including Turkish-lowercased ASCII I)
+    // to 'i' so both Turkish and English guides ground identically regardless of letter casing.
     .toLocaleLowerCase('tr-TR')
+    .replace(/ı/g, 'i')
     .replace(/[“”„‟]/g, '"')
     .replace(/[‘’‚‛]/g, "'")
     .replace(/[–—]/g, '-')
@@ -485,41 +500,90 @@ function isFiniteInRange(val: unknown, min: number, max: number): val is number 
   return typeof val === 'number' && Number.isFinite(val) && val >= min && val <= max;
 }
 
-const ALIGNMENT_LABELS: Record<string, string> = {
-  justified: 'İki Yana Yasla',
-  left: 'Sola Hizala',
-  center: 'Ortala',
-  right: 'Sağa Hizala',
+const ALIGNMENT_LABELS: Record<ServiceLocale, Record<string, string>> = {
+  tr: {
+    justified: 'İki Yana Yasla',
+    left: 'Sola Hizala',
+    center: 'Ortala',
+    right: 'Sağa Hizala',
+  },
+  en: {
+    justified: 'Justified',
+    left: 'Left',
+    center: 'Center',
+    right: 'Right',
+  },
 };
 
-const PAGE_NUMBER_POS_LABELS: Record<string, string> = {
-  bottom_center: 'Alt Orta',
-  bottom_right: 'Alt Sağ',
-  bottom_left: 'Alt Sol',
-  top_center: 'Üst Orta',
-  top_right: 'Üst Sağ',
-  top_left: 'Üst Sol',
+const PAGE_NUMBER_POS_LABELS: Record<ServiceLocale, Record<string, string>> = {
+  tr: {
+    bottom_center: 'Alt Orta',
+    bottom_right: 'Alt Sağ',
+    bottom_left: 'Alt Sol',
+    top_center: 'Üst Orta',
+    top_right: 'Üst Sağ',
+    top_left: 'Üst Sol',
+  },
+  en: {
+    bottom_center: 'Bottom Center',
+    bottom_right: 'Bottom Right',
+    bottom_left: 'Bottom Left',
+    top_center: 'Top Center',
+    top_right: 'Top Right',
+    top_left: 'Top Left',
+  },
 };
 
-const PAGE_NUMBER_STYLE_LABELS: Record<string, string> = {
-  arabic: 'Arapça (1, 2, 3)',
-  roman_lowercase: 'Küçük Roma (i, ii, iii)',
-  roman_uppercase: 'Büyük Roma (I, II, III)',
+const PAGE_NUMBER_STYLE_LABELS: Record<ServiceLocale, Record<string, string>> = {
+  tr: {
+    arabic: 'Arapça (1, 2, 3)',
+    roman_lowercase: 'Küçük Roma (i, ii, iii)',
+    roman_uppercase: 'Büyük Roma (I, II, III)',
+  },
+  en: {
+    arabic: 'Arabic (1, 2, 3)',
+    roman_lowercase: 'Lowercase Roman (i, ii, iii)',
+    roman_uppercase: 'Uppercase Roman (I, II, III)',
+  },
 };
 
-const CAPTION_POS_LABELS: Record<string, string> = {
-  above: 'Üstte',
-  below: 'Altta',
+const CAPTION_POS_LABELS: Record<ServiceLocale, Record<string, string>> = {
+  tr: {
+    above: 'Üstte',
+    below: 'Altta',
+  },
+  en: {
+    above: 'Above',
+    below: 'Below',
+  },
 };
 
-const CATEGORY_LABELS: Record<RuleCategoryKey, string> = {
-  pageSetup: '01 · Sayfa Yapısı ve Boşluklar',
-  typography: '02 · Gövde Tipografisi ve Dipnot',
-  headings: '03 · Başlık Formatları (H1–H4)',
-  numbering: '04 · Sayfa Numaralandırma',
-  visuals: '05 · Tablo, Şekil ve Blok Alıntı',
-  wordLimits: '06 · Kelime Sınırı',
+const CATEGORY_LABELS: Record<ServiceLocale, Record<RuleCategoryKey, string>> = {
+  tr: {
+    pageSetup: '01 · Sayfa Yapısı ve Boşluklar',
+    typography: '02 · Gövde Tipografisi ve Dipnot',
+    headings: '03 · Başlık Formatları (H1–H4)',
+    numbering: '04 · Sayfa Numaralandırma',
+    visuals: '05 · Tablo, Şekil ve Blok Alıntı',
+    wordLimits: '06 · Kelime Sınırı',
+  },
+  en: {
+    pageSetup: '01 · Page Setup & Margins',
+    typography: '02 · Body Typography & Footnotes',
+    headings: '03 · Heading Formats (H1–H4)',
+    numbering: '04 · Page Numbering',
+    visuals: '05 · Tables, Figures & Block Quotes',
+    wordLimits: '06 · Word Limits',
+  },
 };
+
+function formatLineSpacingValue(spacing: 1 | 1.15 | 1.5 | 2, locale: ServiceLocale): string {
+  if (locale === 'en') {
+    if (spacing === 1) return 'Single (1.0)';
+    if (spacing === 2) return 'Double (2.0)';
+  }
+  return `${spacing}`;
+}
 
 function normalizeEnumString(val: unknown): string {
   return typeof val === 'string' ? val.trim().toLowerCase() : '';
@@ -538,7 +602,8 @@ function parseAlignment(val: unknown): 'justified' | 'left' | 'center' | 'right'
  */
 export function validateAndBuildRuleProposals(
   rawJson: unknown,
-  sourceTextForGrounding?: string
+  sourceTextForGrounding?: string,
+  locale: ServiceLocale = 'tr'
 ): ExtractedRuleProposal[] {
   let parsed: unknown = rawJson;
   if (typeof rawJson === 'string') {
@@ -550,6 +615,7 @@ export function validateAndBuildRuleProposals(
   }
   if (!isPlainObject(parsed)) return [];
 
+  const isEn = locale === 'en';
   const proposals: ExtractedRuleProposal[] = [];
 
   const pushProposal = (
@@ -563,7 +629,7 @@ export function validateAndBuildRuleProposals(
     proposals.push({
       id,
       category,
-      categoryLabel: CATEGORY_LABELS[category],
+      categoryLabel: CATEGORY_LABELS[locale][category],
       fieldLabel,
       formattedValue,
       evidenceQuote,
@@ -588,7 +654,7 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           'pageSetup.paperSize',
           'pageSetup',
-          'Kağıt Boyutu',
+          isEn ? 'Paper Size' : 'Kağıt Boyutu',
           resolvedPaper,
           paperEntry.evidenceQuote,
           (d) => {
@@ -605,8 +671,14 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           'pageSetup.orientation',
           'pageSetup',
-          'Yönlendirme',
-          oNorm === 'portrait' ? 'Dikey' : 'Yatay',
+          isEn ? 'Orientation' : 'Yönlendirme',
+          isEn
+            ? oNorm === 'portrait'
+              ? 'Portrait'
+              : 'Landscape'
+            : oNorm === 'portrait'
+            ? 'Dikey'
+            : 'Yatay',
           orientEntry.evidenceQuote,
           (d) => {
             d.orientation = oNorm;
@@ -627,13 +699,13 @@ export function validateAndBuildRuleProposals(
         | 'marginFooterMm'
         | 'marginGutterMm';
     }> = [
-      { key: 'marginLeft', label: 'Sol Kenar Boşluğu', formKey: 'marginLeftMm' },
-      { key: 'marginRight', label: 'Sağ Kenar Boşluğu', formKey: 'marginRightMm' },
-      { key: 'marginTop', label: 'Üst Kenar Boşluğu', formKey: 'marginTopMm' },
-      { key: 'marginBottom', label: 'Alt Kenar Boşluğu', formKey: 'marginBottomMm' },
-      { key: 'marginGutter', label: 'Cilt Payı', formKey: 'marginGutterMm' },
-      { key: 'marginHeader', label: 'Üstbilgi Mesafesi', formKey: 'marginHeaderMm' },
-      { key: 'marginFooter', label: 'Altbilgi Mesafesi', formKey: 'marginFooterMm' },
+      { key: 'marginLeft', label: isEn ? 'Left Margin' : 'Sol Kenar Boşluğu', formKey: 'marginLeftMm' },
+      { key: 'marginRight', label: isEn ? 'Right Margin' : 'Sağ Kenar Boşluğu', formKey: 'marginRightMm' },
+      { key: 'marginTop', label: isEn ? 'Top Margin' : 'Üst Kenar Boşluğu', formKey: 'marginTopMm' },
+      { key: 'marginBottom', label: isEn ? 'Bottom Margin' : 'Alt Kenar Boşluğu', formKey: 'marginBottomMm' },
+      { key: 'marginGutter', label: isEn ? 'Gutter Margin' : 'Cilt Payı', formKey: 'marginGutterMm' },
+      { key: 'marginHeader', label: isEn ? 'Header Distance' : 'Üstbilgi Mesafesi', formKey: 'marginHeaderMm' },
+      { key: 'marginFooter', label: isEn ? 'Footer Distance' : 'Altbilgi Mesafesi', formKey: 'marginFooterMm' },
     ];
 
     for (const mf of marginFields) {
@@ -660,8 +732,8 @@ export function validateAndBuildRuleProposals(
       pushProposal(
         'pageSetup.protectFirstPage',
         'pageSetup',
-        'İlk Sayfa (Kapak) Koruması',
-        protectVal ? 'Koru' : 'Koruma Kapalı',
+        isEn ? 'First Page (Cover) Protection' : 'İlk Sayfa (Kapak) Koruması',
+        isEn ? (protectVal ? 'Yes' : 'No') : protectVal ? 'Koru' : 'Koruma Kapalı',
         protectEntry.evidenceQuote,
         (d) => {
           d.protectFirstPage = protectVal;
@@ -702,7 +774,7 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           'typography.fontSizePairs',
           'typography',
-          'Yazı Tipi–Punto Eşleşmeleri',
+          isEn ? 'Font–Size Pairs' : 'Yazı Tipi–Punto Eşleşmeleri',
           formattedPairs,
           pairsEntry.evidenceQuote,
           (d) => {
@@ -737,7 +809,7 @@ export function validateAndBuildRuleProposals(
           pushProposal(
             'typography.allowedFonts',
             'typography',
-            'Yazı Tipi (Font)',
+            isEn ? 'Font Family' : 'Yazı Tipi (Font)',
             fonts.join(', '),
             fontsEntry.evidenceQuote,
             (d) => {
@@ -754,7 +826,7 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           'typography.fontSizePt',
           'typography',
-          'Gövde Yazı Boyutu',
+          isEn ? 'Body Font Size' : 'Gövde Yazı Boyutu',
           `${pt} pt`,
           fontSizeEntry.evidenceQuote,
           (d) => {
@@ -772,8 +844,8 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           'typography.lineSpacing',
           'typography',
-          'Gövde Satır Aralığı',
-          `${snapped}`,
+          isEn ? 'Body Line Spacing' : 'Gövde Satır Aralığı',
+          formatLineSpacingValue(snapped, locale),
           lineSpacingEntry.evidenceQuote,
           (d) => {
             d.lineSpacing = snapped;
@@ -788,7 +860,7 @@ export function validateAndBuildRuleProposals(
       pushProposal(
         'typography.spaceBeforePt',
         'typography',
-        'Paragraf Öncesi Boşluk',
+        isEn ? 'Space Before Paragraph' : 'Paragraf Öncesi Boşluk',
         `${pt} pt`,
         spaceBeforeEntry.evidenceQuote,
         (d) => {
@@ -803,7 +875,7 @@ export function validateAndBuildRuleProposals(
       pushProposal(
         'typography.spaceAfterPt',
         'typography',
-        'Paragraf Sonrası Boşluk',
+        isEn ? 'Space After Paragraph' : 'Paragraf Sonrası Boşluk',
         `${pt} pt`,
         spaceAfterEntry.evidenceQuote,
         (d) => {
@@ -819,7 +891,7 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           'typography.firstLineIndent',
           'typography',
-          'İlk Satır Girintisi',
+          isEn ? 'First-Line Indent' : 'İlk Satır Girintisi',
           `${cm} cm`,
           indentEntry.evidenceQuote,
           (d) => {
@@ -836,8 +908,8 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           'typography.alignment',
           'typography',
-          'Paragraf Hizalama',
-          ALIGNMENT_LABELS[aligned],
+          isEn ? 'Paragraph Alignment' : 'Paragraf Hizalama',
+          ALIGNMENT_LABELS[locale][aligned],
           alignEntry.evidenceQuote,
           (d) => {
             d.alignment = aligned;
@@ -852,7 +924,7 @@ export function validateAndBuildRuleProposals(
       pushProposal(
         'typography.footnoteFontSizePt',
         'typography',
-        'Dipnot Yazı Boyutu',
+        isEn ? 'Footnote Font Size' : 'Dipnot Yazı Boyutu',
         `${pt} pt`,
         fnSizeEntry.evidenceQuote,
         (d) => {
@@ -871,8 +943,8 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           'typography.footnoteLineSpacing',
           'typography',
-          'Dipnot Satır Aralığı',
-          `${snapped}`,
+          isEn ? 'Footnote Line Spacing' : 'Dipnot Satır Aralığı',
+          formatLineSpacingValue(snapped, locale),
           fnSpacingEntry.evidenceQuote,
           (d) => {
             d.footnoteLineSpacing = snapped;
@@ -907,7 +979,7 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           `headings.${lvlKey}.sizePt`,
           'headings',
-          `${hLabel} Yazı Boyutu`,
+          isEn ? `${hLabel} Font Size` : `${hLabel} Yazı Boyutu`,
           `${pt} pt`,
           sizeEntry.evidenceQuote,
           (d) => updateLvl(d, { sizePt: pt })
@@ -920,8 +992,8 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           `headings.${lvlKey}.bold`,
           'headings',
-          `${hLabel} Kalınlık`,
-          val ? 'Kalın' : 'Normal',
+          isEn ? `${hLabel} Bold` : `${hLabel} Kalınlık`,
+          isEn ? (val ? 'Yes' : 'No') : val ? 'Kalın' : 'Normal',
           boldEntry.evidenceQuote,
           (d) => updateLvl(d, { bold: val })
         );
@@ -933,8 +1005,8 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           `headings.${lvlKey}.italic`,
           'headings',
-          `${hLabel} İtalik`,
-          val ? 'İtalik' : 'Düz',
+          isEn ? `${hLabel} Italic` : `${hLabel} İtalik`,
+          isEn ? (val ? 'Yes' : 'No') : val ? 'İtalik' : 'Düz',
           italicEntry.evidenceQuote,
           (d) => updateLvl(d, { italic: val })
         );
@@ -947,8 +1019,14 @@ export function validateAndBuildRuleProposals(
           pushProposal(
             `headings.${lvlKey}.caseType`,
             'headings',
-            `${hLabel} Harf Düzeni`,
-            cNorm === 'uppercase' ? 'TÜMÜ BÜYÜK' : 'Baş Harfler Büyük',
+            isEn ? `${hLabel} Letter Case` : `${hLabel} Harf Düzeni`,
+            isEn
+              ? cNorm === 'uppercase'
+                ? 'ALL CAPS'
+                : 'Title Case'
+              : cNorm === 'uppercase'
+              ? 'TÜMÜ BÜYÜK'
+              : 'Baş Harfler Büyük',
             caseEntry.evidenceQuote,
             (d) => updateLvl(d, { caseType: cNorm })
           );
@@ -962,8 +1040,8 @@ export function validateAndBuildRuleProposals(
           pushProposal(
             `headings.${lvlKey}.alignment`,
             'headings',
-            `${hLabel} Hizalama`,
-            ALIGNMENT_LABELS[aligned],
+            isEn ? `${hLabel} Alignment` : `${hLabel} Hizalama`,
+            ALIGNMENT_LABELS[locale][aligned],
             hAlignEntry.evidenceQuote,
             (d) => updateLvl(d, { alignment: aligned })
           );
@@ -976,7 +1054,7 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           `headings.${lvlKey}.spaceBeforePt`,
           'headings',
-          `${hLabel} Önce Boşluk`,
+          isEn ? `${hLabel} Space Before` : `${hLabel} Önce Boşluk`,
           `${pt} pt`,
           sbEntry.evidenceQuote,
           (d) => updateLvl(d, { spaceBeforePt: pt })
@@ -989,7 +1067,7 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           `headings.${lvlKey}.spaceAfterPt`,
           'headings',
-          `${hLabel} Sonra Boşluk`,
+          isEn ? `${hLabel} Space After` : `${hLabel} Sonra Boşluk`,
           `${pt} pt`,
           saEntry.evidenceQuote,
           (d) => updateLvl(d, { spaceAfterPt: pt })
@@ -1002,8 +1080,14 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           `headings.${lvlKey}.pageBreakBefore`,
           'headings',
-          `${hLabel} Sayfa Başı`,
-          val ? 'Yeni Sayfadan Başla' : 'Aynı Sayfada Devam',
+          isEn ? `${hLabel} Page Break Before` : `${hLabel} Sayfa Başı`,
+          isEn
+            ? val
+              ? 'Start on New Page'
+              : 'Continue on Same Page'
+            : val
+            ? 'Yeni Sayfadan Başla'
+            : 'Aynı Sayfada Devam',
           pbEntry.evidenceQuote,
           (d) => updateLvl(d, { pageBreakBefore: val })
         );
@@ -1017,12 +1101,12 @@ export function validateAndBuildRuleProposals(
     const posEntry = parseEvidenceEntry(numbering.pageNumberPosition, sourceTextForGrounding);
     if (posEntry) {
       const pNorm = normalizeEnumString(posEntry.value) as ManualRuleFormState['pageNumberPosition'];
-      if (pNorm in PAGE_NUMBER_POS_LABELS) {
+      if (pNorm in PAGE_NUMBER_POS_LABELS[locale]) {
         pushProposal(
           'numbering.pageNumberPosition',
           'numbering',
-          'Sayfa Numarası Konumu',
-          PAGE_NUMBER_POS_LABELS[pNorm],
+          isEn ? 'Page Number Position' : 'Sayfa Numarası Konumu',
+          PAGE_NUMBER_POS_LABELS[locale][pNorm],
           posEntry.evidenceQuote,
           (d) => {
             d.pageNumberPosition = pNorm;
@@ -1034,12 +1118,12 @@ export function validateAndBuildRuleProposals(
     const styleEntry = parseEvidenceEntry(numbering.pageNumberStyle, sourceTextForGrounding);
     if (styleEntry) {
       const sNorm = normalizeEnumString(styleEntry.value) as ManualRuleFormState['pageNumberStyle'];
-      if (sNorm in PAGE_NUMBER_STYLE_LABELS) {
+      if (sNorm in PAGE_NUMBER_STYLE_LABELS[locale]) {
         pushProposal(
           'numbering.pageNumberStyle',
           'numbering',
-          'Sayfa Numarası Biçimi',
-          PAGE_NUMBER_STYLE_LABELS[sNorm],
+          isEn ? 'Page Number Format' : 'Sayfa Numarası Biçimi',
+          PAGE_NUMBER_STYLE_LABELS[locale][sNorm],
           styleEntry.evidenceQuote,
           (d) => {
             d.pageNumberStyle = sNorm;
@@ -1054,8 +1138,14 @@ export function validateAndBuildRuleProposals(
       pushProposal(
         'numbering.hideFirstPageNumber',
         'numbering',
-        'İlk Sayfada Numara Görünürlüğü',
-        val ? 'İlk Sayfada Gizle' : 'İlk Sayfada Göster',
+        isEn ? 'First Page Number Visibility' : 'İlk Sayfada Numara Görünürlüğü',
+        isEn
+          ? val
+            ? 'Hide on First Page'
+            : 'Show on First Page'
+          : val
+          ? 'İlk Sayfada Gizle'
+          : 'İlk Sayfada Göster',
         hideEntry.evidenceQuote,
         (d) => {
           d.hideFirstPageNumber = val;
@@ -1074,8 +1164,14 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           'visuals.tableVerticalBorders',
           'visuals',
-          'Tablo Dikey Kenarlıkları',
-          bNorm === 'forbid' ? 'Yasakla (Dikey Çizgisiz)' : 'Zorunlu Tut (Tam Kenarlıklı)',
+          isEn ? 'Table Vertical Borders' : 'Tablo Dikey Kenarlıkları',
+          isEn
+            ? bNorm === 'forbid'
+              ? 'Forbid (No Vertical Lines)'
+              : 'Require (Full Borders)'
+            : bNorm === 'forbid'
+            ? 'Yasakla (Dikey Çizgisiz)'
+            : 'Zorunlu Tut (Tam Kenarlıklı)',
           bordersEntry.evidenceQuote,
           (d) => {
             d.tableVerticalBorders = bNorm;
@@ -1090,7 +1186,7 @@ export function validateAndBuildRuleProposals(
       pushProposal(
         'visuals.tableFontSizePt',
         'visuals',
-        'Tablo İçi Yazı Boyutu',
+        isEn ? 'Table Cell Font Size' : 'Tablo İçi Yazı Boyutu',
         `${pt} pt`,
         tblSizeEntry.evidenceQuote,
         (d) => {
@@ -1108,7 +1204,7 @@ export function validateAndBuildRuleProposals(
       pushProposal(
         'visuals.tableCaptionFontSizePt',
         'visuals',
-        'Tablo Başlığı Yazı Boyutu',
+        isEn ? 'Table Caption Font Size' : 'Tablo Başlığı Yazı Boyutu',
         `${pt} pt`,
         tblCapSizeEntry.evidenceQuote,
         (d) => {
@@ -1127,8 +1223,12 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           'visuals.tableCaptionPosition',
           'visuals',
-          'Tablo Başlığı Konumu',
-          pos === 'above' ? 'Tablo Üstünde' : 'Tablo Altında',
+          isEn ? 'Table Caption Position' : 'Tablo Başlığı Konumu',
+          isEn
+            ? `${CAPTION_POS_LABELS.en[pos]} Table`
+            : pos === 'above'
+            ? 'Tablo Üstünde'
+            : 'Tablo Altında',
           tblCapPosEntry.evidenceQuote,
           (d) => {
             d.tableCaptionPosition = pos;
@@ -1146,7 +1246,7 @@ export function validateAndBuildRuleProposals(
       pushProposal(
         'visuals.figureCaptionFontSizePt',
         'visuals',
-        'Şekil Başlığı Yazı Boyutu',
+        isEn ? 'Figure Caption Font Size' : 'Şekil Başlığı Yazı Boyutu',
         `${pt} pt`,
         figCapSizeEntry.evidenceQuote,
         (d) => {
@@ -1165,8 +1265,8 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           'visuals.figureCaptionPosition',
           'visuals',
-          'Şekil Başlığı Konumu',
-          `Şekil ${CAPTION_POS_LABELS[pos]}`,
+          isEn ? 'Figure Caption Position' : 'Şekil Başlığı Konumu',
+          isEn ? `${CAPTION_POS_LABELS.en[pos]} Figure` : `Şekil ${CAPTION_POS_LABELS.tr[pos]}`,
           figCapPosEntry.evidenceQuote,
           (d) => {
             d.figureCaptionPosition = pos;
@@ -1181,7 +1281,7 @@ export function validateAndBuildRuleProposals(
       pushProposal(
         'visuals.blockQuoteFontSizePt',
         'visuals',
-        'Blok Alıntı Yazı Boyutu',
+        isEn ? 'Block Quote Font Size' : 'Blok Alıntı Yazı Boyutu',
         `${pt} pt`,
         bqSizeEntry.evidenceQuote,
         (d) => {
@@ -1200,8 +1300,8 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           'visuals.blockQuoteLineSpacing',
           'visuals',
-          'Blok Alıntı Satır Aralığı',
-          `${snapped}`,
+          isEn ? 'Block Quote Line Spacing' : 'Blok Alıntı Satır Aralığı',
+          formatLineSpacingValue(snapped, locale),
           bqSpacingEntry.evidenceQuote,
           (d) => {
             d.blockQuoteLineSpacing = snapped;
@@ -1217,7 +1317,7 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           'visuals.blockQuoteLeftIndent',
           'visuals',
-          'Blok Alıntı Sol Girinti',
+          isEn ? 'Block Quote Left Indent' : 'Blok Alıntı Sol Girinti',
           `${cm} cm`,
           bqIndentEntry.evidenceQuote,
           (d) => {
@@ -1258,8 +1358,10 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           'wordLimits.minWords',
           'wordLimits',
-          'Minimum Kelime Sayısı',
-          `${validMin.toLocaleString('tr-TR')} kelime`,
+          isEn ? 'Minimum Word Count' : 'Minimum Kelime Sayısı',
+          isEn
+            ? `${validMin.toLocaleString('en-US')} words`
+            : `${validMin.toLocaleString('tr-TR')} kelime`,
           minEntry.evidenceQuote,
           (d) => {
             d.minWords = validMin;
@@ -1270,8 +1372,10 @@ export function validateAndBuildRuleProposals(
         pushProposal(
           'wordLimits.maxWords',
           'wordLimits',
-          'Maksimum Kelime Sayısı',
-          `${validMax.toLocaleString('tr-TR')} kelime`,
+          isEn ? 'Maximum Word Count' : 'Maksimum Kelime Sayısı',
+          isEn
+            ? `${validMax.toLocaleString('en-US')} words`
+            : `${validMax.toLocaleString('tr-TR')} kelime`,
           maxEntry.evidenceQuote,
           (d) => {
             d.maxWords = validMax;

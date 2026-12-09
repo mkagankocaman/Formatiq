@@ -7,6 +7,7 @@ import {
   DocumentAnalysisState,
 } from '../types/document';
 import { AuditService } from '../services/auditService';
+import type { AuditLocale } from '../core/auditor/distributionFormatter';
 import type { AutoFixResult } from '../core/autofixer/docxAutoFixer';
 import {
   FixTargetKey,
@@ -39,11 +40,16 @@ const CLEARED_FIX_STATE = {
 };
 
 async function resolveDocxSourceInput(
-  docxSource: File | Blob | string
+  docxSource: File | Blob | string,
+  locale: AuditLocale = 'tr'
 ): Promise<File | Blob> {
   if (typeof docxSource === 'string') {
     const res = await fetch(docxSource);
-    if (!res.ok) throw new Error('Belge kaynağı indirilemedi.');
+    if (!res.ok) {
+      throw new Error(
+        locale === 'en' ? 'Failed to fetch document source.' : 'Belge kaynağı indirilemedi.'
+      );
+    }
     return res.blob();
   }
   return docxSource;
@@ -180,10 +186,18 @@ export interface DocumentStoreState {
   setShowAppliedFixesList: (show: boolean | ((prev: boolean) => boolean)) => void;
 
   // --- Eylemler ---
-  handleFileUpload: (file: File) => Promise<void>;
-  handleAutoFix: (rules: DocumentRules) => Promise<AutoFixResult>;
-  handleFixSingleIssue: (issueId: string, fullRules: DocumentRules) => Promise<void>;
-  handleUndoSingleIssue: (issueId: string, fullRules: DocumentRules) => Promise<void>;
+  handleFileUpload: (file: File, locale?: AuditLocale) => Promise<void>;
+  handleAutoFix: (rules: DocumentRules, locale?: AuditLocale) => Promise<AutoFixResult>;
+  handleFixSingleIssue: (
+    issueId: string,
+    fullRules: DocumentRules,
+    locale?: AuditLocale
+  ) => Promise<void>;
+  handleUndoSingleIssue: (
+    issueId: string,
+    fullRules: DocumentRules,
+    locale?: AuditLocale
+  ) => Promise<void>;
   handleUndoAllFixes: () => void;
   resetDocument: () => void;
 }
@@ -319,8 +333,9 @@ export const useDocumentStore = create<DocumentStoreState>()(
         });
       },
 
-      handleFileUpload: async (file: File) => {
+      handleFileUpload: async (file: File, locale: AuditLocale = 'tr') => {
         if (!file) return;
+        const isEn = locale === 'en';
         fixOperationSeq++;
         set({ isUploading: true, uploadPhase: 'reading', errorMessage: null });
         try {
@@ -333,7 +348,11 @@ export const useDocumentStore = create<DocumentStoreState>()(
 
           if (!isDocx) {
             const formatError = isLegacyDoc
-              ? 'Eski Word (.doc) biçimi desteklenmiyor. Lütfen belgenizi Word’de "Farklı Kaydet > Word Belgesi (.docx)" olarak kaydedip tekrar yükleyin.'
+              ? isEn
+                ? 'Legacy Word (.doc) format is not supported. Please open your document in Word, choose "Save As > Word Document (.docx)", and upload it again.'
+                : 'Eski Word (.doc) biçimi desteklenmiyor. Lütfen belgenizi Word’de "Farklı Kaydet > Word Belgesi (.docx)" olarak kaydedip tekrar yükleyin.'
+              : isEn
+              ? 'Invalid file format. Only Microsoft Word (.docx) documents are supported.'
               : 'Geçersiz dosya biçimi. Yalnızca Microsoft Word (.docx) belgeleri desteklenmektedir.';
             set({
               documentText: '',
@@ -357,6 +376,13 @@ export const useDocumentStore = create<DocumentStoreState>()(
 
           // Read file into memory first and yield one frame so the UI paints the reading phase cleanly
           const buffer = await file.arrayBuffer();
+          if (buffer.byteLength === 0) {
+            throw new Error(
+              isEn
+                ? 'The uploaded .docx file is empty.'
+                : 'Yüklenen .docx dosyası boş.'
+            );
+          }
           if (typeof requestAnimationFrame === 'function') {
             await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
           }
@@ -389,9 +415,10 @@ export const useDocumentStore = create<DocumentStoreState>()(
         } catch (err: any) {
           console.error('Error reading uploaded file:', err);
           const rawMsg = err?.message ? String(err.message) : '';
-          const isCorruptOrEncrypted = /encrypt|password|corrupt|zip|central directory|end of data/i.test(
-            rawMsg
-          );
+          const isCorruptOrEncrypted =
+            /encrypt|password|corrupt|zip|central directory|end of data|word\/document\.xml/i.test(
+              rawMsg
+            );
           set({
             documentText: '',
             fileName: '',
@@ -408,7 +435,11 @@ export const useDocumentStore = create<DocumentStoreState>()(
             activeDocVersion: 'original',
             isFixStale: false,
             errorMessage: isCorruptOrEncrypted
-              ? 'Belge okunamadı. Dosya bozuk, parola korumalı (şifreli) veya geçerli bir .docx dosyası değil.'
+              ? isEn
+                ? 'Could not read the document. The file is corrupted, password-protected (encrypted), or not a valid .docx file.'
+                : 'Belge okunamadı. Dosya bozuk, parola korumalı (şifreli) veya geçerli bir .docx dosyası değil.'
+              : isEn
+              ? `Could not parse the document: ${rawMsg || 'The file may be corrupted or encrypted.'}`
               : `Belge ayrıştırılamadı: ${rawMsg || 'Dosya bozuk veya şifreli olabilir.'}`,
           });
         } finally {
@@ -416,15 +447,22 @@ export const useDocumentStore = create<DocumentStoreState>()(
         }
       },
 
-      handleAutoFix: async (rules: DocumentRules) => {
+      handleAutoFix: async (rules: DocumentRules, locale: AuditLocale = 'tr') => {
+        const isEn = locale === 'en';
         const { docxSource, fileName, fileDetails, documentText } = get();
         if (!rules) {
-          const err = new Error('Aktif bir kural kümesi bulunamadı.');
+          const err = new Error(
+            isEn ? 'No active rule set found.' : 'Aktif bir kural kümesi bulunamadı.'
+          );
           set({ errorMessage: err.message });
           throw err;
         }
         if (!docxSource) {
-          const err = new Error('Düzeltilecek geçerli bir Word belgesi bulunamadı.');
+          const err = new Error(
+            isEn
+              ? 'No valid Word document found to fix.'
+              : 'Düzeltilecek geçerli bir Word belgesi bulunamadı.'
+          );
           set({ errorMessage: err.message });
           throw err;
         }
@@ -432,13 +470,14 @@ export const useDocumentStore = create<DocumentStoreState>()(
         const opSeq = ++fixOperationSeq;
         set({ isFixing: true, pendingFixTarget: 'all', errorMessage: null });
         try {
-          const targetInput = await resolveDocxSourceInput(docxSource);
+          const targetInput = await resolveDocxSourceInput(docxSource, locale);
 
           let allKeys: FixTargetKey[] = [];
           if (fileDetails) {
             const originalReport = AuditService.computeAuditReport(
               { fileInfo: fileDetails, text: documentText },
-              rules
+              rules,
+              locale
             );
             allKeys = collectAllFixableKeys(originalReport, fileDetails, rules);
           }
@@ -446,7 +485,8 @@ export const useDocumentStore = create<DocumentStoreState>()(
           const result = await AuditService.autoFix(
             targetInput,
             rules,
-            fileName || 'duzeltilmis_belge.docx'
+            fileName || (isEn ? 'fixed_document.docx' : 'duzeltilmis_belge.docx'),
+            locale
           );
 
           if (opSeq !== fixOperationSeq) {
@@ -476,7 +516,10 @@ export const useDocumentStore = create<DocumentStoreState>()(
           if (opSeq === fixOperationSeq) {
             set({
               errorMessage:
-                err?.message || 'Otomatik düzeltme sırasında beklenmeyen bir hata oluştu.',
+                err?.message ||
+                (isEn
+                  ? 'An unexpected error occurred during auto-fix.'
+                  : 'Otomatik düzeltme sırasında beklenmeyen bir hata oluştu.'),
             });
           }
           throw err;
@@ -487,7 +530,12 @@ export const useDocumentStore = create<DocumentStoreState>()(
         }
       },
 
-      handleFixSingleIssue: async (issueId: string, fullRules: DocumentRules) => {
+      handleFixSingleIssue: async (
+        issueId: string,
+        fullRules: DocumentRules,
+        locale: AuditLocale = 'tr'
+      ) => {
+        const isEn = locale === 'en';
         const { docxSource, fileName, fileDetails, appliedFixKeys } = get();
         if (!fullRules || !docxSource) return;
 
@@ -501,11 +549,12 @@ export const useDocumentStore = create<DocumentStoreState>()(
         const opSeq = ++fixOperationSeq;
         set({ isFixing: true, pendingFixTarget: issueId, errorMessage: null });
         try {
-          const targetInput = await resolveDocxSourceInput(docxSource);
+          const targetInput = await resolveDocxSourceInput(docxSource, locale);
           const result = await AuditService.autoFix(
             targetInput,
             scopedRules,
-            fileName || 'duzeltilmis_belge.docx'
+            fileName || (isEn ? 'fixed_document.docx' : 'duzeltilmis_belge.docx'),
+            locale
           );
 
           if (opSeq !== fixOperationSeq) return;
@@ -529,7 +578,10 @@ export const useDocumentStore = create<DocumentStoreState>()(
           if (opSeq === fixOperationSeq) {
             set({
               errorMessage:
-                err?.message || 'Tekil düzeltme sırasında beklenmeyen bir hata oluştu.',
+                err?.message ||
+                (isEn
+                  ? 'An unexpected error occurred while applying the fix.'
+                  : 'Tekil düzeltme sırasında beklenmeyen bir hata oluştu.'),
             });
           }
         } finally {
@@ -539,7 +591,12 @@ export const useDocumentStore = create<DocumentStoreState>()(
         }
       },
 
-      handleUndoSingleIssue: async (issueId: string, fullRules: DocumentRules) => {
+      handleUndoSingleIssue: async (
+        issueId: string,
+        fullRules: DocumentRules,
+        locale: AuditLocale = 'tr'
+      ) => {
+        const isEn = locale === 'en';
         const { docxSource, fileName, fileDetails, appliedFixKeys } = get();
         const targetKeys = resolveFixTargetKeysForIssue(issueId, fullRules, fileDetails);
         if (targetKeys.length === 0) return;
@@ -567,11 +624,12 @@ export const useDocumentStore = create<DocumentStoreState>()(
         const opSeq = ++fixOperationSeq;
         set({ isFixing: true, pendingFixTarget: issueId, errorMessage: null });
         try {
-          const targetInput = await resolveDocxSourceInput(docxSource);
+          const targetInput = await resolveDocxSourceInput(docxSource, locale);
           const result = await AuditService.autoFix(
             targetInput,
             scopedRules,
-            fileName || 'duzeltilmis_belge.docx'
+            fileName || (isEn ? 'fixed_document.docx' : 'duzeltilmis_belge.docx'),
+            locale
           );
 
           if (opSeq !== fixOperationSeq) return;
@@ -595,7 +653,10 @@ export const useDocumentStore = create<DocumentStoreState>()(
           if (opSeq === fixOperationSeq) {
             set({
               errorMessage:
-                err?.message || 'Düzeltme geri alınırken beklenmeyen bir hata oluştu.',
+                err?.message ||
+                (isEn
+                  ? 'An unexpected error occurred while undoing the fix.'
+                  : 'Düzeltme geri alınırken beklenmeyen bir hata oluştu.'),
             });
           }
         } finally {

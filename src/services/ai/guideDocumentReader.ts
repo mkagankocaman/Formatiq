@@ -5,6 +5,10 @@
  * into a normalized PreparedGuideInput.
  */
 
+import type { ServiceLocale } from './aiKeyStorage';
+
+export type { ServiceLocale };
+
 interface DocxXmlHelpers {
   collectVisibleParagraphRuns: (pNode: Element) => Element[];
   getDirectChildElement: (
@@ -36,8 +40,10 @@ export const MAX_DOCX_BYTES = 20 * 1024 * 1024; // 20 MB
 export const MAX_PDF_BYTES = 20 * 1024 * 1024; // 20 MB
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
 
-const TRUNCATION_NOTICE =
-  '\n\n[Not: Kılavuz metni 160.000 karakter sınırını aştığı için devamı kırpıldı.]';
+const TRUNCATION_NOTICE: Record<ServiceLocale, string> = {
+  tr: '\n\n[Not: Kılavuz metni 160.000 karakter sınırını aştığı için devamı kırpıldı.]',
+  en: '\n\n[Note: The style guide text exceeded the 160,000-character limit and was truncated.]',
+};
 
 function getFileExtension(filename: string): string {
   const dotIdx = filename.lastIndexOf('.');
@@ -45,7 +51,10 @@ function getFileExtension(filename: string): string {
   return filename.slice(dotIdx).toLowerCase();
 }
 
-function normalizeTextContent(raw: string): { text: string; truncated: boolean } {
+function normalizeTextContent(
+  raw: string,
+  locale: ServiceLocale = 'tr'
+): { text: string; truncated: boolean } {
   const normalized = raw
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
@@ -55,7 +64,7 @@ function normalizeTextContent(raw: string): { text: string; truncated: boolean }
 
   if (normalized.length > MAX_TEXT_CHARS) {
     return {
-      text: normalized.slice(0, MAX_TEXT_CHARS).trimEnd() + TRUNCATION_NOTICE,
+      text: normalized.slice(0, MAX_TEXT_CHARS).trimEnd() + TRUNCATION_NOTICE[locale],
       truncated: true,
     };
   }
@@ -269,7 +278,8 @@ function extractBlocksFromDocxContainer(
  * Dynamically loads ZIP/XML parsers so they stay out of the main bundle.
  */
 export async function extractTextFromDocxBuffer(
-  buffer: ArrayBuffer | Uint8Array
+  buffer: ArrayBuffer | Uint8Array,
+  locale: ServiceLocale = 'tr'
 ): Promise<string> {
   const [
     { DocxZip },
@@ -288,7 +298,11 @@ export async function extractTextFromDocxBuffer(
   const zip = await DocxZip.loadAsync(buffer);
   const docEntry = zip.file('word/document.xml');
   if (!docEntry) {
-    throw new Error('Geçersiz DOCX dosyası: word/document.xml bulunamadı.');
+    throw new Error(
+      locale === 'en'
+        ? 'Invalid DOCX file: word/document.xml was not found.'
+        : 'Geçersiz DOCX dosyası: word/document.xml bulunamadı.'
+    );
   }
 
   const xmlText = await docEntry.async('text');
@@ -296,7 +310,11 @@ export async function extractTextFromDocxBuffer(
   const xmlDoc = parser.parseFromString(xmlText, 'application/xml');
   const body = xmlDoc.getElementsByTagName('w:body')[0];
   if (!body) {
-    throw new Error('Geçersiz DOCX dosyası: belge gövdesi (w:body) okunamadı.');
+    throw new Error(
+      locale === 'en'
+        ? 'Invalid DOCX file: document body (w:body) could not be read.'
+        : 'Geçersiz DOCX dosyası: belge gövdesi (w:body) okunamadı.'
+    );
   }
 
   const blocks = extractBlocksFromDocxContainer(body, helpers);
@@ -325,7 +343,9 @@ export async function extractTextFromDocxBuffer(
       }
     }
     if (headerFooterBlocks.length > 0) {
-      blocks.push('## Üstbilgi ve Altbilgi Notları');
+      blocks.push(
+        locale === 'en' ? '## Header and Footer Notes' : '## Üstbilgi ve Altbilgi Notları'
+      );
       blocks.push(...headerFooterBlocks);
     }
   }
@@ -349,7 +369,7 @@ export async function extractTextFromDocxBuffer(
       }
     }
     if (footnoteBlocks.length > 0) {
-      blocks.push('## Dipnotlar');
+      blocks.push(locale === 'en' ? '## Footnotes' : '## Dipnotlar');
       blocks.push(...footnoteBlocks);
     }
   }
@@ -517,22 +537,54 @@ export function extractStructuredTextFromHtml(html: string): string {
 
 /**
  * Prepares pasted plain or Markdown style-guide text for AI extraction.
+ * Accepts either (rawText, locale?) or (rawText, customLabel, locale?).
  */
 export function prepareGuideTextInput(
   rawText: string,
-  label = 'Yapıştırılan Kılavuz Metni'
+  locale?: ServiceLocale
+): PreparedGuideInput;
+export function prepareGuideTextInput(
+  rawText: string,
+  label: string,
+  locale?: ServiceLocale
+): PreparedGuideInput;
+export function prepareGuideTextInput(
+  rawText: string,
+  localeOrLabel?: ServiceLocale | string,
+  localeArg?: ServiceLocale
 ): PreparedGuideInput {
-  if (typeof rawText !== 'string' || rawText.trim().length === 0) {
-    throw new Error('Lütfen analiz edilecek kılavuz metnini girin.');
+  let locale: ServiceLocale = 'tr';
+  let label: string | undefined;
+
+  if (localeArg === 'tr' || localeArg === 'en') {
+    locale = localeArg;
+    label = typeof localeOrLabel === 'string' && localeOrLabel.trim() ? localeOrLabel : undefined;
+  } else if (localeOrLabel === 'tr' || localeOrLabel === 'en') {
+    locale = localeOrLabel;
+  } else if (typeof localeOrLabel === 'string' && localeOrLabel.trim()) {
+    label = localeOrLabel;
   }
-  const { text, truncated } = normalizeTextContent(rawText);
+
+  const resolvedLabel =
+    label ?? (locale === 'en' ? 'Pasted Style Guide Text' : 'Yapıştırılan Kılavuz Metni');
+
+  if (typeof rawText !== 'string' || rawText.trim().length === 0) {
+    throw new Error(
+      locale === 'en'
+        ? 'Please enter the style guide text to analyze.'
+        : 'Lütfen analiz edilecek kılavuz metnini girin.'
+    );
+  }
+  const { text, truncated } = normalizeTextContent(rawText, locale);
   if (!text) {
-    throw new Error('Kılavuz metni boş olamaz.');
+    throw new Error(
+      locale === 'en' ? 'Style guide text cannot be empty.' : 'Kılavuz metni boş olamaz.'
+    );
   }
   return {
     kind: 'text',
     text,
-    sourceLabel: label,
+    sourceLabel: resolvedLabel,
     byteLength: utf8ByteLength(text),
     truncated,
   };
@@ -542,14 +594,19 @@ export function prepareGuideTextInput(
  * Reads a user-selected File (.docx, .pdf, .txt, .md, .html, or image)
  * into a PreparedGuideInput suitable for Gemini or OpenAI.
  */
-export async function readGuideFile(file: File): Promise<PreparedGuideInput> {
+export async function readGuideFile(
+  file: File,
+  locale: ServiceLocale = 'tr'
+): Promise<PreparedGuideInput> {
   const ext = getFileExtension(file.name);
   const mime = (file.type || '').toLowerCase();
 
-  // Reject legacy binary .doc explicitly with actionable Turkish guidance
+  // Reject legacy binary .doc explicitly with actionable guidance
   if (ext === '.doc' || mime === 'application/msword') {
     throw new Error(
-      'Eski ikili .doc formatı tarayıcıda doğrudan okunamaz. Lütfen dosyayı Word veya LibreOffice ile .docx ya da .pdf olarak kaydedip yeniden yükleyin.'
+      locale === 'en'
+        ? 'Legacy binary .doc files cannot be read directly in the browser. Please save the file as .docx or .pdf using Word or LibreOffice and upload it again.'
+        : 'Eski ikili .doc formatı tarayıcıda doğrudan okunamaz. Lütfen dosyayı Word veya LibreOffice ile .docx ya da .pdf olarak kaydedip yeniden yükleyin.'
     );
   }
 
@@ -558,15 +615,30 @@ export async function readGuideFile(file: File): Promise<PreparedGuideInput> {
     ext === '.docx' ||
     mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   ) {
+    if (file.size === 0) {
+      throw new Error(
+        locale === 'en'
+          ? 'The selected DOCX style guide file is empty.'
+          : 'Seçilen DOCX kılavuz dosyası boş.'
+      );
+    }
     if (file.size > MAX_DOCX_BYTES) {
-      throw new Error('DOCX kılavuz dosyası 20 MB sınırını aşıyor.');
+      throw new Error(
+        locale === 'en'
+          ? 'DOCX style guide file exceeds the 20 MB limit.'
+          : 'DOCX kılavuz dosyası 20 MB sınırını aşıyor.'
+      );
     }
     const ab = await file.arrayBuffer();
-    const extracted = await extractTextFromDocxBuffer(ab);
+    const extracted = await extractTextFromDocxBuffer(ab, locale);
     if (!extracted.trim()) {
-      throw new Error('DOCX kılavuz dosyasında okunabilir metin veya tablo bulunamadı.');
+      throw new Error(
+        locale === 'en'
+          ? 'No readable text or tables were found in the DOCX style guide file.'
+          : 'DOCX kılavuz dosyasında okunabilir metin veya tablo bulunamadı.'
+      );
     }
-    const { text, truncated } = normalizeTextContent(extracted);
+    const { text, truncated } = normalizeTextContent(extracted, locale);
     return {
       kind: 'text',
       text,
@@ -578,15 +650,30 @@ export async function readGuideFile(file: File): Promise<PreparedGuideInput> {
 
   // .html / .htm
   if (ext === '.html' || ext === '.htm' || mime === 'text/html') {
+    if (file.size === 0) {
+      throw new Error(
+        locale === 'en'
+          ? 'The selected HTML style guide file is empty.'
+          : 'Seçilen HTML kılavuz dosyası boş.'
+      );
+    }
     if (file.size > MAX_TEXT_FILE_BYTES) {
-      throw new Error('HTML kılavuz dosyası 5 MB sınırını aşıyor.');
+      throw new Error(
+        locale === 'en'
+          ? 'HTML style guide file exceeds the 5 MB limit.'
+          : 'HTML kılavuz dosyası 5 MB sınırını aşıyor.'
+      );
     }
     const rawHtml = new TextDecoder('utf-8').decode(await file.arrayBuffer());
     const structured = extractStructuredTextFromHtml(rawHtml);
     if (!structured.trim()) {
-      throw new Error('HTML kılavuz dosyasında okunabilir metin bulunamadı.');
+      throw new Error(
+        locale === 'en'
+          ? 'No readable text was found in the HTML style guide file.'
+          : 'HTML kılavuz dosyasında okunabilir metin bulunamadı.'
+      );
     }
-    const { text, truncated } = normalizeTextContent(structured);
+    const { text, truncated } = normalizeTextContent(structured, locale);
     return {
       kind: 'text',
       text,
@@ -605,13 +692,21 @@ export async function readGuideFile(file: File): Promise<PreparedGuideInput> {
     mime === 'text/markdown'
   ) {
     if (file.size > MAX_TEXT_FILE_BYTES) {
-      throw new Error('Metin kılavuz dosyası 5 MB sınırını aşıyor.');
+      throw new Error(
+        locale === 'en'
+          ? 'Text style guide file exceeds the 5 MB limit.'
+          : 'Metin kılavuz dosyası 5 MB sınırını aşıyor.'
+      );
     }
     const rawText = new TextDecoder('utf-8').decode(await file.arrayBuffer());
     if (!rawText.trim()) {
-      throw new Error('Seçilen metin kılavuz dosyası boş.');
+      throw new Error(
+        locale === 'en'
+          ? 'The selected text style guide file is empty.'
+          : 'Seçilen metin kılavuz dosyası boş.'
+      );
     }
-    const { text, truncated } = normalizeTextContent(rawText);
+    const { text, truncated } = normalizeTextContent(rawText, locale);
     return {
       kind: 'text',
       text,
@@ -624,10 +719,16 @@ export async function readGuideFile(file: File): Promise<PreparedGuideInput> {
   // .pdf
   if (ext === '.pdf' || mime === 'application/pdf') {
     if (file.size === 0) {
-      throw new Error('Seçilen PDF dosyası boş.');
+      throw new Error(
+        locale === 'en' ? 'The selected PDF file is empty.' : 'Seçilen PDF dosyası boş.'
+      );
     }
     if (file.size > MAX_PDF_BYTES) {
-      throw new Error('PDF kılavuz dosyası 20 MB sınırını aşıyor.');
+      throw new Error(
+        locale === 'en'
+          ? 'PDF style guide file exceeds the 20 MB limit.'
+          : 'PDF kılavuz dosyası 20 MB sınırını aşıyor.'
+      );
     }
     const ab = await file.arrayBuffer();
     return {
@@ -653,10 +754,16 @@ export async function readGuideFile(file: File): Promise<PreparedGuideInput> {
 
   if (resolvedImageMime) {
     if (file.size === 0) {
-      throw new Error('Seçilen görsel dosyası boş.');
+      throw new Error(
+        locale === 'en' ? 'The selected image file is empty.' : 'Seçilen görsel dosyası boş.'
+      );
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      throw new Error('Görsel kılavuz dosyası 10 MB sınırını aşıyor.');
+      throw new Error(
+        locale === 'en'
+          ? 'Image style guide file exceeds the 10 MB limit.'
+          : 'Görsel kılavuz dosyası 10 MB sınırını aşıyor.'
+      );
     }
     const ab = await file.arrayBuffer();
     return {
@@ -670,6 +777,8 @@ export async function readGuideFile(file: File): Promise<PreparedGuideInput> {
   }
 
   throw new Error(
-    `Desteklenmeyen dosya biçimi (${ext || 'bilinmiyor'}). Desteklenen biçimler: .pdf, .docx, .txt, .md, .html, .png, .jpg, .webp.`
+    locale === 'en'
+      ? `Unsupported file format (${ext || 'unknown'}). Supported formats: .pdf, .docx, .txt, .md, .html, .png, .jpg, .webp.`
+      : `Desteklenmeyen dosya biçimi (${ext || 'bilinmiyor'}). Desteklenen biçimler: .pdf, .docx, .txt, .md, .html, .png, .jpg, .webp.`
   );
 }

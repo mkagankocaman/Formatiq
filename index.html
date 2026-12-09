@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr" class="scroll-smooth">
+<html lang="en" class="scroll-smooth">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
@@ -9,17 +9,18 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/favicon.svg" />
 
-    <title>Formatiq — Word (.docx) Biçim Denetleme ve Düzeltme</title>
-    <meta name="description" content="Tanımladığınız biçimlendirme kurallarına göre Word (.docx) belgelerini tarayıcınızda yerel olarak denetleyin ve otomatik düzeltin." />
-    <meta name="keywords" content="word format denetimi, docx biçimlendirme, kenar boşluğu kontrolü, punto kontrolü, satır aralığı düzeltme, docx otomatik düzeltme" />
+    <title>Formatiq — Client-Side Word (.docx) Format Auditor & Auto-Fixer</title>
+    <meta name="description" content="Audit Microsoft Word (.docx) documents against custom or academic formatting rules (APA 7, IEEE, MLA 9) and losslessly auto-fix OpenXML 100% locally in your browser." />
+    <meta name="keywords" content="word format auditor, docx formatter, openxml auto-fixer, academic formatting, apa 7, ieee, mla 9, margin checker, font size checker, client-side docx" />
     <meta name="author" content="Formatiq" />
     <meta name="robots" content="index, follow" />
 
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Formatiq" />
-    <meta property="og:locale" content="tr_TR" />
-    <meta property="og:title" content="Formatiq — Word (.docx) Biçim Denetleme ve Düzeltme" />
-    <meta property="og:description" content="Belirlediğiniz kurallara göre Word (.docx) belgelerini saniyeler içinde denetleyin ve kayıpsız düzeltin." />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="tr_TR" />
+    <meta property="og:title" content="Formatiq — Client-Side Word (.docx) Format Auditor & Auto-Fixer" />
+    <meta property="og:description" content="Audit and losslessly fix Microsoft Word (.docx) formatting rules in seconds—100% client-side with zero uploads." />
 
     <script type="application/ld+json">
       {
@@ -28,12 +29,12 @@
         "name": "Formatiq",
         "applicationCategory": "OfficeApplication",
         "operatingSystem": "All",
-        "inLanguage": "tr",
-        "description": "Kullanıcı tanımlı biçimlendirme kurallarına göre istemci tarafında Word (.docx) belge denetimi ve OpenXML otomatik düzeltme aracı.",
+        "inLanguage": ["en", "tr"],
+        "description": "100% client-side Microsoft Word (.docx) format auditor, lossless OpenXML auto-fixer, and live WASM preview studio.",
         "offers": {
           "@type": "Offer",
           "price": "0",
-          "priceCurrency": "TRY"
+          "priceCurrency": "USD"
         }
       }
     </script>
@@ -52,6 +53,20 @@
             document.documentElement.setAttribute('data-theme', 'light');
             document.documentElement.style.colorScheme = 'light';
           }
+        } catch (e) {}
+      })();
+    </script>
+
+    <script>
+      (function() {
+        try {
+          var mode = localStorage.getItem('formatiq_language_mode') || 'auto';
+          var navLang = (navigator.language || (navigator.languages && navigator.languages[0]) || '').trim();
+          var lang = mode === 'tr' || (mode === 'auto' && /^tr(?:-|_|$)/i.test(navLang)) ? 'tr' : 'en';
+          document.documentElement.lang = lang;
+          document.title = lang === 'tr'
+            ? 'Formatiq — Word (.docx) Biçim Denetleme ve Düzeltme'
+            : 'Formatiq — Client-Side Word (.docx) Format Auditor & Auto-Fixer';
         } catch (e) {}
       })();
     </script>

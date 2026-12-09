@@ -46,7 +46,14 @@ import {
   buildCountedValueItems,
   buildHeadingProfileItems,
   summarizeHeadingProfiles,
+  resolveLocaleUnitLabel,
 } from '../../core/auditor/distributionFormatter';
+import {
+  ResolvedLanguage,
+  formatLocalizedFixedFileName,
+  pickLang,
+  useLanguage,
+} from '../../i18n';
 import {
   DocumentUploadArea,
   AuditTabsNav,
@@ -54,56 +61,107 @@ import {
   IssueCardFixAction,
   MetricsComparison,
   ComparisonMetricRow,
-  CATEGORY_LABELS,
 } from './components';
 
 const DocxPreviewProvider = lazy(() => import('../viewer/DocxPreviewProvider'));
 const DocxDocumentViewer = lazy(() => import('../viewer/DocxDocumentViewer'));
 
-const PreviewLoadingFallback: React.FC = () => (
-  <div className="rounded-lg border border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8] dark:bg-[#111620] h-[60dvh] min-h-[380px] flex items-start justify-center pt-8 sm:pt-12 px-4">
-    <div className="flex flex-col items-center gap-2.5 rounded-xl bg-white dark:bg-[#161D2B] border border-slate-200/90 dark:border-[#232D3F] px-5 py-4 shadow-sm text-center max-w-[260px]">
-      <Loader2 className="w-5 h-5 animate-spin text-[#1E3A5F] dark:text-[#7BA3D6]" />
-      <p className="text-xs sm:text-sm font-medium text-[#141A23] dark:text-[#E6ECF5] leading-snug">
-        Önizleme motoru yükleniyor...
-      </p>
+const PreviewLoadingFallback: React.FC = () => {
+  const { resolvedLanguage: lang } = useLanguage();
+  return (
+    <div className="rounded-lg border border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8] dark:bg-[#111620] h-[60dvh] min-h-[380px] flex items-start justify-center pt-8 sm:pt-12 px-4">
+      <div className="flex flex-col items-center gap-2.5 rounded-xl bg-white dark:bg-[#161D2B] border border-slate-200/90 dark:border-[#232D3F] px-5 py-4 shadow-sm text-center max-w-[260px]">
+        <Loader2 className="w-5 h-5 animate-spin text-[#1E3A5F] dark:text-[#7BA3D6]" />
+        <p className="text-xs sm:text-sm font-medium text-[#141A23] dark:text-[#E6ECF5] leading-snug">
+          {pickLang(lang, 'Önizleme motoru yükleniyor...', 'Loading preview engine...')}
+        </p>
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 export interface DocumentAuditViewProps {
   onOpenLegal?: (tab?: 'kvkk' | 'privacy' | 'terms' | 'disclaimer') => void;
 }
 
-const ALIGN_LABELS: Record<string, string> = {
-  both: 'İki Yana Yasla',
-  justified: 'İki Yana Yasla',
-  left: 'Sola Hizala',
-  center: 'Ortala',
-  right: 'Sağa Hizala',
+const ALIGN_LABELS: Record<ResolvedLanguage, Record<string, string>> = {
+  tr: {
+    both: 'İki Yana Yasla',
+    justified: 'İki Yana Yasla',
+    left: 'Sola Hizala',
+    center: 'Ortala',
+    right: 'Sağa Hizala',
+  },
+  en: {
+    both: 'Justified',
+    justified: 'Justified',
+    left: 'Align Left',
+    center: 'Center',
+    right: 'Align Right',
+  },
 };
 
-const CASE_LABELS: Record<string, string> = {
-  uppercase: 'TÜMÜ BÜYÜK',
-  title_case: 'Baş Harfler Büyük',
-  lowercase: 'küçük harf',
-  mixed: 'Karma',
+const CASE_LABELS: Record<ResolvedLanguage, Record<string, string>> = {
+  tr: {
+    uppercase: 'TÜMÜ BÜYÜK',
+    title_case: 'Baş Harfler Büyük',
+    lowercase: 'küçük harf',
+    mixed: 'Karma',
+  },
+  en: {
+    uppercase: 'ALL CAPS',
+    title_case: 'Title Case',
+    lowercase: 'lowercase',
+    mixed: 'Mixed',
+  },
 };
 
-const PN_POS_LABELS: Record<string, string> = {
-  bottom_center: 'Alt Orta',
-  bottom_right: 'Alt Sağ',
-  bottom_left: 'Alt Sol',
-  top_center: 'Üst Orta',
-  top_right: 'Üst Sağ',
-  top_left: 'Üst Sol',
+const PN_POS_LABELS: Record<ResolvedLanguage, Record<string, string>> = {
+  tr: {
+    bottom_center: 'Alt Orta',
+    bottom_right: 'Alt Sağ',
+    bottom_left: 'Alt Sol',
+    top_center: 'Üst Orta',
+    top_right: 'Üst Sağ',
+    top_left: 'Üst Sol',
+  },
+  en: {
+    bottom_center: 'Bottom Center',
+    bottom_right: 'Bottom Right',
+    bottom_left: 'Bottom Left',
+    top_center: 'Top Center',
+    top_right: 'Top Right',
+    top_left: 'Top Left',
+  },
 };
 
-const PN_STYLE_LABELS: Record<string, string> = {
-  arabic: 'Arapça (1, 2, 3)',
-  roman_lowercase: 'Küçük Roma (i, ii, iii)',
-  roman_uppercase: 'Büyük Roma (I, II, III)',
+const PN_STYLE_LABELS: Record<ResolvedLanguage, Record<string, string>> = {
+  tr: {
+    arabic: 'Arapça (1, 2, 3)',
+    roman_lowercase: 'Küçük Roma (i, ii, iii)',
+    roman_uppercase: 'Büyük Roma (I, II, III)',
+  },
+  en: {
+    arabic: 'Arabic (1, 2, 3)',
+    roman_lowercase: 'Lowercase Roman (i, ii, iii)',
+    roman_uppercase: 'Uppercase Roman (I, II, III)',
+  },
 };
+
+function formatLocalizedExpectedNumeric(
+  rule: RuleExactMinMax<number> | undefined | null,
+  unit: string,
+  locale: ResolvedLanguage
+): string {
+  const unspecified = pickLang(locale, 'Belirtilmedi', 'Not specified');
+  if (!rule) return unspecified;
+  const suffix = unit ? ` ${unit}` : '';
+  if (rule.exact != null) return `${rule.exact}${suffix}`;
+  if (rule.min != null && rule.max != null) return `${rule.min} - ${rule.max}${suffix}`;
+  if (rule.min != null) return pickLang(locale, `En az ${rule.min}${suffix}`, `At least ${rule.min}${suffix}`);
+  if (rule.max != null) return pickLang(locale, `En fazla ${rule.max}${suffix}`, `At most ${rule.max}${suffix}`);
+  return unspecified;
+}
 
 function buildNumericMetricRow(
   category: string,
@@ -114,8 +172,10 @@ function buildNumericMetricRow(
   tolerance: number,
   mismatchStatus: 'fail' | 'warning' = 'fail',
   items?: ValueCountItem<number>[],
-  unitNoun = 'adet'
+  unitNoun?: string,
+  locale: ResolvedLanguage = 'tr'
 ): ComparisonMetricRow {
+  const resolvedUnitNoun = unitNoun ?? resolveLocaleUnitLabel('item', locale);
   const evalRes = evaluateNumericRule(detectedVal, rule, unit, tolerance);
   const validItems = items && items.length > 0 ? items : undefined;
 
@@ -153,7 +213,7 @@ function buildNumericMetricRow(
 
   let detected = '—';
   if (validItems && validItems.length > 1) {
-    detected = formatCountedValues(validItems, (v) => `${v} ${unit}`, unitNoun);
+    detected = formatCountedValues(validItems, (v) => `${v} ${unit}`, resolvedUnitNoun, false, locale);
   } else if (validItems && validItems.length === 1) {
     detected = `${validItems[0].value} ${unit}`;
   } else if (detectedVal !== undefined) {
@@ -161,8 +221,9 @@ function buildNumericMetricRow(
   }
 
   const detectedItems = validItems
-    ? buildCountedValueItems(validItems, (v) => `${v} ${unit}`, unitNoun, {
+    ? buildCountedValueItems(validItems, (v) => `${v} ${unit}`, resolvedUnitNoun, {
         isMatch: evalRes.isSpecified ? (val) => !violates(val) : undefined,
+        locale,
       })
     : undefined;
 
@@ -171,7 +232,9 @@ function buildNumericMetricRow(
     label,
     detected,
     detectedItems,
-    required: evalRes.isSpecified ? evalRes.expectedText : 'Belirtilmedi',
+    required: evalRes.isSpecified
+      ? formatLocalizedExpectedNumeric(rule, unit, locale)
+      : pickLang(locale, 'Belirtilmedi', 'Not specified'),
     status,
   };
 }
@@ -194,14 +257,21 @@ function buildHeadingLevelRow(
   category: string,
   level: 1 | 2 | 3 | 4,
   levelHeadings: DetectedHeadingInfo[],
-  hRule: HeadingLevelDetail | undefined
+  hRule: HeadingLevelDetail | undefined,
+  locale: ResolvedLanguage
 ): ComparisonMetricRow {
-  const label = `${level}. Düzey Başlık (H${level})`;
+  const alignLabels = ALIGN_LABELS[locale];
+  const caseLabels = CASE_LABELS[locale];
+  const label = pickLang(
+    locale,
+    `${level}. Düzey Başlık (H${level})`,
+    `Heading Level ${level} (H${level})`
+  );
 
   const detected =
     levelHeadings.length > 0
-      ? summarizeHeadingProfiles(levelHeadings, ALIGN_LABELS, CASE_LABELS)
-      : '0 adet (Tespit Edilmedi)';
+      ? summarizeHeadingProfiles(levelHeadings, alignLabels, caseLabels, locale)
+      : pickLang(locale, '0 adet (Tespit Edilmedi)', '0 items (Not Detected)');
 
   const ruleActive = hasHeadingRule(hRule);
   if (!ruleActive || !hRule) {
@@ -211,29 +281,49 @@ function buildHeadingLevelRow(
       detected,
       detectedItems:
         levelHeadings.length > 0
-          ? buildHeadingProfileItems(levelHeadings, ALIGN_LABELS, CASE_LABELS)
+          ? buildHeadingProfileItems(levelHeadings, alignLabels, caseLabels, undefined, locale)
           : undefined,
-      required: 'Belirtilmedi',
+      required: pickLang(locale, 'Belirtilmedi', 'Not specified'),
       status: 'unknown',
     };
   }
 
   const reqParts: string[] = [];
   if (hRule.size_pt?.exact != null) reqParts.push(`${hRule.size_pt.exact} pt`);
-  if (hRule.bold?.exact != null) reqParts.push(hRule.bold.exact ? 'Kalın' : 'Normal');
-  if (hRule.italic?.exact != null) reqParts.push(hRule.italic.exact ? 'İtalik' : 'Düz');
+  if (hRule.bold?.exact != null) {
+    reqParts.push(
+      hRule.bold.exact ? pickLang(locale, 'Kalın', 'Bold') : pickLang(locale, 'Normal', 'Regular')
+    );
+  }
+  if (hRule.italic?.exact != null) {
+    reqParts.push(
+      hRule.italic.exact ? pickLang(locale, 'İtalik', 'Italic') : pickLang(locale, 'Düz', 'Regular')
+    );
+  }
   if (hRule.alignment?.allowed?.[0]) {
     const normA = normalizeAlignment(hRule.alignment.allowed[0]);
-    reqParts.push((normA && ALIGN_LABELS[normA]) || hRule.alignment.allowed[0]);
+    reqParts.push((normA && alignLabels[normA]) || hRule.alignment.allowed[0]);
   }
   if (hRule.case?.allowed?.[0]) {
     const normC = normalizeCaseRule(hRule.case.allowed[0]);
-    reqParts.push((normC && CASE_LABELS[normC]) || hRule.case.allowed[0]);
+    reqParts.push((normC && caseLabels[normC]) || hRule.case.allowed[0]);
   }
-  if (hRule.space_before_pt?.exact != null) reqParts.push(`Önce: ${hRule.space_before_pt.exact} pt`);
-  if (hRule.space_after_pt?.exact != null) reqParts.push(`Sonra: ${hRule.space_after_pt.exact} pt`);
+  if (hRule.space_before_pt?.exact != null) {
+    reqParts.push(
+      pickLang(locale, `Önce: ${hRule.space_before_pt.exact} pt`, `Before: ${hRule.space_before_pt.exact} pt`)
+    );
+  }
+  if (hRule.space_after_pt?.exact != null) {
+    reqParts.push(
+      pickLang(locale, `Sonra: ${hRule.space_after_pt.exact} pt`, `After: ${hRule.space_after_pt.exact} pt`)
+    );
+  }
   if (hRule.page_break_before?.exact != null) {
-    reqParts.push(hRule.page_break_before.exact ? 'Yeni Sayfa' : 'Aynı Sayfa');
+    reqParts.push(
+      hRule.page_break_before.exact
+        ? pickLang(locale, 'Yeni Sayfa', 'New Page')
+        : pickLang(locale, 'Aynı Sayfa', 'Same Page')
+    );
   }
 
   if (levelHeadings.length === 0) {
@@ -365,9 +455,10 @@ function buildHeadingLevelRow(
     detected,
     detectedItems: buildHeadingProfileItems(
       levelHeadings,
-      ALIGN_LABELS,
-      CASE_LABELS,
-      isHeadingMatch
+      alignLabels,
+      caseLabels,
+      isHeadingMatch,
+      locale
     ),
     required: reqParts.join(' · '),
     status,
@@ -384,6 +475,7 @@ function buildCaptionPositionRow({
   posCounts,
   detectedPos,
   targetPos,
+  locale,
 }: {
   category: string;
   label: string;
@@ -394,7 +486,14 @@ function buildCaptionPositionRow({
   posCounts?: { above: number; below: number; missing: number };
   detectedPos?: 'above' | 'below' | 'none';
   targetPos?: 'above' | 'below';
+  locale: ResolvedLanguage;
 }): ComparisonMetricRow {
+  const itemUnit = resolveLocaleUnitLabel('item', locale);
+  const aboveShort = pickLang(locale, 'Üstte', 'Above');
+  const belowShort = pickLang(locale, 'Altta', 'Below');
+  const missingShort = pickLang(locale, 'Başlık Eksik', 'Missing Caption');
+  const noneDetectedLabel = pickLang(locale, 'Başlık Tespit Edilmedi', 'No Caption Detected');
+
   let detected = emptyLabel;
   let detectedItems: ComparisonMetricRow['detectedItems'];
   let status: ComparisonMetricRow['status'] = 'unknown';
@@ -402,30 +501,31 @@ function buildCaptionPositionRow({
   if (entityCount > 0) {
     if (posCounts) {
       const posItems: ValueCountItem<string>[] = [];
-      if (posCounts.above > 0) posItems.push({ value: 'Üstte', count: posCounts.above });
-      if (posCounts.below > 0) posItems.push({ value: 'Altta', count: posCounts.below });
+      if (posCounts.above > 0) posItems.push({ value: aboveShort, count: posCounts.above });
+      if (posCounts.below > 0) posItems.push({ value: belowShort, count: posCounts.below });
       if (posCounts.missing > 0) {
-        posItems.push({ value: 'Başlık Eksik', count: posCounts.missing });
+        posItems.push({ value: missingShort, count: posCounts.missing });
       }
       posItems.sort((a, b) => b.count - a.count);
 
       if (posCounts.above === 0 && posCounts.below === 0) {
-        detected = 'Başlık Tespit Edilmedi';
+        detected = noneDetectedLabel;
         status = targetPos ? 'warning' : 'unknown';
       } else {
         detected =
           posItems.length > 1
-            ? formatCountedValues(posItems, (v) => v, 'adet')
-            : posItems[0]?.value === 'Üstte'
+            ? formatCountedValues(posItems, (v) => v, itemUnit, false, locale)
+            : posItems[0]?.value === aboveShort
             ? aboveLabel
-            : posItems[0]?.value === 'Altta'
+            : posItems[0]?.value === belowShort
             ? belowLabel
-            : 'Başlık Tespit Edilmedi';
+            : noneDetectedLabel;
 
-        detectedItems = buildCountedValueItems(posItems, (v) => v, 'adet', {
+        detectedItems = buildCountedValueItems(posItems, (v) => v, itemUnit, {
           isMatch: targetPos
-            ? (v) => (targetPos === 'above' ? v === 'Üstte' : v === 'Altta')
+            ? (v) => (targetPos === 'above' ? v === aboveShort : v === belowShort)
             : undefined,
+          locale,
         });
 
         if (targetPos) {
@@ -441,7 +541,7 @@ function buildCaptionPositionRow({
           ? aboveLabel
           : detectedPos === 'below'
           ? belowLabel
-          : 'Başlık Tespit Edilmedi';
+          : noneDetectedLabel;
       if (targetPos) {
         status =
           detectedPos && detectedPos !== 'none'
@@ -463,7 +563,7 @@ function buildCaptionPositionRow({
         ? aboveLabel
         : targetPos === 'below'
         ? belowLabel
-        : 'Belirtilmedi',
+        : pickLang(locale, 'Belirtilmedi', 'Not specified'),
     status,
   };
 }
@@ -472,6 +572,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
   onOpenLegal,
 }) => {
   const store = useDocumentStore();
+  const { resolvedLanguage: lang, t } = useLanguage();
   const [previewMode, setPreviewMode] = useState<'single' | 'split'>('single');
   const [isPreviewMounted, setIsPreviewMounted] = useState(false);
   const [debouncedFixedBlob, setDebouncedFixedBlob] = useState<Blob | null>(null);
@@ -644,8 +745,8 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
         summaryStats: { critical: 0, warning: 0, info: 0, success: 0, total: 0 },
       };
     }
-    return AuditService.computeAuditReport(originalAnalysisState, compiledRules);
-  }, [originalAnalysisState, compiledRules, hasFile]);
+    return AuditService.computeAuditReport(originalAnalysisState, compiledRules, lang);
+  }, [originalAnalysisState, compiledRules, hasFile, lang]);
 
   const analysisState: DocumentAnalysisState = useMemo(() => {
     return {
@@ -663,8 +764,8 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
         summaryStats: { critical: 0, warning: 0, info: 0, success: 0, total: 0 },
       };
     }
-    return AuditService.computeAuditReport(analysisState, compiledRules);
-  }, [isViewingFixed, originalAuditReport, analysisState, compiledRules, hasFile]);
+    return AuditService.computeAuditReport(analysisState, compiledRules, lang);
+  }, [isViewingFixed, originalAuditReport, analysisState, compiledRules, hasFile, lang]);
 
   const { issueActions, pinnedOriginalSeverities, remainingFixableCount } = useMemo(() => {
     const actions: Record<string, IssueCardFixAction> = {};
@@ -708,7 +809,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           onTrigger: () => {
             if (!compiledRules) return;
             store.clearError();
-            void store.handleUndoSingleIssue(issue.id, compiledRules).catch(() => {});
+            void store.handleUndoSingleIssue(issue.id, compiledRules, lang).catch(() => {});
           },
         };
         pinnedSeverities[issue.id] = origIssue.severity;
@@ -720,7 +821,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           onTrigger: () => {
             if (!compiledRules) return;
             store.clearError();
-            void store.handleFixSingleIssue(issue.id, compiledRules).catch(() => {});
+            void store.handleFixSingleIssue(issue.id, compiledRules, lang).catch(() => {});
           },
         };
       }
@@ -743,6 +844,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
   }, [
     compiledRules,
     hasFile,
+    lang,
     store.appliedFixKeys,
     store.fileDetails,
     store.pendingFixTarget,
@@ -760,8 +862,21 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     const details = activeFileDetails;
     const mRule = compiledRules?.page_setup.margins_mm;
 
-    // 01 · Sayfa Yapısı ve Boşluklar (10 alan)
-    const cat01 = CATEGORY_LABELS.margins;
+    const unspecified = t.common.unspecified;
+    const alignLabels = ALIGN_LABELS[lang];
+    const pnPosLabels = PN_POS_LABELS[lang];
+    const pnStyleLabels = PN_STYLE_LABELS[lang];
+    const sectionUnit = resolveLocaleUnitLabel('section', lang);
+    const paraUnit = resolveLocaleUnitLabel('paragraph', lang);
+    const tableUnit = resolveLocaleUnitLabel('table', lang);
+    const footnoteUnit = resolveLocaleUnitLabel('footnote', lang);
+    const quoteUnit = resolveLocaleUnitLabel('quote', lang);
+    const itemUnit = resolveLocaleUnitLabel('item', lang);
+    const lineUnit = pickLang(lang, 'satır', 'lines');
+    const numberLocale = lang === 'tr' ? 'tr-TR' : 'en-US';
+
+    // 01 · Page Setup & Margins (10 fields)
+    const cat01 = t.categories.margins;
     const sectionConsistency = details.sectionSetupConsistency;
     const sectionDist =
       sectionConsistency &&
@@ -786,15 +901,19 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
         : 0;
     rows.push({
       category: cat01,
-      label: 'Kağıt Boyutu',
-      detected: formatCountedValues(paperItems, (v) => v, 'bölüm') || details.detectedPaperSize || 'A4',
-      detectedItems: buildCountedValueItems(paperItems, (v) => v, 'bölüm', {
+      label: pickLang(lang, 'Kağıt Boyutu', 'Paper Size'),
+      detected:
+        formatCountedValues(paperItems, (v) => v, sectionUnit, false, lang) ||
+        details.detectedPaperSize ||
+        'A4',
+      detectedItems: buildCountedValueItems(paperItems, (v) => v, sectionUnit, {
         isMatch:
           allowedPapers && allowedPapers.length > 0
             ? (v) => allowedPapers.some((p) => p.toLowerCase() === v.toLowerCase())
             : undefined,
+        locale: lang,
       }),
-      required: allowedPapers && allowedPapers.length > 0 ? allowedPapers.join(', ') : 'Belirtilmedi',
+      required: allowedPapers && allowedPapers.length > 0 ? allowedPapers.join(', ') : unspecified,
       status: targetPaper
         ? paperViolating === 0
           ? 'pass'
@@ -817,20 +936,24 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
             .filter((it) => !allowedOrients.some((o) => o.toLowerCase() === it.value.toLowerCase()))
             .reduce((acc, it) => acc + it.count, 0)
         : 0;
-    const formatOrientShort = (o: string) => (o.toLowerCase() === 'landscape' ? 'Yatay' : 'Dikey');
+    const formatOrientShort = (o: string) =>
+      o.toLowerCase() === 'landscape'
+        ? pickLang(lang, 'Yatay', 'Landscape')
+        : pickLang(lang, 'Dikey', 'Portrait');
     rows.push({
       category: cat01,
-      label: 'Yönlendirme',
+      label: pickLang(lang, 'Yönlendirme', 'Orientation'),
       detected:
-        formatCountedValues(orientItems, formatOrientShort, 'bölüm') ||
+        formatCountedValues(orientItems, formatOrientShort, sectionUnit, false, lang) ||
         formatOrientShort(details.detectedOrientation || 'portrait'),
-      detectedItems: buildCountedValueItems(orientItems, formatOrientShort, 'bölüm', {
+      detectedItems: buildCountedValueItems(orientItems, formatOrientShort, sectionUnit, {
         isMatch:
           allowedOrients && allowedOrients.length > 0
             ? (v) => allowedOrients.some((o) => o.toLowerCase() === v.toLowerCase())
             : undefined,
+        locale: lang,
       }),
-      required: targetOrient ? formatOrientShort(targetOrient) : 'Belirtilmedi',
+      required: targetOrient ? formatOrientShort(targetOrient) : unspecified,
       status: targetOrient
         ? orientViolating === 0
           ? 'pass'
@@ -841,27 +964,29 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     });
 
     rows.push(
-      buildNumericMetricRow(cat01, 'Sol Kenar Boşluğu', details.detectedMarginsMm?.left, mRule?.left, 'mm', 0.5, 'fail', sectionDist?.marginsMm.left, 'bölüm'),
-      buildNumericMetricRow(cat01, 'Sağ Kenar Boşluğu', details.detectedMarginsMm?.right, mRule?.right, 'mm', 0.5, 'fail', sectionDist?.marginsMm.right, 'bölüm'),
-      buildNumericMetricRow(cat01, 'Üst Kenar Boşluğu', details.detectedMarginsMm?.top, mRule?.top, 'mm', 0.5, 'fail', sectionDist?.marginsMm.top, 'bölüm'),
-      buildNumericMetricRow(cat01, 'Alt Kenar Boşluğu', details.detectedMarginsMm?.bottom, mRule?.bottom, 'mm', 0.5, 'fail', sectionDist?.marginsMm.bottom, 'bölüm'),
-      buildNumericMetricRow(cat01, 'Cilt Payı (Gutter)', details.detectedMarginsMm?.gutter ?? 0, mRule?.gutter, 'mm', 1.0, 'warning', sectionDist?.marginsMm.gutter, 'bölüm'),
-      buildNumericMetricRow(cat01, 'Üstbilgi Mesafesi', details.detectedMarginsMm?.header, mRule?.header, 'mm', 3.0, 'warning', sectionDist?.marginsMm.header, 'bölüm'),
-      buildNumericMetricRow(cat01, 'Altbilgi Mesafesi', details.detectedMarginsMm?.footer, mRule?.footer, 'mm', 3.0, 'warning', sectionDist?.marginsMm.footer, 'bölüm')
+      buildNumericMetricRow(cat01, pickLang(lang, 'Sol Kenar Boşluğu', 'Left Margin'), details.detectedMarginsMm?.left, mRule?.left, 'mm', 0.5, 'fail', sectionDist?.marginsMm.left, sectionUnit, lang),
+      buildNumericMetricRow(cat01, pickLang(lang, 'Sağ Kenar Boşluğu', 'Right Margin'), details.detectedMarginsMm?.right, mRule?.right, 'mm', 0.5, 'fail', sectionDist?.marginsMm.right, sectionUnit, lang),
+      buildNumericMetricRow(cat01, pickLang(lang, 'Üst Kenar Boşluğu', 'Top Margin'), details.detectedMarginsMm?.top, mRule?.top, 'mm', 0.5, 'fail', sectionDist?.marginsMm.top, sectionUnit, lang),
+      buildNumericMetricRow(cat01, pickLang(lang, 'Alt Kenar Boşluğu', 'Bottom Margin'), details.detectedMarginsMm?.bottom, mRule?.bottom, 'mm', 0.5, 'fail', sectionDist?.marginsMm.bottom, sectionUnit, lang),
+      buildNumericMetricRow(cat01, pickLang(lang, 'Cilt Payı (Gutter)', 'Gutter Margin'), details.detectedMarginsMm?.gutter ?? 0, mRule?.gutter, 'mm', 1.0, 'warning', sectionDist?.marginsMm.gutter, sectionUnit, lang),
+      buildNumericMetricRow(cat01, pickLang(lang, 'Üstbilgi Mesafesi', 'Header Distance'), details.detectedMarginsMm?.header, mRule?.header, 'mm', 3.0, 'warning', sectionDist?.marginsMm.header, sectionUnit, lang),
+      buildNumericMetricRow(cat01, pickLang(lang, 'Altbilgi Mesafesi', 'Footer Distance'), details.detectedMarginsMm?.footer, mRule?.footer, 'mm', 3.0, 'warning', sectionDist?.marginsMm.footer, sectionUnit, lang)
     );
 
     rows.push({
       category: cat01,
-      label: 'İlk Sayfa (Kapak) Koruması',
+      label: pickLang(lang, 'İlk Sayfa (Kapak) Koruması', 'First Page (Cover) Protection'),
       detected: details.typographyConsistency?.hasDistinctFirstPage
-        ? 'Farklı Kapak / İlk Sayfa Var'
-        : 'Tek Tip İlk Sayfa',
-      required: store.ruleForm.protectFirstPage ? 'Korunuyor (Aktif)' : 'Koruma Kapalı',
+        ? pickLang(lang, 'Farklı Kapak / İlk Sayfa Var', 'Distinct Cover / First Page Detected')
+        : pickLang(lang, 'Tek Tip İlk Sayfa', 'Uniform First Page'),
+      required: store.ruleForm.protectFirstPage
+        ? pickLang(lang, 'Korunuyor (Aktif)', 'Protected (Active)')
+        : pickLang(lang, 'Koruma Kapalı', 'Protection Off'),
       status: store.ruleForm.protectFirstPage ? 'pass' : 'unknown',
     });
 
-    // 02 · Gövde Tipografisi ve Dipnot (9 alan)
-    const cat02 = CATEGORY_LABELS.typography;
+    // 02 · Body Typography & Footnotes (9 fields)
+    const cat02 = t.categories.typography;
     const consistency = details.typographyConsistency;
     const dist =
       consistency &&
@@ -874,7 +999,8 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     const allowedFonts =
       compiledRules?.typography.allowed_font_families ||
       compiledRules?.typography.body_text.font_family.allowed;
-    const detectedFont = details.detectedFontFamily || 'Belirlenemedi';
+    const detectedFont =
+      details.detectedFontFamily || pickLang(lang, 'Belirlenemedi', 'Not detected');
     const fontItems = fromTypographyDistribution(dist?.fontFamilies);
 
     const compiledPairs = (compiledRules?.typography.font_size_pairs || []).filter(
@@ -911,7 +1037,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
       ) =>
         totalEntries === 1
           ? `${it.fontFamily} · ${it.sizePt} pt`
-          : `${it.fontFamily} · ${it.sizePt} pt (${Math.max(1, it.paragraphCount)} paragraf)`;
+          : `${it.fontFamily} · ${it.sizePt} pt (${Math.max(1, it.paragraphCount)} ${paraUnit})`;
 
       const fallbackPairDetected =
         details.detectedFontSizePt !== undefined
@@ -952,7 +1078,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
 
       rows.push({
         category: cat02,
-        label: 'Yazı Tipi Ailesi',
+        label: pickLang(lang, 'Yazı Tipi Ailesi', 'Font Family'),
         detected:
           fontPairDetectedItems && fontPairDetectedItems.length > 0
             ? fontPairDetectedItems.map((i) => i.text).join(', ')
@@ -964,7 +1090,11 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
 
       const targetPairSize = chosenPair?.size_pt ?? null;
       let sizeStatus: ComparisonMetricRow['status'] = 'unknown';
-      let sizeRequired = `Eşleşik kural (${pairedRuleText})`;
+      let sizeRequired = pickLang(
+        lang,
+        `Eşleşik kural (${pairedRuleText})`,
+        `Paired rule (${pairedRuleText})`
+      );
       let sizeDetectedItems: DetectedValueListItem[] | undefined;
 
       if (chosenPair && targetPairSize != null) {
@@ -983,7 +1113,11 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
               );
 
         sizeStatus = !dominantSizeMatches ? 'fail' : hasSizeOrPairOutlier ? 'warning' : 'pass';
-        sizeRequired = `${targetPairSize} pt (${chosenPair.font_family} için)`;
+        sizeRequired = pickLang(
+          lang,
+          `${targetPairSize} pt (${chosenPair.font_family} için)`,
+          `${targetPairSize} pt (for ${chosenPair.font_family})`
+        );
         sizeDetectedItems =
           sortedPairDist.length > 0
             ? sortedPairDist.map((it) => ({
@@ -1013,7 +1147,11 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
             : undefined;
       } else {
         sizeStatus = 'unknown';
-        sizeRequired = `Belirtilmedi (${chosenPair.font_family} için)`;
+        sizeRequired = pickLang(
+          lang,
+          `Belirtilmedi (${chosenPair.font_family} için)`,
+          `Not specified (for ${chosenPair.font_family})`
+        );
         sizeDetectedItems =
           sortedPairDist.length > 0
             ? sortedPairDist.map((it) => ({
@@ -1025,7 +1163,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
 
       rows.push({
         category: cat02,
-        label: 'Gövde Yazı Boyutu',
+        label: pickLang(lang, 'Gövde Yazı Boyutu', 'Body Font Size'),
         detected:
           sizeDetectedItems && sizeDetectedItems.length > 0
             ? sizeDetectedItems.map((i) => i.text).join(', ')
@@ -1047,11 +1185,11 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
       );
       rows.push({
         category: cat02,
-        label: 'Yazı Tipi Ailesi',
-        detected: formatCountedValues(fontItems, (v) => v, 'paragraf') || detectedFont,
+        label: pickLang(lang, 'Yazı Tipi Ailesi', 'Font Family'),
+        detected: formatCountedValues(fontItems, (v) => v, paraUnit, false, lang) || detectedFont,
         detectedItems:
           fontItems.length > 0
-            ? buildCountedValueItems(fontItems, (v) => v, 'paragraf', {
+            ? buildCountedValueItems(fontItems, (v) => v, paraUnit, {
                 isMatch:
                   allowedFonts && allowedFonts.length > 0
                     ? (v) =>
@@ -1059,9 +1197,10 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                           (a) => a.trim().toLowerCase() === v.trim().toLowerCase()
                         )
                     : undefined,
+                locale: lang,
               })
             : undefined,
-        required: allowedFonts && allowedFonts.length > 0 ? allowedFonts.join(', ') : 'Belirtilmedi',
+        required: allowedFonts && allowedFonts.length > 0 ? allowedFonts.join(', ') : unspecified,
         status:
           allowedFonts && allowedFonts.length > 0
             ? !allowedFonts.some((a) => a.trim().toLowerCase() === detectedFont.trim().toLowerCase())
@@ -1075,14 +1214,15 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
       rows.push(
         buildNumericMetricRow(
           cat02,
-          'Gövde Yazı Boyutu',
+          pickLang(lang, 'Gövde Yazı Boyutu', 'Body Font Size'),
           details.detectedFontSizePt,
           compiledRules?.typography.body_text.size_pt,
           'pt',
           0.1,
           'fail',
           fromTypographyDistribution(dist?.fontSizesPt),
-          'paragraf'
+          paraUnit,
+          lang
         )
       );
     }
@@ -1090,47 +1230,51 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     rows.push(
       buildNumericMetricRow(
         cat02,
-        'Satır Aralığı',
+        pickLang(lang, 'Satır Aralığı', 'Line Spacing'),
         details.detectedLineSpacing,
         compiledRules?.typography.body_text.line_spacing_value,
-        'satır',
+        lineUnit,
         0.06,
         'fail',
         fromTypographyDistribution(dist?.lineSpacings),
-        'paragraf'
+        paraUnit,
+        lang
       ),
       buildNumericMetricRow(
         cat02,
-        'Paragraf Öncesi Boşluk',
+        pickLang(lang, 'Paragraf Öncesi Boşluk', 'Spacing Before Paragraph'),
         details.detectedSpaceBeforePt,
         compiledRules?.typography.body_text.space_before_pt,
         'pt',
         1.0,
         'warning',
         fromTypographyDistribution(dist?.spaceBeforePts),
-        'paragraf'
+        paraUnit,
+        lang
       ),
       buildNumericMetricRow(
         cat02,
-        'Paragraf Sonrası Boşluk',
+        pickLang(lang, 'Paragraf Sonrası Boşluk', 'Spacing After Paragraph'),
         details.detectedSpaceAfterPt,
         compiledRules?.typography.body_text.space_after_pt,
         'pt',
         1.0,
         'warning',
         fromTypographyDistribution(dist?.spaceAfterPts),
-        'paragraf'
+        paraUnit,
+        lang
       ),
       buildNumericMetricRow(
         cat02,
-        'İlk Satır Girintisi',
+        pickLang(lang, 'İlk Satır Girintisi', 'First-Line Indent'),
         details.detectedFirstLineIndentCm,
         compiledRules?.typography.body_text.first_line_indent_cm,
         'cm',
         0.15,
         'warning',
         fromTypographyDistribution(dist?.firstLineIndentsCm),
-        'paragraf'
+        paraUnit,
+        lang
       )
     );
 
@@ -1143,23 +1287,24 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
         alignItems.some((a) => normalizeAlignment(a.value) !== normTargetAlign)
     );
     const formatAlign = (raw: string) =>
-      ALIGN_LABELS[raw] || ALIGN_LABELS[normalizeAlignment(raw) || ''] || raw;
+      alignLabels[raw] || alignLabels[normalizeAlignment(raw) || ''] || raw;
     rows.push({
       category: cat02,
-      label: 'Paragraf Hizalaması',
+      label: pickLang(lang, 'Paragraf Hizalaması', 'Paragraph Alignment'),
       detected:
         alignItems.length > 1
-          ? formatCountedValues(alignItems, formatAlign, 'paragraf')
+          ? formatCountedValues(alignItems, formatAlign, paraUnit, false, lang)
           : formatAlign(detectedAlign),
       detectedItems:
         alignItems.length > 0
-          ? buildCountedValueItems(alignItems, formatAlign, 'paragraf', {
+          ? buildCountedValueItems(alignItems, formatAlign, paraUnit, {
               isMatch: normTargetAlign
                 ? (v) => normalizeAlignment(v) === normTargetAlign
                 : undefined,
+              locale: lang,
             })
           : undefined,
-      required: targetAlign ? formatAlign(targetAlign) : 'Belirtilmedi',
+      required: targetAlign ? formatAlign(targetAlign) : unspecified,
       status: targetAlign
         ? normalizeAlignment(detectedAlign) === normTargetAlign
           ? hasOutlierAlign
@@ -1180,25 +1325,26 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
         : Math.abs((details.footnotes?.fontSizePt ?? 10.0) - targetFnSize) > 0.1);
     rows.push({
       category: cat02,
-      label: 'Dipnot Yazı Boyutu',
+      label: pickLang(lang, 'Dipnot Yazı Boyutu', 'Footnote Font Size'),
       detected:
         fnCount === 0
-          ? 'Dipnot Yok'
+          ? pickLang(lang, 'Dipnot Yok', 'No Footnotes')
           : fnSizeDist && fnSizeDist.length > 1
-          ? formatCountedValues(fnSizeDist, (v) => `${v} pt`, 'dipnot')
+          ? formatCountedValues(fnSizeDist, (v) => `${v} pt`, footnoteUnit, false, lang)
           : details.footnotes?.fontSizePt !== undefined
-          ? `${details.footnotes.fontSizePt} pt (${fnCount} dipnot)`
-          : `— (${fnCount} dipnot)`,
+          ? `${details.footnotes.fontSizePt} pt (${fnCount} ${footnoteUnit})`
+          : `— (${fnCount} ${footnoteUnit})`,
       detectedItems:
         fnCount > 0 && fnSizeDist && fnSizeDist.length > 0
-          ? buildCountedValueItems(fnSizeDist, (v) => `${v} pt`, 'dipnot', {
+          ? buildCountedValueItems(fnSizeDist, (v) => `${v} pt`, footnoteUnit, {
               isMatch:
                 targetFnSize != null
                   ? (v) => Math.abs(v - targetFnSize) <= 0.1
                   : undefined,
+              locale: lang,
             })
           : undefined,
-      required: targetFnSize != null ? `${targetFnSize} pt` : 'Belirtilmedi',
+      required: targetFnSize != null ? `${targetFnSize} pt` : unspecified,
       status:
         targetFnSize != null && fnCount > 0
           ? fnSizeHasViolation
@@ -1217,25 +1363,26 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
         : Math.abs((details.footnotes?.lineSpacing ?? 1.0) - targetFnSpacing) > 0.06);
     rows.push({
       category: cat02,
-      label: 'Dipnot Satır Aralığı',
+      label: pickLang(lang, 'Dipnot Satır Aralığı', 'Footnote Line Spacing'),
       detected:
         fnCount === 0
-          ? 'Dipnot Yok'
+          ? pickLang(lang, 'Dipnot Yok', 'No Footnotes')
           : fnSpacingDist && fnSpacingDist.length > 1
-          ? formatCountedValues(fnSpacingDist, (v) => `${v} satır`, 'dipnot')
+          ? formatCountedValues(fnSpacingDist, (v) => `${v} ${lineUnit}`, footnoteUnit, false, lang)
           : details.footnotes?.lineSpacing !== undefined
-          ? `${details.footnotes.lineSpacing} satır`
+          ? `${details.footnotes.lineSpacing} ${lineUnit}`
           : '—',
       detectedItems:
         fnCount > 0 && fnSpacingDist && fnSpacingDist.length > 0
-          ? buildCountedValueItems(fnSpacingDist, (v) => `${v} satır`, 'dipnot', {
+          ? buildCountedValueItems(fnSpacingDist, (v) => `${v} ${lineUnit}`, footnoteUnit, {
               isMatch:
                 targetFnSpacing != null
                   ? (v) => Math.abs(v - targetFnSpacing) <= 0.06
                   : undefined,
+              locale: lang,
             })
           : undefined,
-      required: targetFnSpacing != null ? `${targetFnSpacing} satır` : 'Belirtilmedi',
+      required: targetFnSpacing != null ? `${targetFnSpacing} ${lineUnit}` : unspecified,
       status:
         targetFnSpacing != null && fnCount > 0
           ? fnSpacingHasViolation
@@ -1244,8 +1391,8 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           : 'unknown',
     });
 
-    // 03 · Başlık Formatları (H1–H4)
-    const cat03 = CATEGORY_LABELS.headings;
+    // 03 · Heading Styles (H1–H4)
+    const cat03 = t.categories.headings;
     const allHeadings = details.headings || [];
     ([1, 2, 3, 4] as const).forEach((lvl) => {
       const levelKey = `level_${lvl}` as keyof NonNullable<DocumentRules['heading_system']>['levels'];
@@ -1254,20 +1401,23 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           cat03,
           lvl,
           allHeadings.filter((h) => h.level === lvl),
-          compiledRules?.heading_system?.levels?.[levelKey]
+          compiledRules?.heading_system?.levels?.[levelKey],
+          lang
         )
       );
     });
 
-    // 04 · Sayfa Numaralandırma (3 alan)
-    const cat04 = CATEGORY_LABELS.page_numbering;
+    // 04 · Page Numbering (3 fields)
+    const cat04 = t.categories.page_numbering;
     const pn = details.pageNumbering;
     const targetPnPos = compiledRules?.page_numbering?.position.allowed?.[0];
     rows.push({
       category: cat04,
-      label: 'Sayfa Numarası Konumu',
-      detected: pn?.position ? PN_POS_LABELS[pn.position] || pn.position : 'Tespit Edilmedi',
-      required: targetPnPos ? PN_POS_LABELS[targetPnPos] || targetPnPos : 'Belirtilmedi',
+      label: pickLang(lang, 'Sayfa Numarası Konumu', 'Page Number Position'),
+      detected: pn?.position
+        ? pnPosLabels[pn.position] || pn.position
+        : pickLang(lang, 'Tespit Edilmedi', 'Not Detected'),
+      required: targetPnPos ? pnPosLabels[targetPnPos] || targetPnPos : unspecified,
       status: targetPnPos
         ? pn?.position && targetPnPos.toLowerCase().includes(pn.position.toLowerCase())
           ? 'pass'
@@ -1279,9 +1429,11 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     const targetPnStyle = allowedPnStyles?.[0];
     rows.push({
       category: cat04,
-      label: 'Sayfa Numarası Biçimi',
-      detected: pn?.style ? PN_STYLE_LABELS[pn.style] || pn.style : 'Tespit Edilmedi',
-      required: targetPnStyle ? PN_STYLE_LABELS[targetPnStyle] || targetPnStyle : 'Belirtilmedi',
+      label: pickLang(lang, 'Sayfa Numarası Biçimi', 'Page Number Format'),
+      detected: pn?.style
+        ? pnStyleLabels[pn.style] || pn.style
+        : pickLang(lang, 'Tespit Edilmedi', 'Not Detected'),
+      required: targetPnStyle ? pnStyleLabels[targetPnStyle] || targetPnStyle : unspecified,
       status:
         allowedPnStyles && allowedPnStyles.length > 0
           ? pn?.style && isPageNumStyleAllowed(pn.style, allowedPnStyles)
@@ -1293,19 +1445,19 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     const hideFirstRule = compiledRules?.page_numbering?.hide_on_first_page?.exact;
     rows.push({
       category: cat04,
-      label: 'İlk Sayfada Görünürlük',
+      label: pickLang(lang, 'İlk Sayfada Görünürlük', 'First-Page Visibility'),
       detected:
         pn?.hasNumberOnFirstPage === true
-          ? 'İlk Sayfada Görünüyor'
+          ? pickLang(lang, 'İlk Sayfada Görünüyor', 'Visible on First Page')
           : pn?.hasNumberOnFirstPage === false
-          ? 'İlk Sayfada Gizli'
-          : 'Tespit Edilmedi',
+          ? pickLang(lang, 'İlk Sayfada Gizli', 'Hidden on First Page')
+          : pickLang(lang, 'Tespit Edilmedi', 'Not Detected'),
       required:
         hideFirstRule === true
-          ? 'İlk Sayfada Gizle'
+          ? pickLang(lang, 'İlk Sayfada Gizle', 'Hide on First Page')
           : hideFirstRule === false
-          ? 'İlk Sayfada Göster'
-          : 'Belirtilmedi',
+          ? pickLang(lang, 'İlk Sayfada Göster', 'Show on First Page')
+          : unspecified,
       status:
         hideFirstRule === true
           ? pn?.hasNumberOnFirstPage === false
@@ -1322,10 +1474,14 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           : 'unknown',
     });
 
-    // 05 · Tablo, Şekil ve Blok Alıntı (9 alan)
-    const cat05 = CATEGORY_LABELS.visuals;
+    // 05 · Tables, Figures & Block Quotes (9 fields)
+    const cat05 = t.categories.visuals;
     const tableCount = details.tables?.count ?? 0;
     const figureCount = details.figures?.count ?? 0;
+    const noTablesLabel = pickLang(lang, 'Tablo Yok', 'No Tables');
+    const noFiguresLabel = pickLang(lang, 'Şekil Yok', 'No Figures');
+    const noQuotesLabel = pickLang(lang, 'Blok Alıntı Yok', 'No Block Quotes');
+    const noCaptionLabel = pickLang(lang, 'Başlık Tespit Edilmedi', 'No Caption Detected');
 
     const vbRule = compiledRules?.visual_elements?.tables?.has_vertical_borders?.exact;
     const tblWithBorders =
@@ -1333,39 +1489,42 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
       (details.tables?.hasVerticalBorders ? tableCount : 0);
     const tblWithoutBorders =
       details.tables?.withoutVerticalBordersCount ?? Math.max(0, tableCount - tblWithBorders);
+    const noVerticalLabel = pickLang(lang, 'Dikey Çizgisiz', 'No Vertical Borders');
+    const withVerticalLabel = pickLang(lang, 'Dikey Çizgili', 'With Vertical Borders');
     const borderItems: ValueCountItem<string>[] = [];
-    if (tblWithoutBorders > 0) borderItems.push({ value: 'Dikey Çizgisiz', count: tblWithoutBorders });
-    if (tblWithBorders > 0) borderItems.push({ value: 'Dikey Çizgili', count: tblWithBorders });
+    if (tblWithoutBorders > 0) borderItems.push({ value: noVerticalLabel, count: tblWithoutBorders });
+    if (tblWithBorders > 0) borderItems.push({ value: withVerticalLabel, count: tblWithBorders });
     borderItems.sort((a, b) => b.count - a.count);
 
     rows.push({
       category: cat05,
-      label: 'Tablo Dikey Kenarlıkları',
+      label: pickLang(lang, 'Tablo Dikey Kenarlıkları', 'Table Vertical Borders'),
       detected:
         tableCount > 0
-          ? formatCountedValues(borderItems, (v) => v, 'tablo', true) ||
+          ? formatCountedValues(borderItems, (v) => v, tableUnit, true, lang) ||
             (details.tables?.hasVerticalBorders
-              ? `Dikey Çizgili (${tableCount} tablo)`
-              : `Dikey Çizgisiz (${tableCount} tablo)`)
-          : 'Tablo Yok',
+              ? `${withVerticalLabel} (${tableCount} ${tableUnit})`
+              : `${noVerticalLabel} (${tableCount} ${tableUnit})`)
+          : noTablesLabel,
       detectedItems:
         tableCount > 0 && borderItems.length > 0
-          ? buildCountedValueItems(borderItems, (v) => v, 'tablo', {
+          ? buildCountedValueItems(borderItems, (v) => v, tableUnit, {
               alwaysIncludeCountForSingle: true,
               isMatch:
                 vbRule === false
-                  ? (v) => v === 'Dikey Çizgisiz'
+                  ? (v) => v === noVerticalLabel
                   : vbRule === true
-                  ? (v) => v === 'Dikey Çizgili'
+                  ? (v) => v === withVerticalLabel
                   : undefined,
+              locale: lang,
             })
           : undefined,
       required:
         vbRule === false
-          ? 'Dikey Çizgisiz (APA)'
+          ? pickLang(lang, 'Dikey Çizgisiz (APA)', 'No Vertical Lines (APA)')
           : vbRule === true
-          ? 'Tam Kenarlıklı (Dikey Çizgili)'
-          : 'Belirtilmedi',
+          ? pickLang(lang, 'Tam Kenarlıklı (Dikey Çizgili)', 'Full Grid Borders (Vertical Lines)')
+          : unspecified,
       status:
         vbRule != null && tableCount > 0
           ? (vbRule === false ? tblWithBorders === 0 : tblWithoutBorders === 0)
@@ -1385,25 +1544,26 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           Math.abs(details.tables.fontSizePt - targetTablePt) > 0.1);
     rows.push({
       category: cat05,
-      label: 'Tablo İçi Yazı Boyutu',
+      label: pickLang(lang, 'Tablo İçi Yazı Boyutu', 'Table Cell Font Size'),
       detected:
         tableCount === 0
-          ? 'Tablo Yok'
+          ? noTablesLabel
           : tblSizeDist && tblSizeDist.length > 1
-          ? formatCountedValues(tblSizeDist, (v) => `${v} pt`, 'tablo')
+          ? formatCountedValues(tblSizeDist, (v) => `${v} pt`, tableUnit, false, lang)
           : details.tables?.fontSizePt !== undefined
           ? `${details.tables.fontSizePt} pt`
           : '—',
       detectedItems:
         tableCount > 0 && tblSizeDist && tblSizeDist.length > 0
-          ? buildCountedValueItems(tblSizeDist, (v) => `${v} pt`, 'tablo', {
+          ? buildCountedValueItems(tblSizeDist, (v) => `${v} pt`, tableUnit, {
               isMatch:
                 targetTablePt != null
                   ? (v) => Math.abs(v - targetTablePt) <= 0.1
                   : undefined,
+              locale: lang,
             })
           : undefined,
-      required: targetTablePt != null ? `${targetTablePt} pt` : 'Belirtilmedi',
+      required: targetTablePt != null ? `${targetTablePt} pt` : unspecified,
       status:
         targetTablePt != null &&
         tableCount > 0 &&
@@ -1429,25 +1589,26 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           : detectedTblCapPt !== undefined && Math.abs(detectedTblCapPt - targetTblCapPt) > 0.1));
     rows.push({
       category: cat05,
-      label: 'Tablo Başlığı Puntosu',
+      label: pickLang(lang, 'Tablo Başlığı Puntosu', 'Table Caption Font Size'),
       detected:
         tableCount === 0
-          ? 'Tablo Yok'
+          ? noTablesLabel
           : tblCapSizeDist && tblCapSizeDist.length > 1
-          ? formatCountedValues(tblCapSizeDist, (v) => `${v} pt`, 'adet')
+          ? formatCountedValues(tblCapSizeDist, (v) => `${v} pt`, itemUnit, false, lang)
           : detectedTblCapPt !== undefined
           ? `${detectedTblCapPt} pt`
-          : 'Başlık Tespit Edilmedi',
+          : noCaptionLabel,
       detectedItems:
         tableCount > 0 && tblCapSizeDist && tblCapSizeDist.length > 0
-          ? buildCountedValueItems(tblCapSizeDist, (v) => `${v} pt`, 'adet', {
+          ? buildCountedValueItems(tblCapSizeDist, (v) => `${v} pt`, itemUnit, {
               isMatch:
                 targetTblCapPt != null
                   ? (v) => Math.abs(v - targetTblCapPt) <= 0.1
                   : undefined,
+              locale: lang,
             })
           : undefined,
-      required: targetTblCapPt != null ? `${targetTblCapPt} pt` : 'Belirtilmedi',
+      required: targetTblCapPt != null ? `${targetTblCapPt} pt` : unspecified,
       status:
         targetTblCapPt != null && tableCount > 0
           ? tblCapSizeViolation
@@ -1462,14 +1623,15 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     rows.push(
       buildCaptionPositionRow({
         category: cat05,
-        label: 'Tablo Başlığı Konumu',
+        label: pickLang(lang, 'Tablo Başlığı Konumu', 'Table Caption Position'),
         entityCount: tableCount,
-        emptyLabel: 'Tablo Yok',
-        aboveLabel: 'Tablonun Üstünde',
-        belowLabel: 'Tablonun Altında',
+        emptyLabel: noTablesLabel,
+        aboveLabel: pickLang(lang, 'Tablonun Üstünde', 'Above Table'),
+        belowLabel: pickLang(lang, 'Tablonun Altında', 'Below Table'),
         posCounts: details.tables?.captionPositionCounts,
         detectedPos: details.tables?.captionPosition,
         targetPos: targetTblCap,
+        locale: lang,
       })
     );
 
@@ -1488,25 +1650,26 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           : detectedFigCapPt !== undefined && Math.abs(detectedFigCapPt - targetFigCapPt) > 0.1));
     rows.push({
       category: cat05,
-      label: 'Şekil Başlığı Puntosu',
+      label: pickLang(lang, 'Şekil Başlığı Puntosu', 'Figure Caption Font Size'),
       detected:
         figureCount === 0
-          ? 'Şekil Yok'
+          ? noFiguresLabel
           : figCapSizeDist && figCapSizeDist.length > 1
-          ? formatCountedValues(figCapSizeDist, (v) => `${v} pt`, 'adet')
+          ? formatCountedValues(figCapSizeDist, (v) => `${v} pt`, itemUnit, false, lang)
           : detectedFigCapPt !== undefined
           ? `${detectedFigCapPt} pt`
-          : 'Başlık Tespit Edilmedi',
+          : noCaptionLabel,
       detectedItems:
         figureCount > 0 && figCapSizeDist && figCapSizeDist.length > 0
-          ? buildCountedValueItems(figCapSizeDist, (v) => `${v} pt`, 'adet', {
+          ? buildCountedValueItems(figCapSizeDist, (v) => `${v} pt`, itemUnit, {
               isMatch:
                 targetFigCapPt != null
                   ? (v) => Math.abs(v - targetFigCapPt) <= 0.1
                   : undefined,
+              locale: lang,
             })
           : undefined,
-      required: targetFigCapPt != null ? `${targetFigCapPt} pt` : 'Belirtilmedi',
+      required: targetFigCapPt != null ? `${targetFigCapPt} pt` : unspecified,
       status:
         targetFigCapPt != null && figureCount > 0
           ? figCapSizeViolation
@@ -1521,14 +1684,15 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     rows.push(
       buildCaptionPositionRow({
         category: cat05,
-        label: 'Şekil Başlığı Konumu',
+        label: pickLang(lang, 'Şekil Başlığı Konumu', 'Figure Caption Position'),
         entityCount: figureCount,
-        emptyLabel: 'Şekil Yok',
-        aboveLabel: 'Şeklin Üstünde',
-        belowLabel: 'Şeklin Altında',
+        emptyLabel: noFiguresLabel,
+        aboveLabel: pickLang(lang, 'Şeklin Üstünde', 'Above Figure'),
+        belowLabel: pickLang(lang, 'Şeklin Altında', 'Below Figure'),
         posCounts: details.figures?.captionPositionCounts,
         detectedPos: details.figures?.captionPosition,
         targetPos: targetFigCap,
+        locale: lang,
       })
     );
 
@@ -1543,23 +1707,24 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
         : Math.abs((details.blockQuotes?.fontSizePt ?? 12.0) - targetBqPt) > 0.1);
     rows.push({
       category: cat05,
-      label: 'Blok Alıntı Yazı Boyutu',
+      label: pickLang(lang, 'Blok Alıntı Yazı Boyutu', 'Block Quote Font Size'),
       detected:
         bqCount === 0
-          ? 'Blok Alıntı Yok'
+          ? noQuotesLabel
           : bqSizeDist && bqSizeDist.length > 1
-          ? formatCountedValues(bqSizeDist, (v) => `${v} pt`, 'alıntı')
+          ? formatCountedValues(bqSizeDist, (v) => `${v} pt`, quoteUnit, false, lang)
           : details.blockQuotes?.fontSizePt !== undefined
-          ? `${details.blockQuotes.fontSizePt} pt (${bqCount} alıntı)`
-          : `— (${bqCount} alıntı)`,
+          ? `${details.blockQuotes.fontSizePt} pt (${bqCount} ${quoteUnit})`
+          : `— (${bqCount} ${quoteUnit})`,
       detectedItems:
         bqCount > 0 && bqSizeDist && bqSizeDist.length > 0
-          ? buildCountedValueItems(bqSizeDist, (v) => `${v} pt`, 'alıntı', {
+          ? buildCountedValueItems(bqSizeDist, (v) => `${v} pt`, quoteUnit, {
               isMatch:
                 targetBqPt != null ? (v) => Math.abs(v - targetBqPt) <= 0.1 : undefined,
+              locale: lang,
             })
           : undefined,
-      required: targetBqPt != null ? `${targetBqPt} pt` : 'Belirtilmedi',
+      required: targetBqPt != null ? `${targetBqPt} pt` : unspecified,
       status:
         targetBqPt != null && bqCount > 0
           ? bqSizeViolation
@@ -1579,25 +1744,26 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           Math.abs(details.blockQuotes.lineSpacing - targetBqSpacing) > 0.06);
     rows.push({
       category: cat05,
-      label: 'Blok Alıntı Satır Aralığı',
+      label: pickLang(lang, 'Blok Alıntı Satır Aralığı', 'Block Quote Line Spacing'),
       detected:
         bqCount === 0
-          ? 'Blok Alıntı Yok'
+          ? noQuotesLabel
           : bqSpacingDist && bqSpacingDist.length > 1
-          ? formatCountedValues(bqSpacingDist, (v) => `${v} satır`, 'alıntı')
+          ? formatCountedValues(bqSpacingDist, (v) => `${v} ${lineUnit}`, quoteUnit, false, lang)
           : details.blockQuotes?.lineSpacing !== undefined
-          ? `${details.blockQuotes.lineSpacing} satır`
+          ? `${details.blockQuotes.lineSpacing} ${lineUnit}`
           : '—',
       detectedItems:
         bqCount > 0 && bqSpacingDist && bqSpacingDist.length > 0
-          ? buildCountedValueItems(bqSpacingDist, (v) => `${v} satır`, 'alıntı', {
+          ? buildCountedValueItems(bqSpacingDist, (v) => `${v} ${lineUnit}`, quoteUnit, {
               isMatch:
                 targetBqSpacing != null
                   ? (v) => Math.abs(v - targetBqSpacing) <= 0.06
                   : undefined,
+              locale: lang,
             })
           : undefined,
-      required: targetBqSpacing != null ? `${targetBqSpacing} satır` : 'Belirtilmedi',
+      required: targetBqSpacing != null ? `${targetBqSpacing} ${lineUnit}` : unspecified,
       status:
         targetBqSpacing != null &&
         bqCount > 0 &&
@@ -1619,25 +1785,26 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
         : Math.abs((details.blockQuotes?.leftIndentCm ?? 1.0) - targetBqIndent) > 0.2);
     rows.push({
       category: cat05,
-      label: 'Blok Alıntı Sol Girintisi',
+      label: pickLang(lang, 'Blok Alıntı Sol Girintisi', 'Block Quote Left Indent'),
       detected:
         bqCount === 0
-          ? 'Blok Alıntı Yok'
+          ? noQuotesLabel
           : bqIndentDist && bqIndentDist.length > 1
-          ? formatCountedValues(bqIndentDist, (v) => `${v} cm`, 'alıntı')
+          ? formatCountedValues(bqIndentDist, (v) => `${v} cm`, quoteUnit, false, lang)
           : details.blockQuotes?.leftIndentCm !== undefined
           ? `${details.blockQuotes.leftIndentCm} cm`
           : '—',
       detectedItems:
         bqCount > 0 && bqIndentDist && bqIndentDist.length > 0
-          ? buildCountedValueItems(bqIndentDist, (v) => `${v} cm`, 'alıntı', {
+          ? buildCountedValueItems(bqIndentDist, (v) => `${v} cm`, quoteUnit, {
               isMatch:
                 targetBqIndent != null
                   ? (v) => Math.abs(v - targetBqIndent) <= 0.2
                   : undefined,
+              locale: lang,
             })
           : undefined,
-      required: targetBqIndent != null ? `${targetBqIndent} cm` : 'Belirtilmedi',
+      required: targetBqIndent != null ? `${targetBqIndent} cm` : unspecified,
       status:
         targetBqIndent != null && bqCount > 0
           ? bqIndentViolation
@@ -1646,33 +1813,42 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
           : 'unknown',
     });
 
-    // 06 · Kelime Sınırı (1 alan)
-    const cat06 = CATEGORY_LABELS.content;
+    // 06 · Word Count Limits (1 field)
+    const cat06 = t.categories.content;
     const totalWords = details.totalWordCount ?? 0;
     const minW = compiledRules?.content_constraints?.total_words.min ?? 0;
     const maxW = compiledRules?.content_constraints?.total_words.max ?? Infinity;
     const hasWordRule = Boolean(compiledRules?.content_constraints && (minW > 0 || maxW < Infinity));
     rows.push({
       category: cat06,
-      label: 'Toplam Kelime Sayısı',
-      detected: `${totalWords.toLocaleString('tr-TR')} kelime`,
+      label: pickLang(lang, 'Toplam Kelime Sayısı', 'Total Word Count'),
+      detected: `${totalWords.toLocaleString(numberLocale)} ${t.common.words}`,
       required: hasWordRule
-        ? `${minW > 0 ? `Min: ${minW.toLocaleString('tr-TR')}` : ''} ${
-            maxW < Infinity ? `Max: ${maxW.toLocaleString('tr-TR')}` : ''
+        ? `${minW > 0 ? `Min: ${minW.toLocaleString(numberLocale)}` : ''} ${
+            maxW < Infinity ? `Max: ${maxW.toLocaleString(numberLocale)}` : ''
           }`.trim()
-        : 'Belirtilmedi',
+        : unspecified,
       status: hasWordRule ? (totalWords >= minW && totalWords <= maxW ? 'pass' : 'warning') : 'unknown',
     });
 
     return rows;
-  }, [activeFileDetails, compiledRules, store.ruleForm.protectFirstPage]);
+  }, [activeFileDetails, compiledRules, store.ruleForm.protectFirstPage, lang, t]);
+
+  const localizedFixedFileName = useMemo(
+    () =>
+      formatLocalizedFixedFileName(
+        store.fileName || (lang === 'tr' ? 'belge.docx' : 'document.docx'),
+        lang
+      ),
+    [store.fileName, lang]
+  );
 
   const handleDownloadFixedDocx = () => {
     if (!store.fixedDocxBlob) return;
     const url = URL.createObjectURL(store.fixedDocxBlob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = store.fixedFileName || 'duzeltilmis_belge.docx';
+    a.download = localizedFixedFileName;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -1683,7 +1859,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     if (!compiledRules) return;
     store.clearError();
     try {
-      await store.handleAutoFix(compiledRules);
+      await store.handleAutoFix(compiledRules, lang);
     } catch {
       // Error state is stored in useDocumentStore.errorMessage and rendered inline
     }
@@ -1696,20 +1872,22 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
     Boolean(store.fixedDocxBlob) &&
     (isSplitPreview || store.activeDocVersion === 'fixed');
 
+  const changeDocTitle = pickLang(lang, 'Farklı bir belge yükle', 'Upload a different document');
+
   return (
     <div className="flex-1 px-3.5 py-3.5 sm:px-6 lg:px-8 space-y-4 max-w-5xl mx-auto w-full">
       {!hasFile ? (
         <DocumentUploadArea
           isUploading={store.isUploading}
           uploadPhase={store.uploadPhase}
-          onFileUpload={store.handleFileUpload}
+          onFileUpload={(file) => store.handleFileUpload(file, lang)}
           onOpenLegal={onOpenLegal}
           errorMessage={store.errorMessage}
           onClearError={store.clearError}
         />
       ) : (
         <div className="space-y-3.5">
-          {/* Uygulama içi Hata Uyarısı */}
+          {/* In-app Error Alert */}
           {store.errorMessage && (
             <div
               role="alert"
@@ -1722,7 +1900,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
               <button
                 type="button"
                 onClick={store.clearError}
-                aria-label="Uyarıyı kapat"
+                aria-label={t.common.closeAlertAria}
                 className="w-6 h-6 -mr-1 -mt-0.5 rounded inline-flex items-center justify-center text-rose-500 hover:text-rose-800 dark:text-rose-400 dark:hover:text-rose-200 hover:bg-rose-100/80 dark:hover:bg-rose-900/40 cursor-pointer shrink-0 transition-colors"
               >
                 <X className="w-3.5 h-3.5" />
@@ -1730,7 +1908,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
             </div>
           )}
 
-          {/* Mobil Odaklı Kompakt Belge & Düzeltme Kartı */}
+          {/* Compact Document & Auto-Fix Card */}
           <div className="bg-white dark:bg-[#111620] border border-slate-200/90 dark:border-[#232D3F] rounded-lg p-3.5 sm:px-4 space-y-3 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-3">
             <div className="flex items-start sm:items-center justify-between gap-2.5 min-w-0">
               <div className="flex items-center gap-3 min-w-0">
@@ -1740,34 +1918,42 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate max-w-[200px] xs:max-w-xs sm:max-w-sm">
-                      {store.fileName || 'Belge.docx'}
+                      {store.fileName || pickLang(lang, 'Belge.docx', 'Document.docx')}
                     </h3>
                     {isViewingFixed && (
                       <span className="text-[11px] font-medium px-1.5 py-0.2 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-900/60">
-                        Düzeltilmiş Sürüm
+                        {pickLang(lang, 'Düzeltilmiş Sürüm', 'Fixed Version')}
                       </span>
                     )}
                     {store.isFixStale && (
                       <span className="text-[11px] font-medium px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-900/60">
-                        Kurallar değişti
+                        {pickLang(lang, 'Kurallar değişti', 'Rules changed')}
                       </span>
                     )}
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 truncate">
                     {activeFileDetails
-                      ? `${activeFileDetails.totalWordCount ?? 0} kelime · ${activeFileDetails.detectedFontFamily} ${activeFileDetails.detectedFontSizePt} pt · ${activeRuleCount} kural`
-                      : `${activeRuleCount} kural devrede`}
+                      ? pickLang(
+                          lang,
+                          `${activeFileDetails.totalWordCount ?? 0} kelime · ${activeFileDetails.detectedFontFamily} ${activeFileDetails.detectedFontSizePt} pt · ${activeRuleCount} kural`,
+                          `${activeFileDetails.totalWordCount ?? 0} words · ${activeFileDetails.detectedFontFamily} ${activeFileDetails.detectedFontSizePt} pt · ${activeRuleCount} ${activeRuleCount === 1 ? 'rule' : 'rules'}`
+                        )
+                      : pickLang(
+                          lang,
+                          `${activeRuleCount} kural devrede`,
+                          `${activeRuleCount} ${activeRuleCount === 1 ? 'rule' : 'rules'} active`
+                        )}
                   </p>
                 </div>
               </div>
 
-              {/* Mobilde sağ üstte tek dokunuş Belge Değiştir / Sil butonu */}
+              {/* Mobile Change / Clear Document button */}
               <button
                 type="button"
                 onClick={store.resetDocument}
                 className="sm:hidden w-10 h-10 -mr-1 -mt-1 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-400 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                title="Farklı bir belge yükle"
-                aria-label="Farklı bir belge yükle"
+                title={changeDocTitle}
+                aria-label={changeDocTitle}
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -1784,12 +1970,12 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                   {store.isFixing ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Belge işleniyor...</span>
+                      <span>{pickLang(lang, 'Belge işleniyor...', 'Processing document...')}</span>
                     </>
                   ) : (
                     <>
                       <Wrench className="w-4 h-4" />
-                      <span>Kurallara Göre Düzelt</span>
+                      <span>{pickLang(lang, 'Kurallara Göre Düzelt', 'Auto-Fix All')}</span>
                     </>
                   )}
                 </button>
@@ -1804,7 +1990,11 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                         className="flex-1 sm:flex-none h-10 sm:h-9 px-3 rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#161D2B] text-slate-700 dark:text-slate-200 hover:bg-[#F3F5F8] dark:hover:bg-[#1E2738] text-[13px] sm:text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                       >
                         <RefreshCw className={`w-3.5 h-3.5 ${store.isFixing ? 'animate-spin' : ''}`} />
-                        <span>{store.isFixing ? 'Belge işleniyor...' : 'Yeniden Düzelt'}</span>
+                        <span>
+                          {store.isFixing
+                            ? pickLang(lang, 'Belge işleniyor...', 'Processing document...')
+                            : pickLang(lang, 'Yeniden Düzelt', 'Re-Apply Fixes')}
+                        </span>
                       </button>
                     ) : remainingFixableCount > 0 ? (
                       <button
@@ -1816,12 +2006,18 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                         {store.isFixing && store.pendingFixTarget === 'all' ? (
                           <>
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            <span>Belge işleniyor...</span>
+                            <span>{pickLang(lang, 'Belge işleniyor...', 'Processing document...')}</span>
                           </>
                         ) : (
                           <>
                             <Wrench className="w-3.5 h-3.5" />
-                            <span>Kalanları Düzelt ({remainingFixableCount})</span>
+                            <span>
+                              {pickLang(
+                                lang,
+                                `Kalanları Düzelt (${remainingFixableCount})`,
+                                `Fix Remaining (${remainingFixableCount})`
+                              )}
+                            </span>
                           </>
                         )}
                       </button>
@@ -1837,7 +2033,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                       className="flex-1 sm:flex-none h-10 sm:h-9 px-3 rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#161D2B] text-slate-600 dark:text-slate-300 hover:bg-[#F3F5F8] dark:hover:bg-[#1E2738] hover:text-slate-900 dark:hover:text-slate-100 text-[13px] sm:text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Tümünü Geri Al</span>
+                      <span>{pickLang(lang, 'Tümünü Geri Al', 'Undo All')}</span>
                     </button>
 
                     {store.appliedFixes.length > 0 && (
@@ -1846,7 +2042,13 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                         onClick={() => store.setShowAppliedFixesList((prev) => !prev)}
                         className="flex-1 sm:flex-none h-10 sm:h-9 px-3 rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#161D2B] text-slate-600 dark:text-slate-300 hover:bg-[#F3F5F8] dark:hover:bg-[#1E2738] text-[13px] sm:text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
                       >
-                        <span>{store.appliedFixes.length} işlem</span>
+                        <span>
+                          {pickLang(
+                            lang,
+                            `${store.appliedFixes.length} işlem`,
+                            `${store.appliedFixes.length} ${store.appliedFixes.length === 1 ? 'fix' : 'fixes'}`
+                          )}
+                        </span>
                         <ChevronDown
                           className={`w-3.5 h-3.5 transition-transform ${
                             store.showAppliedFixesList ? 'rotate-180' : ''
@@ -1862,7 +2064,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                     className="w-full sm:w-auto h-11 sm:h-9 px-4 rounded-md bg-[#1E3A5F] hover:bg-[#162C49] text-white dark:bg-[#284B7A] dark:hover:bg-[#315A91] dark:text-white text-sm sm:text-xs font-semibold sm:font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
                   >
                     <Download className="w-4 h-4" />
-                    <span>İndir (.docx)</span>
+                    <span>{pickLang(lang, 'İndir (.docx)', 'Download Fixed')}</span>
                   </button>
                 </>
               )}
@@ -1871,27 +2073,31 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                 type="button"
                 onClick={store.resetDocument}
                 className="hidden sm:inline-flex h-9 px-2.5 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-400 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 text-xs font-medium items-center gap-1 cursor-pointer transition-colors"
-                title="Farklı bir belge yükle"
+                title={changeDocTitle}
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Değiştir</span>
+                <span>{pickLang(lang, 'Değiştir', 'Change')}</span>
               </button>
             </div>
           </div>
 
-          {/* Uygulanan Düzeltmeler Özeti */}
+          {/* Applied Fixes Summary */}
           {store.fixedDocxBlob && store.appliedFixes.length > 0 && store.showAppliedFixesList && (
             <div className="bg-white dark:bg-[#111620] border border-slate-200/90 dark:border-[#232D3F] rounded-lg px-4 py-3 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-medium text-slate-900 dark:text-slate-100">
-                  Uygulanan düzeltmeler ({store.appliedFixes.length})
+                  {pickLang(
+                    lang,
+                    `Uygulanan düzeltmeler (${store.appliedFixes.length})`,
+                    `Applied fixes (${store.appliedFixes.length})`
+                  )}
                 </span>
                 <button
                   type="button"
                   onClick={() => store.setShowAppliedFixesList(false)}
                   className="py-1 px-2 text-xs text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 cursor-pointer"
                 >
-                  Gizle
+                  {pickLang(lang, 'Gizle', 'Hide')}
                 </button>
               </div>
               <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[13px] text-slate-600 dark:text-slate-300">
@@ -1905,7 +2111,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
             </div>
           )}
 
-          {/* Sekme Navigasyonu */}
+          {/* Workspace Tabs */}
           <AuditTabsNav
             activeTab={store.activeMainTab}
             onTabChange={store.setActiveMainTab}
@@ -1913,7 +2119,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
             auditReport={auditReport}
           />
 
-          {/* Canlı Orijinal ↔ Düzeltilmiş Geçiş Çubuğu (Rapor, Ölçümler ve Önizleme için ortak) */}
+          {/* Live Original ↔ Fixed Version Bar */}
           {store.fixedDocxBlob && (
             <div className="flex items-center justify-between gap-2 bg-white dark:bg-[#111620] p-2 rounded-lg border border-slate-200/90 dark:border-[#232D3F]">
               <div className="flex items-center gap-1 bg-[#F3F5F8] dark:bg-[#161D2B] p-0.5 rounded-md flex-1 sm:flex-none">
@@ -1930,7 +2136,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
-                  Orijinal
+                  {pickLang(lang, 'Orijinal', 'Original')}
                 </button>
                 <button
                   type="button"
@@ -1945,7 +2151,7 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
-                  <span>Düzeltilmiş</span>
+                  <span>{pickLang(lang, 'Düzeltilmiş', 'Fixed')}</span>
                   {store.fixedFileDetails && (
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                   )}
@@ -1963,13 +2169,17 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                   }`}
                 >
                   <Columns className="w-4 h-4" />
-                  <span>{previewMode === 'split' ? 'Tek Ekran' : 'Karşılaştır'}</span>
+                  <span>
+                    {previewMode === 'split'
+                      ? pickLang(lang, 'Tek Ekran', 'Single View')
+                      : pickLang(lang, 'Karşılaştır', 'Compare')}
+                  </span>
                 </button>
               )}
             </div>
           )}
 
-          {/* Sekme 1: Denetim Raporu */}
+          {/* Tab 1: Audit Report */}
           {store.activeMainTab === 'report' && (
             <AuditIssuesList
               rules={compiledRules}
@@ -1981,12 +2191,12 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
             />
           )}
 
-          {/* Sekme 2: Değerler & Ölçümler */}
+          {/* Tab 2: Values & Metrics */}
           {store.activeMainTab === 'metrics' && (
             <MetricsComparison metrics={comparisonMetrics} />
           )}
 
-          {/* Sekme 3: Belge Önizleme (React.lazy + Idle Arka Plan Ön-Sayfalama + Tek Paylaşılan WASM Worker) */}
+          {/* Tab 3: Document Preview (React.lazy + Idle Pre-Pagination + Single Shared WASM Worker) */}
           {isPreviewMounted && store.docxSource && (
             <div
               className={
@@ -1998,7 +2208,6 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
             >
               <Suspense fallback={<PreviewLoadingFallback />}>
                 <DocxPreviewProvider warmup>
-                  {/* Mobilde alt alta, masaüstünde yan yana karşılaştırma; offscreen yuvalarda genişlik & visibility korunur */}
                   <div className={isSplitPreview ? 'grid grid-cols-1 lg:grid-cols-2 gap-4' : 'space-y-0'}>
                     <div
                       className={
@@ -2012,12 +2221,12 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                     >
                       {isSplitPreview && (
                         <div className="text-xs font-medium text-slate-500 dark:text-slate-400 px-1">
-                          Orijinal Belge
+                          {pickLang(lang, 'Orijinal Belge', 'Original Document')}
                         </div>
                       )}
                       <DocxDocumentViewer
                         fileOrUrlOrBuffer={store.docxSource}
-                        fileName={store.fileName || 'Belge.docx'}
+                        fileName={store.fileName || pickLang(lang, 'Belge.docx', 'Document.docx')}
                         documentHint={originalDocumentHint}
                         isActive={isPreviewTabActive && isOriginalSlotVisible}
                       />
@@ -2036,12 +2245,12 @@ export const DocumentAuditView: React.FC<DocumentAuditViewProps> = ({
                       >
                         {isSplitPreview && (
                           <div className="text-xs font-medium text-slate-500 dark:text-slate-400 px-1">
-                            Düzeltilmiş Belge
+                            {pickLang(lang, 'Düzeltilmiş Belge', 'Fixed Document')}
                           </div>
                         )}
                         <DocxDocumentViewer
                           fileOrUrlOrBuffer={effectiveFixedPreviewBlob}
-                          fileName={store.fixedFileName || 'Duzeltilmis.docx'}
+                          fileName={localizedFixedFileName}
                           documentHint={fixedDocumentHint}
                           onDownloadDocx={handleDownloadFixedDocx}
                           isActive={isPreviewTabActive && isFixedSlotVisible}

@@ -4,6 +4,8 @@
  * Never persisted in environment variables or server bundles.
  */
 
+export type ServiceLocale = 'tr' | 'en';
+
 export type AiProviderId = 'gemini' | 'openai';
 
 export interface AiModelOption {
@@ -89,6 +91,83 @@ export const AI_PROVIDER_CONFIG: Record<AiProviderId, AiProviderMetadata> = {
     consoleLabel: 'API anahtarı al (OpenAI)',
   },
 };
+
+const AI_PROVIDER_CONFIG_EN: Record<AiProviderId, AiProviderMetadata> = {
+  gemini: {
+    ...AI_PROVIDER_CONFIG.gemini,
+    models: [
+      {
+        id: 'gemini-4-hydrogen',
+        label: 'Gemini 4 Hydrogen',
+        description: 'Fast and balanced analysis (Recommended)',
+      },
+      {
+        id: 'gemini-4-neon',
+        label: 'Gemini 4 Neon',
+        description: 'Fast frontier reasoning',
+      },
+      {
+        id: 'gemini-4-carbon',
+        label: 'Gemini 4 Carbon',
+        description: 'Strongest reasoning and complex table precision',
+      },
+      {
+        id: 'gemini-3.8-flash',
+        label: 'Gemini 3.8 Flash',
+        description: 'High-efficiency Flash model',
+      },
+      {
+        id: 'gemini-3.5-flash-lite',
+        label: 'Gemini 3.5 Flash-Lite',
+        description: 'Fastest and most cost-effective option',
+      },
+    ],
+    consoleLabel: 'Get a free key (AI Studio)',
+  },
+  openai: {
+    ...AI_PROVIDER_CONFIG.openai,
+    models: [
+      {
+        id: 'gpt-6.2-sol',
+        label: 'GPT-6.2 Sol',
+        description: 'Balanced with high accuracy (Recommended)',
+      },
+      {
+        id: 'gpt-6.1-terra',
+        label: 'GPT-6.1 Terra',
+        description: 'Fast image and document analysis',
+      },
+      {
+        id: 'gpt-6.2-astra',
+        label: 'GPT-6.2 Astra',
+        description: 'Most capable flagship reasoning',
+      },
+      {
+        id: 'gpt-6-luna',
+        label: 'GPT-6 Luna',
+        description: 'Fast and cost-effective option',
+      },
+    ],
+    consoleLabel: 'Get API key (OpenAI)',
+  },
+};
+
+/**
+ * Returns localized provider metadata (model descriptions and console link label).
+ * Defaults to 'tr' so existing callers and tests stay backwards compatible.
+ */
+export function getProviderConfig(
+  provider: AiProviderId,
+  locale: ServiceLocale = 'tr'
+): AiProviderMetadata {
+  return locale === 'en' ? AI_PROVIDER_CONFIG_EN[provider] : AI_PROVIDER_CONFIG[provider];
+}
+
+export function getAllProviderConfigs(
+  locale: ServiceLocale = 'tr'
+): Record<AiProviderId, AiProviderMetadata> {
+  return locale === 'en' ? AI_PROVIDER_CONFIG_EN : AI_PROVIDER_CONFIG;
+}
 
 export const AI_SESSION_STORAGE_KEY = 'formatiq_ai_session_v1';
 export const AI_PERSISTED_STORAGE_KEY = 'formatiq_ai_prefs_v1';

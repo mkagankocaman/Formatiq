@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
 import { ManualRuleFormState } from '../../../types/document';
+import { pickLang, useLanguage } from '../../../i18n';
 import {
-  ACADEMIC_PRESETS,
   AcademicPresetId,
   PresetPaperStandard,
   buildAcademicPresetForm,
   detectMatchingAcademicPreset,
+  getAcademicPresets,
 } from '../presets/academicPresets';
 
 interface AcademicPresetsPanelProps {
@@ -18,6 +19,12 @@ export const AcademicPresetsPanel: React.FC<AcademicPresetsPanelProps> = ({
   currentForm,
   onApplyPreset,
 }) => {
+  const { resolvedLanguage } = useLanguage();
+  const presets = useMemo(
+    () => getAcademicPresets(resolvedLanguage),
+    [resolvedLanguage]
+  );
+
   const matchedPreset = useMemo(
     () => detectMatchingAcademicPreset(currentForm),
     [currentForm]
@@ -38,17 +45,23 @@ export const AcademicPresetsPanel: React.FC<AcademicPresetsPanelProps> = ({
     setLastApplied({ presetId, name, paperStandard });
   };
 
+  const paperStandardLabel = pickLang(
+    resolvedLanguage,
+    'Kağıt Standardı',
+    'Paper Standard'
+  );
+
   return (
     <div className="space-y-3">
-      {/* Kağıt Standardı Segment Seçicisi */}
+      {/* Paper Standard Segment Selector */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Kağıt Standardı
+            {paperStandardLabel}
           </span>
           <div
             role="group"
-            aria-label="Kağıt Standardı"
+            aria-label={paperStandardLabel}
             className="inline-flex rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8] dark:bg-[#161D2B] p-0.5"
           >
             {(['A4', 'Letter'] as const).map((standard) => {
@@ -72,11 +85,15 @@ export const AcademicPresetsPanel: React.FC<AcademicPresetsPanelProps> = ({
           </div>
         </div>
         <p className="text-[11px] text-slate-400 dark:text-slate-500 leading-snug">
-          Şablon uygulanırken önceki kurallar sıfırlanır; IEEE marjları kağıt seçimine göre uyarlanır.
+          {pickLang(
+            resolvedLanguage,
+            'Şablon uygulanırken önceki kurallar sıfırlanır; IEEE marjları kağıt seçimine göre uyarlanır.',
+            'Applying a preset resets previous rules; IEEE margins adapt to the selected paper size.'
+          )}
         </p>
       </div>
 
-      {/* Uygulama Onay Bandı */}
+      {/* Confirmation Banner */}
       {lastApplied &&
         matchedPreset &&
         matchedPreset.presetId === lastApplied.presetId &&
@@ -91,14 +108,14 @@ export const AcademicPresetsPanel: React.FC<AcademicPresetsPanelProps> = ({
               <strong className="font-semibold">
                 {lastApplied.name} ({lastApplied.paperStandard === 'A4' ? 'A4' : 'US Letter'})
               </strong>{' '}
-              şablonu uygulandı.
+              {pickLang(resolvedLanguage, 'şablonu uygulandı.', 'preset applied.')}
             </span>
           </div>
         )}
 
-      {/* Şablon Kartları */}
+      {/* Preset Cards */}
       <div className="space-y-2.5">
-        {ACADEMIC_PRESETS.map((preset) => {
+        {presets.map((preset) => {
           const isExactActive =
             matchedPreset?.presetId === preset.id &&
             matchedPreset.paperStandard === paperStandard;
@@ -110,6 +127,7 @@ export const AcademicPresetsPanel: React.FC<AcademicPresetsPanelProps> = ({
           return (
             <div
               key={preset.id}
+              title={preset.description}
               className={`rounded-lg border p-3 transition-colors ${
                 isExactActive
                   ? 'border-[#1E3A5F]/60 dark:border-[#6B93C6]/60 bg-[#F3F5F8]/90 dark:bg-[#161D2B]'
@@ -127,7 +145,11 @@ export const AcademicPresetsPanel: React.FC<AcademicPresetsPanelProps> = ({
                     </span>
                     {isOtherPaperActive && matchedPreset && (
                       <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-900/50">
-                        {matchedPreset.paperStandard === 'A4' ? 'A4 aktif' : 'Letter aktif'}
+                        {pickLang(
+                          resolvedLanguage,
+                          matchedPreset.paperStandard === 'A4' ? 'A4 aktif' : 'Letter aktif',
+                          matchedPreset.paperStandard === 'A4' ? 'A4 active' : 'Letter active'
+                        )}
                       </span>
                     )}
                   </div>
@@ -139,6 +161,11 @@ export const AcademicPresetsPanel: React.FC<AcademicPresetsPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => handleApply(preset.id, preset.name)}
+                  aria-label={pickLang(
+                    resolvedLanguage,
+                    `${preset.name} (${paperStandard === 'A4' ? 'A4' : 'US Letter'}) şablonunu uygula`,
+                    `Apply ${preset.name} (${paperStandard === 'A4' ? 'A4' : 'US Letter'}) preset`
+                  )}
                   className={`h-8 px-3 rounded-md text-xs font-medium shrink-0 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                     isExactActive
                       ? 'bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white'
@@ -146,7 +173,11 @@ export const AcademicPresetsPanel: React.FC<AcademicPresetsPanelProps> = ({
                   }`}
                 >
                   {isExactActive && <Check className="w-3.5 h-3.5 shrink-0" />}
-                  <span>{isExactActive ? 'Uygulandı' : 'Uygula'}</span>
+                  <span>
+                    {isExactActive
+                      ? pickLang(resolvedLanguage, 'Uygulandı', 'Applied')
+                      : pickLang(resolvedLanguage, 'Uygula', 'Apply')}
+                  </span>
                 </button>
               </div>
 

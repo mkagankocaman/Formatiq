@@ -1,12 +1,18 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { PanelLeftOpen } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Navbar, Footer } from './components/layout';
 import { RuleBuilderPanel } from './features/rules';
 import { DocumentAuditView } from './features/audit';
-import { LegalModal } from './features/legal';
 import { useDocumentStore } from './store/useDocumentStore';
 import { countActiveRules } from './core/rules/ruleCompiler';
+import { useLanguage } from './i18n';
+
+const LazyLegalModal = lazy(() =>
+  import('./features/legal/LegalModal').then((module) => ({
+    default: module.LegalModal,
+  }))
+);
 
 export default function App() {
   const {
@@ -15,6 +21,7 @@ export default function App() {
     isDesktopRulePanelCollapsed,
     setIsDesktopRulePanelCollapsed,
   } = useDocumentStore();
+  const { t } = useLanguage();
   const [isLegalModalOpen, setIsLegalModalOpen] = useState<boolean>(false);
   const [activeLegalDocId, setActiveLegalDocId] = useState<'kvkk' | 'privacy' | 'terms' | 'disclaimer'>('kvkk');
 
@@ -54,8 +61,8 @@ export default function App() {
         <button
           type="button"
           onClick={() => setIsDesktopRulePanelCollapsed(false)}
-          title="Kural Panelini Aç"
-          aria-label="Kural Panelini Aç"
+          title={t.navbar.desktopRulesOpenTitle}
+          aria-label={t.navbar.desktopRulesOpenTitle}
           tabIndex={isDesktopRulePanelCollapsed ? 0 : -1}
           className={`hidden md:inline-flex items-center gap-1.5 fixed left-3 top-[4.25rem] z-30 h-9 px-3 rounded-md bg-white/95 dark:bg-[#111620]/95 backdrop-blur-sm border border-slate-200/90 dark:border-[#232D3F] text-slate-700 dark:text-slate-200 hover:border-[#1E3A5F]/40 dark:hover:border-[#6B93C6]/50 hover:text-[#141A23] dark:hover:text-white shadow-sm text-xs font-medium cursor-pointer transition-[opacity,transform,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             isDesktopRulePanelCollapsed
@@ -64,7 +71,7 @@ export default function App() {
           }`}
         >
           <PanelLeftOpen className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-          <span>Kurallar</span>
+          <span>{t.navbar.desktopRulesButton}</span>
           {activeCount > 0 && (
             <span className="px-1.5 py-0.2 rounded bg-[#1E3A5F] text-white dark:bg-[#284B7A] dark:text-white text-[10px] font-semibold tabular-nums">
               {activeCount}
@@ -96,13 +103,17 @@ export default function App() {
         </main>
       </div>
 
-      {/* 3. Gizlilik & Yasal Bilgilendirme Modalı */}
-      <LegalModal
-        isOpen={isLegalModalOpen}
-        onClose={() => setIsLegalModalOpen(false)}
-        activeDocId={activeLegalDocId}
-        onSelectDocId={setActiveLegalDocId}
-      />
+      {/* 3. Gizlilik & Yasal Bilgilendirme Modalı (Lazy-loaded on open) */}
+      {isLegalModalOpen && (
+        <Suspense fallback={null}>
+          <LazyLegalModal
+            isOpen={isLegalModalOpen}
+            onClose={() => setIsLegalModalOpen(false)}
+            activeDocId={activeLegalDocId}
+            onSelectDocId={setActiveLegalDocId}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

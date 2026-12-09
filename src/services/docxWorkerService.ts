@@ -2,6 +2,7 @@ import * as Comlink from 'comlink';
 import type { DocxWorkerApi } from '../workers/docx.worker';
 import type { ExtractedDocxData } from '../core/parser/openXmlParser';
 import type { AutoFixResult } from '../core/autofixer/docxAutoFixer';
+import type { AuditLocale } from '../core/auditor/distributionFormatter';
 import type { DocumentRules } from '../types/document';
 
 let workerInstance: Worker | null = null;
@@ -61,7 +62,8 @@ export async function parseDocxWithWorker(
 export async function autoFixDocxWithWorker(
   targetInput: File | Blob | ArrayBuffer,
   rules: DocumentRules,
-  customFileName?: string
+  customFileName?: string,
+  locale: AuditLocale = 'tr'
 ): Promise<AutoFixResult> {
   const api = getWorker();
   if (api) {
@@ -78,7 +80,8 @@ export async function autoFixDocxWithWorker(
       const result = await api.autoFixDocx(
         Comlink.transfer(buffer, [buffer]),
         rules,
-        customFileName
+        customFileName,
+        locale
       );
 
       const fixedBlob = new Blob([result.fixedArrayBuffer], {
@@ -102,7 +105,7 @@ export async function autoFixDocxWithWorker(
     import('../core/autofixer/docxAutoFixer'),
     import('../core/parser/openXmlParser'),
   ]);
-  const result = await autoFixDocxWithRules(targetInput, rules, customFileName);
+  const result = await autoFixDocxWithRules(targetInput, rules, customFileName, locale);
   let reparsed: ExtractedDocxData | undefined;
   try {
     reparsed = await parseDocxFile(result.fixedBlob);

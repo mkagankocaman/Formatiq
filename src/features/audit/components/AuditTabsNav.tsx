@@ -1,6 +1,7 @@
 import React from 'react';
 import { FileCheck2, BarChart3, Eye } from 'lucide-react';
 import { DocumentRules, AuditReportResult } from '../../../types/document';
+import { pickLang, useLanguage } from '../../../i18n';
 
 export type MainWorkspaceTab = 'report' | 'metrics' | 'preview';
 
@@ -17,23 +18,25 @@ export const AuditTabsNav: React.FC<AuditTabsNavProps> = ({
   rules,
   auditReport,
 }) => {
+  const { resolvedLanguage: lang } = useLanguage();
+
   const tabs = [
     {
       id: 'report' as const,
-      label: 'Denetim Raporu',
-      shortLabel: 'Rapor',
+      label: pickLang(lang, 'Denetim Raporu', 'Audit Report'),
+      shortLabel: pickLang(lang, 'Rapor', 'Report'),
       icon: FileCheck2,
     },
     {
       id: 'metrics' as const,
-      label: 'Değerler & Ölçümler',
-      shortLabel: 'Ölçümler',
+      label: pickLang(lang, 'Değerler & Ölçümler', 'Values & Metrics'),
+      shortLabel: pickLang(lang, 'Ölçümler', 'Metrics'),
       icon: BarChart3,
     },
     {
       id: 'preview' as const,
-      label: 'Belge Önizleme',
-      shortLabel: 'Önizleme',
+      label: pickLang(lang, 'Belge Önizleme', 'Document Preview'),
+      shortLabel: pickLang(lang, 'Önizleme', 'Preview'),
       icon: Eye,
     },
   ];
@@ -45,7 +48,7 @@ export const AuditTabsNav: React.FC<AuditTabsNavProps> = ({
 
   return (
     <nav
-      aria-label="Çalışma Alanı Sekmeleri"
+      aria-label={pickLang(lang, 'Çalışma Alanı Sekmeleri', 'Workspace Tabs')}
       className="grid grid-cols-3 border-b border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#111620] rounded-t-lg sm:bg-transparent sm:dark:bg-transparent"
     >
       {tabs.map((tab) => {

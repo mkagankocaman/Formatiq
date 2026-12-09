@@ -1,5 +1,6 @@
 import React from 'react';
 import { ManualRuleFormState } from '../../../types/document';
+import { pickLang, useLanguage } from '../../../i18n';
 import { SwitchToggle } from './SwitchToggle';
 
 interface PageSetupRulesProps {
@@ -11,6 +12,8 @@ const INPUT_CLS =
   'w-full h-11 rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#161D2B] px-3 text-base text-[#141A23] dark:text-[#E6ECF5] placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-[#1E3A5F] dark:focus:border-[#6B93C6] focus:outline-none transition-colors';
 
 export const PageSetupRules: React.FC<PageSetupRulesProps> = ({ form, onChange }) => {
+  const { resolvedLanguage: lang, t } = useLanguage();
+
   const handleNumChange = (field: keyof ManualRuleFormState, val: string) => {
     if (val === '') {
       onChange({ [field]: '' });
@@ -24,48 +27,50 @@ export const PageSetupRules: React.FC<PageSetupRulesProps> = ({ form, onChange }
 
   return (
     <div className="space-y-4">
-      {/* Kağıt Boyutu ve Yönlendirme */}
+      {/* Paper Size & Orientation */}
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
-            Kağıt Boyutu
+            {pickLang(lang, 'Kağıt Boyutu', 'Paper Size')}
           </label>
           <select
             value={form.paperSize}
             onChange={(e) => onChange({ paperSize: e.target.value as any })}
             className={INPUT_CLS}
           >
-            <option value="">Belirtilmedi</option>
+            <option value="">{t.common.unspecified}</option>
             <option value="A4">A4 (210 × 297 mm)</option>
-            <option value="Letter">Letter</option>
+            <option value="Letter">{pickLang(lang, 'Letter', 'US Letter')}</option>
             <option value="A5">A5 (148 × 210 mm)</option>
           </select>
         </div>
 
         <div>
           <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
-            Yönlendirme
+            {pickLang(lang, 'Yönlendirme', 'Orientation')}
           </label>
           <select
             value={form.orientation}
             onChange={(e) => onChange({ orientation: e.target.value as any })}
             className={INPUT_CLS}
           >
-            <option value="">Belirtilmedi</option>
-            <option value="portrait">Dikey</option>
-            <option value="landscape">Yatay</option>
+            <option value="">{t.common.unspecified}</option>
+            <option value="portrait">{pickLang(lang, 'Dikey', 'Portrait')}</option>
+            <option value="landscape">{pickLang(lang, 'Yatay', 'Landscape')}</option>
           </select>
         </div>
       </div>
 
-      {/* Kenar Boşlukları */}
+      {/* Margins */}
       <div>
         <span className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
-          Kenar Boşlukları (mm)
+          {pickLang(lang, 'Kenar Boşlukları (mm)', 'Margins (mm)')}
         </span>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">Sol</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
+              {pickLang(lang, 'Sol', 'Left')}
+            </span>
             <div className="relative">
               <input
                 type="number"
@@ -82,7 +87,9 @@ export const PageSetupRules: React.FC<PageSetupRulesProps> = ({ form, onChange }
           </div>
 
           <div>
-            <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">Sağ</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
+              {pickLang(lang, 'Sağ', 'Right')}
+            </span>
             <div className="relative">
               <input
                 type="number"
@@ -99,7 +106,9 @@ export const PageSetupRules: React.FC<PageSetupRulesProps> = ({ form, onChange }
           </div>
 
           <div>
-            <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">Üst</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
+              {pickLang(lang, 'Üst', 'Top')}
+            </span>
             <div className="relative">
               <input
                 type="number"
@@ -116,7 +125,9 @@ export const PageSetupRules: React.FC<PageSetupRulesProps> = ({ form, onChange }
           </div>
 
           <div>
-            <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">Alt</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
+              {pickLang(lang, 'Alt', 'Bottom')}
+            </span>
             <div className="relative">
               <input
                 type="number"
@@ -134,11 +145,11 @@ export const PageSetupRules: React.FC<PageSetupRulesProps> = ({ form, onChange }
         </div>
       </div>
 
-      {/* Cilt Payı ve Üst/Alt Bilgi Mesafeleri */}
+      {/* Gutter & Header/Footer Distances */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2.5 border-t border-slate-100 dark:border-[#1D2636]">
         <div>
           <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block truncate">
-            Cilt Payı
+            {pickLang(lang, 'Cilt Payı', 'Gutter')}
           </span>
           <div className="relative">
             <input
@@ -157,7 +168,7 @@ export const PageSetupRules: React.FC<PageSetupRulesProps> = ({ form, onChange }
 
         <div>
           <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block truncate">
-            Üstbilgi
+            {pickLang(lang, 'Üstbilgi', 'Header')}
           </span>
           <div className="relative">
             <input
@@ -176,7 +187,7 @@ export const PageSetupRules: React.FC<PageSetupRulesProps> = ({ form, onChange }
 
         <div className="col-span-2 sm:col-span-1">
           <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block truncate">
-            Altbilgi
+            {pickLang(lang, 'Altbilgi', 'Footer')}
           </span>
           <div className="relative">
             <input
@@ -194,12 +205,16 @@ export const PageSetupRules: React.FC<PageSetupRulesProps> = ({ form, onChange }
         </div>
       </div>
 
-      {/* İlk Sayfa Koruması */}
+      {/* First Page Protection */}
       <div className="pt-2 border-t border-slate-100 dark:border-[#1D2636]">
         <SwitchToggle
           id="protectFirstPage"
-          label="İlk sayfayı (kapağı) koru"
-          description="Kapak sayfasının kenar boşluklarını ve düzenini korur."
+          label={pickLang(lang, 'İlk sayfayı (kapağı) koru', 'Protect first page (cover)')}
+          description={pickLang(
+            lang,
+            'Kapak sayfasının kenar boşluklarını ve düzenini korur.',
+            'Preserves the margins and layout of the cover page.'
+          )}
           checked={form.protectFirstPage}
           onChange={(checked) => onChange({ protectFirstPage: checked })}
         />

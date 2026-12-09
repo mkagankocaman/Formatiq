@@ -8,6 +8,7 @@ import {
   Minus,
   Plus,
 } from 'lucide-react';
+import { pickLang, useLanguage } from '../../i18n';
 import { parseAndClampPageInput } from './viewerDomUtils';
 
 export interface ViewerToolbarProps {
@@ -46,6 +47,7 @@ const ViewerToolbarComponent: React.FC<ViewerToolbarProps> = ({
   onToggleFullscreen,
   onDownloadDocx,
 }) => {
+  const { resolvedLanguage: lang, t } = useLanguage();
   const [draft, setDraft] = useState<string>(() =>
     totalPages > 0 ? String(currentPage) : ''
   );
@@ -112,6 +114,14 @@ const ViewerToolbarComponent: React.FC<ViewerToolbarProps> = ({
 
   const roundedZoom = Math.round(zoomPercent);
   const canNavigatePages = !disabled && totalPages > 0;
+  const fullscreenLabel = isFullscreen
+    ? pickLang(lang, 'Tam Ekrandan Çık (ESC)', 'Exit Fullscreen (ESC)')
+    : t.viewer.fullscreenEnter;
+  const downloadLabel = pickLang(
+    lang,
+    'Word Belgesini İndir (.docx)',
+    'Download Word Document (.docx)'
+  );
 
   const btnSizeClass = 'w-8 @[326px]:w-9 @[360px]:w-10 h-10';
 
@@ -119,7 +129,7 @@ const ViewerToolbarComponent: React.FC<ViewerToolbarProps> = ({
     <div className="@container w-full shrink-0">
       <div
         role="toolbar"
-        aria-label="Belge önizleme araç çubuğu"
+        aria-label={pickLang(lang, 'Belge önizleme araç çubuğu', 'Document preview toolbar')}
         className="formatiq-viewer-toolbar flex items-center justify-between flex-nowrap h-12 px-1 @[326px]:px-1.5 @[520px]:px-3 gap-0.5 @[326px]:gap-1 @[520px]:gap-2 shrink-0 select-none bg-[#F3F5F8] dark:bg-[#161D2B] border-b border-slate-200/90 dark:border-[#232D3F] overflow-hidden"
       >
         {/* Left: Page Navigation */}
@@ -128,8 +138,8 @@ const ViewerToolbarComponent: React.FC<ViewerToolbarProps> = ({
             type="button"
             onClick={onPrevPage}
             disabled={!canNavigatePages || currentPage <= 1}
-            title="Önceki Sayfa"
-            aria-label="Önceki Sayfa"
+            title={t.viewer.prevPage}
+            aria-label={t.viewer.prevPage}
             className={`${iconBtnClass} ${btnSizeClass}`}
           >
             <ChevronLeft className="w-4 h-4" />
@@ -146,7 +156,7 @@ const ViewerToolbarComponent: React.FC<ViewerToolbarProps> = ({
               onChange={handleChange}
               onBlur={handleBlur}
               onKeyDown={handleKeyDown}
-              aria-label="Sayfa numarası"
+              aria-label={t.viewer.pageInputAria}
               className="w-6 @[326px]:w-7 @[520px]:w-9 bg-transparent text-center text-[16px] @[520px]:text-[13px] font-medium tabular-nums text-slate-800 dark:text-slate-100 focus:outline-none disabled:opacity-50 leading-none"
             />
             <span className="text-[11px] @[326px]:text-[12px] @[520px]:text-[13px] text-slate-400 dark:text-slate-500 tabular-nums whitespace-nowrap">
@@ -158,8 +168,8 @@ const ViewerToolbarComponent: React.FC<ViewerToolbarProps> = ({
             type="button"
             onClick={onNextPage}
             disabled={!canNavigatePages || currentPage >= totalPages}
-            title="Sonraki Sayfa"
-            aria-label="Sonraki Sayfa"
+            title={t.viewer.nextPage}
+            aria-label={t.viewer.nextPage}
             className={`${iconBtnClass} ${btnSizeClass}`}
           >
             <ChevronRight className="w-4 h-4" />
@@ -172,8 +182,8 @@ const ViewerToolbarComponent: React.FC<ViewerToolbarProps> = ({
             type="button"
             onClick={onZoomOut}
             disabled={disabled || roundedZoom <= minZoomPercent}
-            title="Küçült"
-            aria-label="Küçült"
+            title={t.viewer.zoomOut}
+            aria-label={t.viewer.zoomOut}
             className={`${iconBtnClass} rounded-none ${btnSizeClass}`}
           >
             <Minus className="w-4 h-4" />
@@ -185,8 +195,8 @@ const ViewerToolbarComponent: React.FC<ViewerToolbarProps> = ({
             type="button"
             onClick={onZoomIn}
             disabled={disabled || roundedZoom >= maxZoomPercent}
-            title="Büyüt"
-            aria-label="Büyüt"
+            title={t.viewer.zoomIn}
+            aria-label={t.viewer.zoomIn}
             className={`${iconBtnClass} rounded-none ${btnSizeClass}`}
           >
             <Plus className="w-4 h-4" />
@@ -198,8 +208,8 @@ const ViewerToolbarComponent: React.FC<ViewerToolbarProps> = ({
           <button
             type="button"
             onClick={onToggleFullscreen}
-            title={isFullscreen ? 'Tam Ekrandan Çık (ESC)' : 'Tam Ekran'}
-            aria-label={isFullscreen ? 'Tam Ekrandan Çık (ESC)' : 'Tam Ekran'}
+            title={fullscreenLabel}
+            aria-label={fullscreenLabel}
             className={`${iconBtnClass} ${btnSizeClass} bg-white dark:bg-[#111620] border border-slate-200/90 dark:border-[#232D3F]`}
           >
             {isFullscreen ? (
@@ -213,8 +223,8 @@ const ViewerToolbarComponent: React.FC<ViewerToolbarProps> = ({
             <button
               type="button"
               onClick={onDownloadDocx}
-              title="Word Belgesini İndir (.docx)"
-              aria-label="Word Belgesini İndir (.docx)"
+              title={downloadLabel}
+              aria-label={downloadLabel}
               className={`inline-flex items-center justify-center ${btnSizeClass} rounded-md bg-[#1E3A5F] hover:bg-[#162C49] dark:bg-[#284B7A] dark:hover:bg-[#315A91] text-white transition-colors shrink-0 cursor-pointer`}
             >
               <Download className="w-4 h-4" />

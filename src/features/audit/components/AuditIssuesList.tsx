@@ -5,6 +5,7 @@ import {
   AuditIssue,
   IssueSeverity,
 } from '../../../types/document';
+import { pickLang, useLanguage } from '../../../i18n';
 import { AuditIssueCard, IssueCardFixAction } from './AuditIssueCard';
 
 export type IssueFilterType = 'all' | 'critical' | 'warning' | 'info' | 'success';
@@ -26,6 +27,7 @@ export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
   issueActions,
   pinnedOriginalSeverities,
 }) => {
+  const { resolvedLanguage: lang } = useLanguage();
   const hasActiveRules = Boolean(rules && rules.activeRuleCount && rules.activeRuleCount > 0);
 
   // Retain user-fixed cards in place under their original severity tab (critical/warning/info) so they don't vanish on click
@@ -42,11 +44,31 @@ export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
         );
 
   const filters: Array<{ id: IssueFilterType; label: string; count?: number }> = [
-    { id: 'all', label: 'Tümü', count: hasActiveRules ? auditReport.issues.length : undefined },
-    { id: 'critical', label: 'Kritik', count: hasActiveRules ? auditReport.summaryStats.critical : undefined },
-    { id: 'warning', label: 'Uyarı', count: hasActiveRules ? auditReport.summaryStats.warning : undefined },
-    { id: 'info', label: 'Manuel', count: hasActiveRules ? auditReport.summaryStats.info : undefined },
-    { id: 'success', label: 'Uyumlu', count: hasActiveRules ? auditReport.summaryStats.success : undefined },
+    {
+      id: 'all',
+      label: pickLang(lang, 'Tümü', 'All'),
+      count: hasActiveRules ? auditReport.issues.length : undefined,
+    },
+    {
+      id: 'critical',
+      label: pickLang(lang, 'Kritik', 'Critical'),
+      count: hasActiveRules ? auditReport.summaryStats.critical : undefined,
+    },
+    {
+      id: 'warning',
+      label: pickLang(lang, 'Uyarı', 'Warning'),
+      count: hasActiveRules ? auditReport.summaryStats.warning : undefined,
+    },
+    {
+      id: 'info',
+      label: pickLang(lang, 'Manuel', 'Manual'),
+      count: hasActiveRules ? auditReport.summaryStats.info : undefined,
+    },
+    {
+      id: 'success',
+      label: pickLang(lang, 'Uyumlu', 'Passed'),
+      count: hasActiveRules ? auditReport.summaryStats.success : undefined,
+    },
   ];
 
   return (
@@ -85,15 +107,19 @@ export const AuditIssuesList: React.FC<AuditIssuesListProps> = ({
       {!hasActiveRules ? (
         <div className="px-5 py-10 text-center space-y-2">
           <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-            Henüz denetim kuralı tanımlanmadı
+            {pickLang(lang, 'Henüz denetim kuralı tanımlanmadı', 'No audit rules configured yet')}
           </p>
           <p className="text-[13px] text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
-            Belgeniz ayrıştırıldı. Sağ üstteki Kurallar düğmesinden kenar boşluğu, yazı tipi veya başlık kuralları girdiğinizde denetim sonuçları burada listelenir.
+            {pickLang(
+              lang,
+              'Belgeniz ayrıştırıldı. Kurallar panelinden kenar boşluğu, yazı tipi veya başlık kuralları girdiğinizde denetim sonuçları burada listelenir.',
+              'Your document has been parsed. Configure margins, typography, headings, or apply an academic preset in the Rules panel to see audit results here.'
+            )}
           </p>
         </div>
       ) : filteredIssues.length === 0 ? (
         <div className="py-10 text-center text-[13px] text-slate-500 dark:text-slate-400">
-          Bu filtrede gösterilecek madde bulunmuyor.
+          {pickLang(lang, 'Bu filtrede gösterilecek madde bulunmuyor.', 'No items match this filter.')}
         </div>
       ) : (
         <div className="divide-y divide-slate-100 dark:divide-[#1D2636]">

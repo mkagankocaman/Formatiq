@@ -4,6 +4,7 @@ import {
   AuditReportResult,
   DocumentAnalysisState,
 } from '../../types/document';
+import { AuditLocale } from './distributionFormatter';
 import { checkPageMargins } from './marginChecker';
 import { checkTypography } from './typographyChecker';
 import { checkHeadings } from './headingChecker';
@@ -12,6 +13,7 @@ import { checkVisualElements } from './visualsChecker';
 import { checkContentConstraints } from './contentChecker';
 import { calculateAuditSummary } from './scoreCalculator';
 
+export * from './distributionFormatter';
 export * from './ruleNormalizer';
 export * from './marginChecker';
 export * from './typographyChecker';
@@ -23,7 +25,8 @@ export * from './scoreCalculator';
 
 export function runDocumentAuditEngine(
   state: DocumentAnalysisState,
-  rules: DocumentRules | null
+  rules: DocumentRules | null,
+  locale: AuditLocale = 'tr'
 ): AuditReportResult {
   if (!rules) {
     return {
@@ -40,12 +43,12 @@ export function runDocumentAuditEngine(
   }
 
   const issues: AuditIssue[] = [
-    ...checkPageMargins(state, rules),
-    ...checkTypography(state, rules),
-    ...checkHeadings(state, rules),
-    ...checkPageNumbering(state, rules),
-    ...checkVisualElements(state, rules),
-    ...checkContentConstraints(state, rules),
+    ...checkPageMargins(state, rules, locale),
+    ...checkTypography(state, rules, locale),
+    ...checkHeadings(state, rules, locale),
+    ...checkPageNumbering(state, rules, locale),
+    ...checkVisualElements(state, rules, locale),
+    ...checkContentConstraints(state, rules, locale),
   ];
 
   const { summaryStats } = calculateAuditSummary(issues);

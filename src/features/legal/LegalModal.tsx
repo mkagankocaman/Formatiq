@@ -1,11 +1,12 @@
 import React, { useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Shield } from 'lucide-react';
-import { LEGAL_DOCUMENTS, LegalDocument } from '../../data/legalDocuments';
+import { getLegalDocuments, LegalDocId, LegalDocument } from '../../data/legalDocuments';
 import { Button } from '../../components/ui/Button';
+import { useLanguage } from '../../i18n';
 import { LegalTabsNav, LegalDocViewer } from './components';
 
-export type LegalDocId = 'kvkk' | 'privacy' | 'terms' | 'disclaimer';
+export type { LegalDocId };
 
 export interface LegalModalProps {
   isOpen: boolean;
@@ -24,6 +25,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({
   defaultDocId,
   initialTab,
 }) => {
+  const { resolvedLanguage, t } = useLanguage();
   const titleId = useId();
   const [uncontrolledTab, setUncontrolledTab] = useState<LegalDocId>(
     defaultDocId || initialTab || 'kvkk'
@@ -57,7 +59,8 @@ export const LegalModal: React.FC<LegalModalProps> = ({
     };
   }, [isOpen, onClose]);
 
-  const activeDoc: LegalDocument = LEGAL_DOCUMENTS[activeTab] || LEGAL_DOCUMENTS.kvkk;
+  const legalDocs = getLegalDocuments(resolvedLanguage);
+  const activeDoc: LegalDocument = legalDocs[activeTab] || legalDocs.kvkk;
 
   if (typeof document === 'undefined' || !isOpen) return null;
 
@@ -83,7 +86,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({
                 id={titleId}
                 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate"
               >
-                Gizlilik ve Yasal Bilgilendirme
+                {t.legal.modalTitle}
               </h3>
             </div>
           </div>
@@ -92,8 +95,8 @@ export const LegalModal: React.FC<LegalModalProps> = ({
             variant="ghost"
             size="icon-md"
             onClick={onClose}
-            title="Kapat (ESC)"
-            aria-label="Kapat"
+            title={t.legal.closeTitle}
+            aria-label={t.legal.closeAria}
           >
             <X className="w-4 h-4" />
           </Button>
@@ -110,10 +113,10 @@ export const LegalModal: React.FC<LegalModalProps> = ({
         {/* Footer */}
         <div className="px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/40 flex items-center justify-between shrink-0">
           <span className="text-xs text-zinc-400 dark:text-zinc-500">
-            Formatiq · Yerel Word Denetim Aracı
+            {t.legal.footerBrand}
           </span>
           <Button type="button" variant="outline" size="md" onClick={onClose}>
-            Kapat
+            {t.legal.closeButton}
           </Button>
         </div>
       </div>

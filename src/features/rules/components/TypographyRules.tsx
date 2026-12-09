@@ -5,6 +5,7 @@ import {
   normalizeFontSizePairsFromForm,
   syncTypographyFieldsFromPairs,
 } from '../../../core/rules/ruleCompiler';
+import { pickLang, useLanguage } from '../../../i18n';
 
 interface TypographyRulesProps {
   form: ManualRuleFormState;
@@ -33,6 +34,7 @@ function buildPairSignature(pairs: FontSizePair[]): string {
 }
 
 export const TypographyRules: React.FC<TypographyRulesProps> = ({ form, onChange }) => {
+  const { resolvedLanguage: lang, t } = useLanguage();
   const initialPairs = normalizeFontSizePairsFromForm(form);
   const [rows, setRows] = useState<FontSizePair[]>(() =>
     initialPairs.length > 0 ? initialPairs : [{ fontFamily: '', sizePt: '' }]
@@ -136,15 +138,15 @@ export const TypographyRules: React.FC<TypographyRulesProps> = ({ form, onChange
 
   return (
     <div className="space-y-4">
-      {/* Font–Punto Eşleştirme Satırları */}
+      {/* Font–Size Pairing Rows */}
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <label className="block text-xs font-medium text-slate-500 dark:text-slate-400">
-            Yazı Tipi ve Punto Eşleşmeleri
+            {pickLang(lang, 'Yazı Tipi ve Punto Eşleşmeleri', 'Font & Size Pairs')}
           </label>
           {rows.length > 1 && (
             <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500 tabular-nums">
-              {rows.length} eşleşme
+              {pickLang(lang, `${rows.length} eşleşme`, `${rows.length} pairs`)}
             </span>
           )}
         </div>
@@ -166,8 +168,12 @@ export const TypographyRules: React.FC<TypographyRulesProps> = ({ form, onChange
                 <div className="flex-1 min-w-0">
                   <input
                     type="text"
-                    aria-label={`Yazı Tipi ${idx + 1}`}
-                    placeholder={idx === 0 ? 'Örn: Times New Roman' : 'Alternatif yazı tipi'}
+                    aria-label={pickLang(lang, `Yazı Tipi ${idx + 1}`, `Font Family ${idx + 1}`)}
+                    placeholder={
+                      idx === 0
+                        ? pickLang(lang, 'Örn: Times New Roman', 'e.g. Times New Roman')
+                        : pickLang(lang, 'Alternatif yazı tipi', 'Alternative font family')
+                    }
                     value={row.fontFamily}
                     onFocus={() => setActiveRowIdx(idx)}
                     onChange={(e) => handleRowFontChange(idx, e.target.value)}
@@ -182,7 +188,7 @@ export const TypographyRules: React.FC<TypographyRulesProps> = ({ form, onChange
                     inputMode="decimal"
                     step="0.5"
                     min="1"
-                    aria-label={`Punto ${idx + 1}`}
+                    aria-label={pickLang(lang, `Punto ${idx + 1}`, `Font Size ${idx + 1}`)}
                     placeholder={idx === 0 ? '12' : '11'}
                     value={row.sizePt}
                     onFocus={() => setActiveRowIdx(idx)}
@@ -198,8 +204,12 @@ export const TypographyRules: React.FC<TypographyRulesProps> = ({ form, onChange
                   <button
                     type="button"
                     onClick={() => handleRemoveOrClearRow(idx)}
-                    title="Satırı sil"
-                    aria-label={`Eşleşme satırı ${idx + 1} sil`}
+                    title={pickLang(lang, 'Satırı sil', 'Remove row')}
+                    aria-label={pickLang(
+                      lang,
+                      `Eşleşme satırı ${idx + 1} sil`,
+                      `Remove font–size pair ${idx + 1}`
+                    )}
                     className="w-9 h-11 shrink-0 flex items-center justify-center rounded-md border border-slate-200/90 dark:border-[#232D3F] text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 dark:text-slate-500 dark:hover:text-rose-400 dark:hover:border-rose-900/50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -208,8 +218,12 @@ export const TypographyRules: React.FC<TypographyRulesProps> = ({ form, onChange
                   <button
                     type="button"
                     onClick={() => handleRemoveOrClearRow(idx)}
-                    title="Satırı temizle"
-                    aria-label="Yazı tipi ve punto satırını temizle"
+                    title={pickLang(lang, 'Satırı temizle', 'Clear row')}
+                    aria-label={pickLang(
+                      lang,
+                      'Yazı tipi ve punto satırını temizle',
+                      'Clear font and size row'
+                    )}
                     className="w-9 h-11 shrink-0 flex items-center justify-center rounded-md border border-slate-200/90 dark:border-[#232D3F] text-slate-400 hover:text-slate-600 hover:bg-[#F3F5F8] dark:text-slate-500 dark:hover:text-slate-300 dark:hover:bg-[#161D2B] transition-colors cursor-pointer"
                   >
                     <X className="w-4 h-4" />
@@ -220,7 +234,7 @@ export const TypographyRules: React.FC<TypographyRulesProps> = ({ form, onChange
           })}
         </div>
 
-        {/* Hızlı Yazı Tipi Seçimi */}
+        {/* Quick Font Picker */}
         <div className="flex flex-wrap gap-1.5 pt-0.5">
           {COMMON_FONTS.map((font) => {
             const active = activeRowFont.trim().toLowerCase() === font.toLowerCase();
@@ -241,46 +255,50 @@ export const TypographyRules: React.FC<TypographyRulesProps> = ({ form, onChange
           })}
         </div>
 
-        {/* Alternatif Font–Punto Ekle */}
+        {/* Add Alternative Font–Size Pair */}
         <button
           type="button"
           onClick={handleAddRow}
           className="w-full h-9 rounded-md border border-dashed border-slate-300 dark:border-[#2B374C] text-xs font-medium text-[#1E3A5F] dark:text-[#7BA3D6] hover:bg-[#F3F5F8] dark:hover:bg-[#161D2B] hover:border-[#1E3A5F]/50 dark:hover:border-[#6B93C6]/60 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span>Alternatif Font–Punto Ekle</span>
+          <span>{pickLang(lang, 'Alternatif Font–Punto Ekle', 'Add Alternative Font–Size Pair')}</span>
         </button>
 
         {rows.length > 1 && (
           <p className="text-[11px] text-slate-400 dark:text-slate-500 leading-snug">
-            Birden fazla eşleşme tanımlandığında belge gövdesinde tek bir geçerli çiftin tutarlı kullanımı denetlenir.
+            {pickLang(
+              lang,
+              'Birden fazla eşleşme tanımlandığında belge gövdesinde tek bir geçerli çiftin tutarlı kullanımı denetlenir.',
+              'When multiple pairs are defined, the document body is audited for consistent use of a single valid pair.'
+            )}
           </p>
         )}
       </div>
 
-      {/* Satır Aralığı */}
+      {/* Line Spacing */}
       <div>
         <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
-          Satır Aralığı
+          {pickLang(lang, 'Satır Aralığı', 'Line Spacing')}
         </label>
         <select
           value={form.lineSpacing}
           onChange={(e) => handleNumChange('lineSpacing', e.target.value)}
           className={INPUT_CLS}
         >
-          <option value="">Belirtilmedi</option>
-          <option value="1">1.0 (Tek)</option>
+          <option value="">{t.common.unspecified}</option>
+          <option value="1">{pickLang(lang, '1.0 (Tek)', '1.0 (Single)')}</option>
           <option value="1.15">1.15</option>
           <option value="1.5">1.5</option>
-          <option value="2">2.0 (Çift)</option>
+          <option value="2">{pickLang(lang, '2.0 (Çift)', '2.0 (Double)')}</option>
         </select>
       </div>
 
-      {/* Paragraf Boşlukları & Girinti */}
+      {/* Paragraph Spacing & Indent */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         <div>
           <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block truncate">
-            Önce
+            {pickLang(lang, 'Önce', 'Before')}
           </span>
           <div className="relative">
             <input
@@ -299,7 +317,7 @@ export const TypographyRules: React.FC<TypographyRulesProps> = ({ form, onChange
 
         <div>
           <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block truncate">
-            Sonra
+            {pickLang(lang, 'Sonra', 'After')}
           </span>
           <div className="relative">
             <input
@@ -318,7 +336,7 @@ export const TypographyRules: React.FC<TypographyRulesProps> = ({ form, onChange
 
         <div className="col-span-2 sm:col-span-1">
           <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block truncate">
-            Girinti
+            {pickLang(lang, 'Girinti', 'First Indent')}
           </span>
           <div className="relative">
             <input
@@ -336,35 +354,41 @@ export const TypographyRules: React.FC<TypographyRulesProps> = ({ form, onChange
         </div>
       </div>
 
-      {/* Paragraf Hizalama */}
+      {/* Paragraph Alignment */}
       <div>
         <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
-          Paragraf Hizalama
+          {pickLang(lang, 'Paragraf Hizalama', 'Paragraph Alignment')}
         </label>
         <select
           value={form.alignment}
           onChange={(e) => onChange({ alignment: e.target.value as any })}
           className={INPUT_CLS}
         >
-          <option value="">Belirtilmedi</option>
-          <option value="justified">İki Yana Yasla</option>
-          <option value="left">Sola Hizala</option>
-          <option value="center">Ortala</option>
-          <option value="right">Sağa Hizala</option>
+          <option value="">{t.common.unspecified}</option>
+          <option value="justified">{pickLang(lang, 'İki Yana Yasla', 'Justified')}</option>
+          <option value="left">{pickLang(lang, 'Sola Hizala', 'Align Left')}</option>
+          <option value="center">{pickLang(lang, 'Ortala', 'Center')}</option>
+          <option value="right">{pickLang(lang, 'Sağa Hizala', 'Align Right')}</option>
         </select>
         <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-500">
-          Kısa imza ve tarih satırları zorla iki yana yaslanmaz.
+          {pickLang(
+            lang,
+            'Kısa imza ve tarih satırları zorla iki yana yaslanmaz.',
+            'Short signature and date lines are never force-justified.'
+          )}
         </p>
       </div>
 
-      {/* Dipnot Tipografisi */}
+      {/* Footnote Formatting */}
       <div className="pt-3 border-t border-slate-100 dark:border-[#1D2636]">
         <span className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
-          Dipnot Biçimi
+          {pickLang(lang, 'Dipnot Biçimi', 'Footnote Formatting')}
         </span>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">Yazı Boyutu</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
+              {pickLang(lang, 'Yazı Boyutu', 'Font Size')}
+            </span>
             <div className="relative">
               <input
                 type="number"
@@ -381,17 +405,19 @@ export const TypographyRules: React.FC<TypographyRulesProps> = ({ form, onChange
           </div>
 
           <div>
-            <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">Satır Aralığı</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
+              {pickLang(lang, 'Satır Aralığı', 'Line Spacing')}
+            </span>
             <select
               value={form.footnoteLineSpacing}
               onChange={(e) => handleNumChange('footnoteLineSpacing', e.target.value)}
               className={INPUT_CLS}
             >
-              <option value="">Belirtilmedi</option>
-              <option value="1">1.0 (Tek)</option>
+              <option value="">{t.common.unspecified}</option>
+              <option value="1">{pickLang(lang, '1.0 (Tek)', '1.0 (Single)')}</option>
               <option value="1.15">1.15</option>
               <option value="1.5">1.5</option>
-              <option value="2">2.0 (Çift)</option>
+              <option value="2">{pickLang(lang, '2.0 (Çift)', '2.0 (Double)')}</option>
             </select>
           </div>
         </div>

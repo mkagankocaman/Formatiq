@@ -1,11 +1,13 @@
 import React from 'react';
 import { LegalDocument } from '../../../data/legalDocuments';
+import { useLanguage } from '../../../i18n';
 
 export interface LegalDocViewerProps {
   document: LegalDocument;
 }
 
 export const LegalDocViewer: React.FC<LegalDocViewerProps> = ({ document: doc }) => {
+  const { t } = useLanguage();
   const lines = doc.content.split('\n');
   const sections: { title: string; paragraphs: string[] }[] = [];
   let currentSection = { title: doc.title, paragraphs: [] as string[] };
@@ -36,7 +38,7 @@ export const LegalDocViewer: React.FC<LegalDocViewerProps> = ({ document: doc })
           {doc.title}
         </h4>
         <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
-          Güncelleme: {doc.lastUpdated}
+          {t.legal.lastUpdatedPrefix} {doc.lastUpdated}
         </span>
       </div>
 

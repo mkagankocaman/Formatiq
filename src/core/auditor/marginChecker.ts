@@ -6,8 +6,10 @@ import {
   ValueCountItem,
 } from '../../types/document';
 import {
+  AuditLocale,
   buildCountedValueItems,
   formatCountedValues,
+  resolveLocaleUnitLabel,
   resolveProportionalSeverity,
 } from './distributionFormatter';
 
@@ -17,12 +19,14 @@ function sumCounts<T extends string | number>(items: ValueCountItem<T>[]): numbe
 
 function formatSectionLocation<T extends string | number>(
   violating: ValueCountItem<T>[],
-  fallback: string
+  fallback: string,
+  locale: AuditLocale = 'tr'
 ): string {
   const samples = violating
     .map((v) => v.sampleText)
     .filter((s): s is string => Boolean(s))
-    .slice(0, 2);
+    .slice(0, 2)
+    .map((s) => (locale === 'en' ? s.replace(/^Bölüm\s+(\d+)$/i, 'Section $1') : s));
   return samples.length > 0 ? samples.join(', ') : fallback;
 }
 
@@ -45,7 +49,11 @@ interface MarginCheckConfig {
   includeCmInExact?: boolean;
 }
 
-function evaluateMarginMetric(config: MarginCheckConfig, issues: AuditIssue[]): void {
+function evaluateMarginMetric(
+  config: MarginCheckConfig,
+  issues: AuditIssue[],
+  locale: AuditLocale
+): void {
   const {
     rule,
     dominantMm,
@@ -65,6 +73,10 @@ function evaluateMarginMetric(config: MarginCheckConfig, issues: AuditIssue[]): 
     includeCmInExact = false,
   } = config;
 
+  const isEn = locale === 'en';
+  const sectionUnit = resolveLocaleUnitLabel('section', locale);
+  const labelCapitalized = labelLower.charAt(0).toUpperCase() + labelLower.slice(1);
+
   const expected = rule?.exact;
   const minVal = rule?.min;
   const maxVal = rule?.max;
@@ -72,7 +84,7 @@ function evaluateMarginMetric(config: MarginCheckConfig, issues: AuditIssue[]): 
   const hasDist = Boolean(distribution && distribution.length > 0);
   const items = hasDist ? distribution! : [{ value: dominantMm, count: 1 }];
   const totalSections = sumCounts(items);
-  const formattedAll = formatCountedValues(items, (v) => `${v} mm`, 'bölüm');
+  const formattedAll = formatCountedValues(items, (v) => `${v} mm`, sectionUnit);
 
   if (expected !== null && expected !== undefined) {
     const isMatch = (v: number) => Math.abs(v - expected) <= toleranceMm;
@@ -84,7 +96,7 @@ function evaluateMarginMetric(config: MarginCheckConfig, issues: AuditIssue[]): 
         items.length === 1 && includeCmInExact
           ? `${v} mm (${(v / 10).toFixed(1)} cm)`
           : `${v} mm`,
-      'bölüm',
+      sectionUnit,
       { isMatch }
     );
 
@@ -99,14 +111,21 @@ function evaluateMarginMetric(config: MarginCheckConfig, issues: AuditIssue[]): 
           : includeCmInExact
           ? `${items[0].value} mm (${(items[0].value / 10).toFixed(1)} cm)`
           : `${items[0].value} mm`;
-      const description =
-        actualItems.length > 1
-          ? `${totalSections} bölümden ${violatingCount} tanesinde ${labelLower} ${expected} mm (${(
+      const description = isEn
+        ? actualItems.length > 1
+          ? `${violatingCount} of ${totalSections} sections do not meet the ${expected} mm (${(
               expected / 10
-            ).toFixed(1)} cm) kuralına uymuyor.`
-          : `Belirlenen kurala göre ${labelLower} ${expected} mm (${(expected / 10).toFixed(
-              1
-            )} cm) olmalıdır. Algılanan: ${items[0].value} mm.`;
+            ).toFixed(1)} cm) ${labelLower} rule.`
+          : `According to the rule, the ${labelLower} must be ${expected} mm (${(
+              expected / 10
+            ).toFixed(1)} cm). Detected: ${items[0].value} mm.`
+        : actualItems.length > 1
+        ? `${totalSections} bölümden ${violatingCount} tanesinde ${labelLower} ${expected} mm (${(
+            expected / 10
+          ).toFixed(1)} cm) kuralına uymuyor.`
+        : `Belirlenen kurala göre ${labelLower} ${expected} mm (${(expected / 10).toFixed(
+            1
+          )} cm) olmalıdır. Algılanan: ${items[0].value} mm.`;
 
       issues.push({
         id: errorId,
@@ -117,7 +136,7 @@ function evaluateMarginMetric(config: MarginCheckConfig, issues: AuditIssue[]): 
         ruleExpected: expectedStr,
         actualValue: actualStr,
         actualItems,
-        location: formatSectionLocation(violating, location),
+        location: formatSectionLocation(violating, location, locale),
         fixInstructions: exactFixBuilder(expected),
       });
     } else {
@@ -126,18 +145,17 @@ function evaluateMarginMetric(config: MarginCheckConfig, issues: AuditIssue[]): 
         category: 'margins',
         severity: 'success',
         title: titleOk,
-        description:
-          actualItems.length > 1
-            ? `${
-                labelLower.charAt(0).toUpperCase() + labelLower.slice(1)
-              } kural standardı olan ${expected} mm ile uyumludur.`
-            : `${
-                labelLower.charAt(0).toUpperCase() + labelLower.slice(1)
-              } (${formattedAll}) kural standardı olan ${expected} mm ile uyumludur.`,
+        description: isEn
+          ? actualItems.length > 1
+            ? `${labelCapitalized} complies with the ${expected} mm rule standard.`
+            : `${labelCapitalized} (${formattedAll}) complies with the ${expected} mm rule standard.`
+          : actualItems.length > 1
+          ? `${labelCapitalized} kural standardı olan ${expected} mm ile uyumludur.`
+          : `${labelCapitalized} (${formattedAll}) kural standardı olan ${expected} mm ile uyumludur.`,
         ruleExpected: `${expected} mm`,
         actualValue: formattedAll,
         actualItems,
-        fixInstructions: 'Değişiklik gerekmiyor.',
+        fixInstructions: isEn ? 'No changes needed.' : 'Değişiklik gerekmiyor.',
       });
     }
   } else if (rangeErrorId && (minVal != null || maxVal != null)) {
@@ -146,22 +164,27 @@ function evaluateMarginMetric(config: MarginCheckConfig, issues: AuditIssue[]): 
       (maxVal == null || v <= maxVal + toleranceMm);
     const violating = items.filter((it) => !isMatch(it.value));
     const violatingCount = sumCounts(violating);
-    const actualItems = buildCountedValueItems(items, (v) => `${v} mm`, 'bölüm', { isMatch });
+    const actualItems = buildCountedValueItems(items, (v) => `${v} mm`, sectionUnit, { isMatch });
     const expRange =
       minVal != null && maxVal != null
         ? `${minVal} - ${maxVal} mm`
         : minVal != null
-        ? `En az ${minVal} mm`
+        ? isEn
+          ? `At least ${minVal} mm`
+          : `En az ${minVal} mm`
+        : isEn
+        ? `At most ${maxVal} mm`
         : `En fazla ${maxVal} mm`;
 
     if (violatingCount > 0) {
       const severity = resolveProportionalSeverity(totalSections, violatingCount, majoritySeverity);
-      const description =
-        actualItems.length > 1
-          ? `${totalSections} bölümden ${violatingCount} tanesinde ${labelLower} ${expRange} aralığı dışındadır.`
-          : `${
-              labelLower.charAt(0).toUpperCase() + labelLower.slice(1)
-            } ${expRange} olmalıdır. Algılanan: ${items[0].value} mm.`;
+      const description = isEn
+        ? actualItems.length > 1
+          ? `${violatingCount} of ${totalSections} sections have a ${labelLower} outside the ${expRange} range.`
+          : `${labelCapitalized} must be ${expRange}. Detected: ${items[0].value} mm.`
+        : actualItems.length > 1
+        ? `${totalSections} bölümden ${violatingCount} tanesinde ${labelLower} ${expRange} aralığı dışındadır.`
+        : `${labelCapitalized} ${expRange} olmalıdır. Algılanan: ${items[0].value} mm.`;
 
       issues.push({
         id: rangeErrorId,
@@ -172,9 +195,11 @@ function evaluateMarginMetric(config: MarginCheckConfig, issues: AuditIssue[]): 
         ruleExpected: expRange,
         actualValue: formattedAll,
         actualItems,
-        location: formatSectionLocation(violating, location),
+        location: formatSectionLocation(violating, location, locale),
         fixInstructions: rangeFixBuilder
           ? rangeFixBuilder(expRange)
+          : isEn
+          ? `In Word, set the ${labelLower} within ${expRange}.`
           : `Word'de ${labelLower} değerini ${expRange} aralığında ayarlayın.`,
       });
     } else {
@@ -183,18 +208,17 @@ function evaluateMarginMetric(config: MarginCheckConfig, issues: AuditIssue[]): 
         category: 'margins',
         severity: 'success',
         title: titleOk,
-        description:
-          actualItems.length > 1
-            ? `${
-                labelLower.charAt(0).toUpperCase() + labelLower.slice(1)
-              } belirlenen aralığa uygundur.`
-            : `${
-                labelLower.charAt(0).toUpperCase() + labelLower.slice(1)
-              } (${formattedAll}) belirlenen aralığa uygundur.`,
+        description: isEn
+          ? actualItems.length > 1
+            ? `${labelCapitalized} is within the specified range.`
+            : `${labelCapitalized} (${formattedAll}) is within the specified range.`
+          : actualItems.length > 1
+          ? `${labelCapitalized} belirlenen aralığa uygundur.`
+          : `${labelCapitalized} (${formattedAll}) belirlenen aralığa uygundur.`,
         ruleExpected: expRange,
         actualValue: formattedAll,
         actualItems,
-        fixInstructions: 'Değişiklik gerekmiyor.',
+        fixInstructions: isEn ? 'No changes needed.' : 'Değişiklik gerekmiyor.',
       });
     }
   }
@@ -202,11 +226,14 @@ function evaluateMarginMetric(config: MarginCheckConfig, issues: AuditIssue[]): 
 
 export function checkPageMargins(
   state: DocumentAnalysisState,
-  rules: DocumentRules
+  rules: DocumentRules,
+  locale: AuditLocale = 'tr'
 ): AuditIssue[] {
   const issues: AuditIssue[] = [];
   const pageSetup = rules.page_setup;
   const fileInfo = state.fileInfo;
+  const isEn = locale === 'en';
+  const sectionUnit = resolveLocaleUnitLabel('section', locale);
 
   const marginLeftMm = fileInfo.detectedMarginsMm?.left ?? 25.0;
   const marginRightMm = fileInfo.detectedMarginsMm?.right ?? 25.0;
@@ -239,8 +266,8 @@ export function checkPageMargins(
       allowedPaper.some((p) => p.toLowerCase() === v.toLowerCase());
     const violating = paperItems.filter((it) => !isPaperMatch(it.value));
     const violatingCount = sumCounts(violating);
-    const formattedAll = formatCountedValues(paperItems, (v) => v, 'bölüm');
-    const actualItems = buildCountedValueItems(paperItems, (v) => v, 'bölüm', {
+    const formattedAll = formatCountedValues(paperItems, (v) => v, sectionUnit);
+    const actualItems = buildCountedValueItems(paperItems, (v) => v, sectionUnit, {
       isMatch: isPaperMatch,
     });
 
@@ -249,15 +276,18 @@ export function checkPageMargins(
         id: 'paper_size_check',
         category: 'margins',
         severity: 'success',
-        title: 'Kağıt Boyutu Uygunluğu',
-        description:
-          actualItems.length > 1
-            ? `Belge kağıt boyutu kural standardına [${allowedPaper.join(', ')}] uygundur.`
-            : `Belge kağıt boyutu (${formattedAll}) kural standardına [${allowedPaper.join(', ')}] uygundur.`,
+        title: isEn ? 'Paper Size Compliant' : 'Kağıt Boyutu Uygunluğu',
+        description: isEn
+          ? actualItems.length > 1
+            ? `Document paper size complies with the allowed standard [${allowedPaper.join(', ')}].`
+            : `Document paper size (${formattedAll}) complies with the allowed standard [${allowedPaper.join(', ')}].`
+          : actualItems.length > 1
+          ? `Belge kağıt boyutu kural standardına [${allowedPaper.join(', ')}] uygundur.`
+          : `Belge kağıt boyutu (${formattedAll}) kural standardına [${allowedPaper.join(', ')}] uygundur.`,
         ruleExpected: allowedPaper.join(', '),
         actualValue: formattedAll,
         actualItems,
-        fixInstructions: 'Değişiklik gerekmiyor.',
+        fixInstructions: isEn ? 'No changes needed.' : 'Değişiklik gerekmiyor.',
       });
     } else {
       const severity = resolveProportionalSeverity(totalSections, violatingCount, 'critical');
@@ -265,20 +295,25 @@ export function checkPageMargins(
         id: 'paper_size_error',
         category: 'margins',
         severity,
-        title: 'Kağıt Boyutu Uyuşmazlığı',
-        description:
-          actualItems.length > 1
-            ? `${totalSections} bölümden ${violatingCount} tanesinde [${allowedPaper.join(
-                ', '
-              )}] dışı kağıt boyutu tespit edildi.`
-            : `Belirlenen kural [${allowedPaper.join(
-                ', '
-              )}] kağıt boyutunu zorunlu kılmaktadır. Algılanan boyut: ${formattedAll}.`,
+        title: isEn ? 'Paper Size Mismatch' : 'Kağıt Boyutu Uyuşmazlığı',
+        description: isEn
+          ? actualItems.length > 1
+            ? `${violatingCount} of ${totalSections} sections use a paper size outside [${allowedPaper.join(', ')}].`
+            : `The rule requires paper size [${allowedPaper.join(', ')}]. Detected size: ${formattedAll}.`
+          : actualItems.length > 1
+          ? `${totalSections} bölümden ${violatingCount} tanesinde [${allowedPaper.join(
+              ', '
+            )}] dışı kağıt boyutu tespit edildi.`
+          : `Belirlenen kural [${allowedPaper.join(
+              ', '
+            )}] kağıt boyutunu zorunlu kılmaktadır. Algılanan boyut: ${formattedAll}.`,
         ruleExpected: allowedPaper.join(', '),
         actualValue: formattedAll,
         actualItems,
-        location: formatSectionLocation(violating, 'Sayfa Yapısı'),
-        fixInstructions: `Word'de: Düzen (Layout) > Boyut (Size) > ${allowedPaper[0]} seçeneğini belirleyin.`,
+        location: formatSectionLocation(violating, isEn ? 'Page Setup' : 'Sayfa Yapısı', locale),
+        fixInstructions: isEn
+          ? `In Word: go to Layout > Size > ${allowedPaper[0]}.`
+          : `Word'de: Düzen (Layout) > Boyut (Size) > ${allowedPaper[0]} seçeneğini belirleyin.`,
       });
     }
   }
@@ -289,7 +324,13 @@ export function checkPageMargins(
     const allowedOrient = allowedOrients[0];
     const detectedOrient = (fileInfo.detectedOrientation || 'portrait').toLowerCase();
     const formatOrientLabel = (o: string) =>
-      o.toLowerCase() === 'landscape' ? 'Yatay (Landscape)' : 'Dikey (Portrait)';
+      o.toLowerCase() === 'landscape'
+        ? isEn
+          ? 'Landscape'
+          : 'Yatay (Landscape)'
+        : isEn
+        ? 'Portrait'
+        : 'Dikey (Portrait)';
     const orientLabel = formatOrientLabel(allowedOrient);
 
     const orientItems =
@@ -300,8 +341,8 @@ export function checkPageMargins(
     const isOrientMatch = (v: string) => allowedOrients.includes(v.toLowerCase());
     const violating = orientItems.filter((it) => !isOrientMatch(it.value));
     const violatingCount = sumCounts(violating);
-    const formattedAll = formatCountedValues(orientItems, formatOrientLabel, 'bölüm');
-    const actualItems = buildCountedValueItems(orientItems, formatOrientLabel, 'bölüm', {
+    const formattedAll = formatCountedValues(orientItems, formatOrientLabel, sectionUnit);
+    const actualItems = buildCountedValueItems(orientItems, formatOrientLabel, sectionUnit, {
       isMatch: isOrientMatch,
     });
 
@@ -310,15 +351,18 @@ export function checkPageMargins(
         id: 'orientation_ok',
         category: 'margins',
         severity: 'success',
-        title: 'Sayfa Yönelimi Uygun',
-        description:
-          actualItems.length > 1
-            ? `Sayfa yönelimi kural standardı ile eşleşmektedir.`
-            : `Sayfa yönelimi (${formattedAll}) kural standardı ile eşleşmektedir.`,
+        title: isEn ? 'Page Orientation Compliant' : 'Sayfa Yönelimi Uygun',
+        description: isEn
+          ? actualItems.length > 1
+            ? 'Page orientation matches the configured rule.'
+            : `Page orientation (${formattedAll}) matches the configured rule.`
+          : actualItems.length > 1
+          ? `Sayfa yönelimi kural standardı ile eşleşmektedir.`
+          : `Sayfa yönelimi (${formattedAll}) kural standardı ile eşleşmektedir.`,
         ruleExpected: orientLabel,
         actualValue: formattedAll,
         actualItems,
-        fixInstructions: 'Değişiklik gerekmiyor.',
+        fixInstructions: isEn ? 'No changes needed.' : 'Değişiklik gerekmiyor.',
       });
     } else {
       const severity = resolveProportionalSeverity(totalSections, violatingCount, 'critical');
@@ -326,16 +370,21 @@ export function checkPageMargins(
         id: 'orientation_error',
         category: 'margins',
         severity,
-        title: 'Sayfa Yönelimi Uyuşmazlığı',
-        description:
-          actualItems.length > 1
-            ? `${totalSections} bölümden ${violatingCount} tanesinde ${orientLabel} kuralı ihlal edildi.`
-            : `Belirlenen kural ${orientLabel} sayfa yönelimini şart koşmaktadır. Algılanan yönelim: ${formattedAll}.`,
+        title: isEn ? 'Page Orientation Mismatch' : 'Sayfa Yönelimi Uyuşmazlığı',
+        description: isEn
+          ? actualItems.length > 1
+            ? `${violatingCount} of ${totalSections} sections violate the ${orientLabel} orientation rule.`
+            : `The rule requires ${orientLabel} page orientation. Detected orientation: ${formattedAll}.`
+          : actualItems.length > 1
+          ? `${totalSections} bölümden ${violatingCount} tanesinde ${orientLabel} kuralı ihlal edildi.`
+          : `Belirlenen kural ${orientLabel} sayfa yönelimini şart koşmaktadır. Algılanan yönelim: ${formattedAll}.`,
         ruleExpected: orientLabel,
         actualValue: formattedAll,
         actualItems,
-        location: formatSectionLocation(violating, 'Sayfa Düzeni'),
-        fixInstructions: `Word'de: Düzen > Yönlendirme (Orientation) > ${orientLabel} seçeneğini ayarlayın.`,
+        location: formatSectionLocation(violating, isEn ? 'Page Layout' : 'Sayfa Düzeni', locale),
+        fixInstructions: isEn
+          ? `In Word: go to Layout > Orientation > ${orientLabel}.`
+          : `Word'de: Düzen > Yönlendirme (Orientation) > ${orientLabel} seçeneğini ayarlayın.`,
       });
     }
   }
@@ -351,19 +400,25 @@ export function checkPageMargins(
       errorId: 'margin_left_error',
       rangeErrorId: 'margin_left_range_error',
       okId: 'margin_left_ok',
-      titleMismatch: 'Sol Kenar Boşluğu Uyuşmazlığı',
-      titleRange: 'Sol Kenar Boşluğu Aralık Dışı',
-      titleOk: 'Sol Kenar Boşluğu Uygun',
-      labelLower: 'sol kenar boşluğu',
-      location: 'Sol Kenar',
+      titleMismatch: isEn ? 'Left Margin Mismatch' : 'Sol Kenar Boşluğu Uyuşmazlığı',
+      titleRange: isEn ? 'Left Margin Out of Range' : 'Sol Kenar Boşluğu Aralık Dışı',
+      titleOk: isEn ? 'Left Margin Compliant' : 'Sol Kenar Boşluğu Uygun',
+      labelLower: isEn ? 'left margin' : 'sol kenar boşluğu',
+      location: isEn ? 'Left Margin' : 'Sol Kenar',
       includeCmInExact: true,
       exactFixBuilder: (exp) =>
-        `Word'de: 'Düzen' > 'Kenar Boşlukları' > 'Özel Kenar Boşlukları...' penceresinden Sol (Left) değerini ${(
-          exp / 10
-        ).toFixed(1)} cm yapın.`,
-      rangeFixBuilder: (expRange) => `Word'de sol kenar boşluğunu ${expRange} aralığında ayarlayın.`,
+        isEn
+          ? `In Word: go to Layout > Margins > Custom Margins and set Left to ${(exp / 10).toFixed(1)} cm.`
+          : `Word'de: 'Düzen' > 'Kenar Boşlukları' > 'Özel Kenar Boşlukları...' penceresinden Sol (Left) değerini ${(
+              exp / 10
+            ).toFixed(1)} cm yapın.`,
+      rangeFixBuilder: (expRange) =>
+        isEn
+          ? `In Word: set the left margin within ${expRange}.`
+          : `Word'de sol kenar boşluğunu ${expRange} aralığında ayarlayın.`,
     },
-    issues
+    issues,
+    locale
   );
 
   // 4. Right Margin (Sağ Kenar Boşluğu)
@@ -377,19 +432,25 @@ export function checkPageMargins(
       errorId: 'margin_right_error',
       rangeErrorId: 'margin_right_range_error',
       okId: 'margin_right_ok',
-      titleMismatch: 'Sağ Kenar Boşluğu Uyuşmazlığı',
-      titleRange: 'Sağ Kenar Boşluğu Aralık Dışı',
-      titleOk: 'Sağ Kenar Boşluğu Uygun',
-      labelLower: 'sağ kenar boşluğu',
-      location: 'Sağ Kenar',
+      titleMismatch: isEn ? 'Right Margin Mismatch' : 'Sağ Kenar Boşluğu Uyuşmazlığı',
+      titleRange: isEn ? 'Right Margin Out of Range' : 'Sağ Kenar Boşluğu Aralık Dışı',
+      titleOk: isEn ? 'Right Margin Compliant' : 'Sağ Kenar Boşluğu Uygun',
+      labelLower: isEn ? 'right margin' : 'sağ kenar boşluğu',
+      location: isEn ? 'Right Margin' : 'Sağ Kenar',
       includeCmInExact: true,
       exactFixBuilder: (exp) =>
-        `Word'de: 'Düzen' > 'Kenar Boşlukları' > 'Özel Kenar Boşlukları...' penceresinden Sağ (Right) değerini ${(
-          exp / 10
-        ).toFixed(1)} cm yapın.`,
-      rangeFixBuilder: (expRange) => `Word'de sağ kenar boşluğunu ${expRange} aralığında ayarlayın.`,
+        isEn
+          ? `In Word: go to Layout > Margins > Custom Margins and set Right to ${(exp / 10).toFixed(1)} cm.`
+          : `Word'de: 'Düzen' > 'Kenar Boşlukları' > 'Özel Kenar Boşlukları...' penceresinden Sağ (Right) değerini ${(
+              exp / 10
+            ).toFixed(1)} cm yapın.`,
+      rangeFixBuilder: (expRange) =>
+        isEn
+          ? `In Word: set the right margin within ${expRange}.`
+          : `Word'de sağ kenar boşluğunu ${expRange} aralığında ayarlayın.`,
     },
-    issues
+    issues,
+    locale
   );
 
   // 5. Top Margin (Üst Kenar Boşluğu)
@@ -403,19 +464,25 @@ export function checkPageMargins(
       errorId: 'margin_top_error',
       rangeErrorId: 'margin_top_range_error',
       okId: 'margin_top_ok',
-      titleMismatch: 'Üst Kenar Boşluğu Uyuşmazlığı',
-      titleRange: 'Üst Kenar Boşluğu Aralık Dışı',
-      titleOk: 'Üst Kenar Boşluğu Uygun',
-      labelLower: 'üst kenar boşluğu',
-      location: 'Üst Kenar',
+      titleMismatch: isEn ? 'Top Margin Mismatch' : 'Üst Kenar Boşluğu Uyuşmazlığı',
+      titleRange: isEn ? 'Top Margin Out of Range' : 'Üst Kenar Boşluğu Aralık Dışı',
+      titleOk: isEn ? 'Top Margin Compliant' : 'Üst Kenar Boşluğu Uygun',
+      labelLower: isEn ? 'top margin' : 'üst kenar boşluğu',
+      location: isEn ? 'Top Margin' : 'Üst Kenar',
       includeCmInExact: true,
       exactFixBuilder: (exp) =>
-        `Word'de: 'Düzen' > 'Kenar Boşlukları' > 'Özel Kenar Boşlukları...' penceresinden Üst (Top) değerini ${(
-          exp / 10
-        ).toFixed(1)} cm yapın.`,
-      rangeFixBuilder: (expRange) => `Word'de üst kenar boşluğunu ${expRange} aralığında ayarlayın.`,
+        isEn
+          ? `In Word: go to Layout > Margins > Custom Margins and set Top to ${(exp / 10).toFixed(1)} cm.`
+          : `Word'de: 'Düzen' > 'Kenar Boşlukları' > 'Özel Kenar Boşlukları...' penceresinden Üst (Top) değerini ${(
+              exp / 10
+            ).toFixed(1)} cm yapın.`,
+      rangeFixBuilder: (expRange) =>
+        isEn
+          ? `In Word: set the top margin within ${expRange}.`
+          : `Word'de üst kenar boşluğunu ${expRange} aralığında ayarlayın.`,
     },
-    issues
+    issues,
+    locale
   );
 
   // 6. Bottom Margin (Alt Kenar Boşluğu)
@@ -429,19 +496,25 @@ export function checkPageMargins(
       errorId: 'margin_bottom_error',
       rangeErrorId: 'margin_bottom_range_error',
       okId: 'margin_bottom_ok',
-      titleMismatch: 'Alt Kenar Boşluğu Uyuşmazlığı',
-      titleRange: 'Alt Kenar Boşluğu Aralık Dışı',
-      titleOk: 'Alt Kenar Boşluğu Uygun',
-      labelLower: 'alt kenar boşluğu',
-      location: 'Alt Kenar',
+      titleMismatch: isEn ? 'Bottom Margin Mismatch' : 'Alt Kenar Boşluğu Uyuşmazlığı',
+      titleRange: isEn ? 'Bottom Margin Out of Range' : 'Alt Kenar Boşluğu Aralık Dışı',
+      titleOk: isEn ? 'Bottom Margin Compliant' : 'Alt Kenar Boşluğu Uygun',
+      labelLower: isEn ? 'bottom margin' : 'alt kenar boşluğu',
+      location: isEn ? 'Bottom Margin' : 'Alt Kenar',
       includeCmInExact: true,
       exactFixBuilder: (exp) =>
-        `Word'de: 'Düzen' > 'Kenar Boşlukları' > 'Özel Kenar Boşlukları...' penceresinden Alt (Bottom) değerini ${(
-          exp / 10
-        ).toFixed(1)} cm yapın.`,
-      rangeFixBuilder: (expRange) => `Word'de alt kenar boşluğunu ${expRange} aralığında ayarlayın.`,
+        isEn
+          ? `In Word: go to Layout > Margins > Custom Margins and set Bottom to ${(exp / 10).toFixed(1)} cm.`
+          : `Word'de: 'Düzen' > 'Kenar Boşlukları' > 'Özel Kenar Boşlukları...' penceresinden Alt (Bottom) değerini ${(
+              exp / 10
+            ).toFixed(1)} cm yapın.`,
+      rangeFixBuilder: (expRange) =>
+        isEn
+          ? `In Word: set the bottom margin within ${expRange}.`
+          : `Word'de alt kenar boşluğunu ${expRange} aralığında ayarlayın.`,
     },
-    issues
+    issues,
+    locale
   );
 
   // 7. Header Margin Check
@@ -454,14 +527,19 @@ export function checkPageMargins(
       majoritySeverity: 'warning',
       errorId: 'margin_header_diff',
       okId: 'margin_header_ok',
-      titleMismatch: 'Üstbilgi (Header) Kenar Boşluğu Uyuşmazlığı',
-      titleOk: 'Üstbilgi Mesafesi Uygun',
-      labelLower: 'üstbilgi kenar mesafesi',
-      location: 'Üstbilgi',
+      titleMismatch: isEn
+        ? 'Header Distance Mismatch'
+        : 'Üstbilgi (Header) Kenar Boşluğu Uyuşmazlığı',
+      titleOk: isEn ? 'Header Distance Compliant' : 'Üstbilgi Mesafesi Uygun',
+      labelLower: isEn ? 'header distance from edge' : 'üstbilgi kenar mesafesi',
+      location: isEn ? 'Header' : 'Üstbilgi',
       exactFixBuilder: () =>
-        "Word'de: Düzen > Sayfa Yapısı > Düzen sekmesi > Kenardan Üstbilgi mesafesini ayarlayın.",
+        isEn
+          ? 'In Word: go to Layout > Page Setup > Layout tab > adjust Header distance from edge.'
+          : "Word'de: Düzen > Sayfa Yapısı > Düzen sekmesi > Kenardan Üstbilgi mesafesini ayarlayın.",
     },
-    issues
+    issues,
+    locale
   );
 
   // 8. Footer Margin Check
@@ -474,14 +552,19 @@ export function checkPageMargins(
       majoritySeverity: 'warning',
       errorId: 'margin_footer_diff',
       okId: 'margin_footer_ok',
-      titleMismatch: 'Altbilgi (Footer) Kenar Boşluğu Uyuşmazlığı',
-      titleOk: 'Altbilgi Mesafesi Uygun',
-      labelLower: 'altbilgi kenar mesafesi',
-      location: 'Altbilgi',
+      titleMismatch: isEn
+        ? 'Footer Distance Mismatch'
+        : 'Altbilgi (Footer) Kenar Boşluğu Uyuşmazlığı',
+      titleOk: isEn ? 'Footer Distance Compliant' : 'Altbilgi Mesafesi Uygun',
+      labelLower: isEn ? 'footer distance from edge' : 'altbilgi kenar mesafesi',
+      location: isEn ? 'Footer' : 'Altbilgi',
       exactFixBuilder: () =>
-        "Word'de: Düzen > Sayfa Yapısı > Düzen sekmesi > Kenardan Altbilgi mesafesini ayarlayın.",
+        isEn
+          ? 'In Word: go to Layout > Page Setup > Layout tab > adjust Footer distance from edge.'
+          : "Word'de: Düzen > Sayfa Yapısı > Düzen sekmesi > Kenardan Altbilgi mesafesini ayarlayın.",
     },
-    issues
+    issues,
+    locale
   );
 
   // 9. Gutter Margin Check (Cilt Payı)
@@ -494,14 +577,19 @@ export function checkPageMargins(
       majoritySeverity: 'warning',
       errorId: 'margin_gutter_diff',
       okId: 'margin_gutter_ok',
-      titleMismatch: 'Cilt Payı (Gutter) Boşluğu Uyuşmazlığı',
-      titleOk: 'Cilt Payı Uygun',
-      labelLower: 'cilt payı (gutter)',
-      location: 'Sol / Cilt Kenarı',
+      titleMismatch: isEn
+        ? 'Gutter Margin Mismatch'
+        : 'Cilt Payı (Gutter) Boşluğu Uyuşmazlığı',
+      titleOk: isEn ? 'Gutter Margin Compliant' : 'Cilt Payı Uygun',
+      labelLower: isEn ? 'gutter margin' : 'cilt payı (gutter)',
+      location: isEn ? 'Left / Binding Edge' : 'Sol / Cilt Kenarı',
       exactFixBuilder: () =>
-        "Word'de: Düzen > Kenar Boşlukları > Özel Kenar Boşlukları > Cilt Payı (Gutter) değerini ayarlayın.",
+        isEn
+          ? 'In Word: go to Layout > Margins > Custom Margins and adjust the Gutter value.'
+          : "Word'de: Düzen > Kenar Boşlukları > Özel Kenar Boşlukları > Cilt Payı (Gutter) değerini ayarlayın.",
     },
-    issues
+    issues,
+    locale
   );
 
   return issues;

@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { CheckCircle2, AlertTriangle, XCircle } from 'lucide-react';
 import { DetectedValueListItem } from '../../../types/document';
+import { pickLang, useLanguage } from '../../../i18n';
 
 export interface ComparisonMetricRow {
   label: string;
@@ -43,6 +44,7 @@ export interface MetricsComparisonProps {
 }
 
 export const MetricsComparison: React.FC<MetricsComparisonProps> = ({ metrics }) => {
+  const { resolvedLanguage: lang } = useLanguage();
   const groupedMetrics = useMemo(() => {
     const groups: Array<{ category: string; items: ComparisonMetricRow[] }> = [];
     const indexMap = new Map<string, number>();
@@ -65,10 +67,18 @@ export const MetricsComparison: React.FC<MetricsComparisonProps> = ({ metrics })
       <div className="px-3.5 py-3 sm:px-4 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/40 flex items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-            Belgeden Okunan Değerler ve Hedef Kurallar
+            {pickLang(
+              lang,
+              'Belgeden Okunan Değerler ve Hedef Kurallar',
+              'Detected Document Values & Target Rules'
+            )}
           </h3>
           <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-            Yüklenen belgenin OpenXML özellikleri ile 01–06 kural kategorileri karşılaştırılır.
+            {pickLang(
+              lang,
+              'Yüklenen belgenin OpenXML özellikleri ile 01–06 kural kategorileri karşılaştırılır.',
+              'Compares parsed OpenXML document properties against active rules across categories 01–06.'
+            )}
           </p>
         </div>
       </div>
@@ -77,10 +87,14 @@ export const MetricsComparison: React.FC<MetricsComparisonProps> = ({ metrics })
         <table className="w-full min-w-[560px] text-left text-[13px] border-collapse">
           <thead>
             <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/40 dark:bg-zinc-900/20 text-xs font-medium text-zinc-500 dark:text-zinc-400">
-              <th className="py-2.5 px-3.5 sm:px-4">Özellik</th>
-              <th className="py-2.5 px-3.5 sm:px-4">Belgede Tespit Edilen</th>
-              <th className="py-2.5 px-3.5 sm:px-4">Hedef Kural</th>
-              <th className="py-2.5 px-3.5 sm:px-4 text-right">Durum</th>
+              <th className="py-2.5 px-3.5 sm:px-4">{pickLang(lang, 'Özellik', 'Metric')}</th>
+              <th className="py-2.5 px-3.5 sm:px-4">
+                {pickLang(lang, 'Belgede Tespit Edilen', 'Detected')}
+              </th>
+              <th className="py-2.5 px-3.5 sm:px-4">{pickLang(lang, 'Hedef Kural', 'Expected')}</th>
+              <th className="py-2.5 px-3.5 sm:px-4 text-right">
+                {pickLang(lang, 'Durum', 'Status')}
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-100 dark:divide-zinc-900">
@@ -134,15 +148,15 @@ export const MetricsComparison: React.FC<MetricsComparisonProps> = ({ metrics })
                     <td className="py-2.5 px-3.5 sm:px-4 align-top text-right whitespace-nowrap">
                       {item.status === 'pass' ? (
                         <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Uyumlu
+                          <CheckCircle2 className="w-3.5 h-3.5" /> {pickLang(lang, 'Uyumlu', 'Passed')}
                         </span>
                       ) : item.status === 'warning' ? (
                         <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400">
-                          <AlertTriangle className="w-3.5 h-3.5" /> Uyarı
+                          <AlertTriangle className="w-3.5 h-3.5" /> {pickLang(lang, 'Uyarı', 'Warning')}
                         </span>
                       ) : item.status === 'fail' ? (
                         <span className="inline-flex items-center gap-1 text-xs font-medium text-rose-700 dark:text-rose-400">
-                          <XCircle className="w-3.5 h-3.5" /> Uyumsuz
+                          <XCircle className="w-3.5 h-3.5" /> {pickLang(lang, 'Uyumsuz', 'Failed')}
                         </span>
                       ) : (
                         <span className="text-zinc-400 dark:text-zinc-600 text-xs">—</span>

@@ -8,6 +8,7 @@ import {
 import { PaginationMode, type PaginationResult } from 'react-docxodus-viewer/engine';
 import 'react-docxodus-viewer/styles.css';
 import { Loader2, RotateCcw } from 'lucide-react';
+import { pickLang, useLanguage } from '../../i18n';
 import {
   HasSharedDocxodusProviderContext,
   resolveDocxodusWasmBasePath,
@@ -103,6 +104,15 @@ interface DocxDocumentViewerInnerProps extends DocxDocumentViewerProps {
   wasmBasePath: string;
 }
 
+type ViewerLoadError =
+  | { kind: 'fetch_status'; status: number }
+  | { kind: 'read_failed'; detail?: string }
+  | { kind: 'invalid_format' };
+
+type ViewerConversionError =
+  | { kind: 'convert_failed'; detail?: string }
+  | { kind: 'layout_failed'; detail?: string };
+
 const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
   fileOrUrlOrBuffer,
   fileName = 'Belge.docx',
@@ -113,6 +123,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
   documentHint,
   wasmBasePath,
 }) => {
+  const { resolvedLanguage: lang, t } = useLanguage();
   const runtime = useDocxodusRuntime({
     wasmBasePath,
     useWorker: true,
@@ -142,8 +153,8 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
   const [resolvedFile, setResolvedFile] = useState<File | null>(() =>
     resolveSyncFile(fileOrUrlOrBuffer, fileName)
   );
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [conversionError, setConversionError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<ViewerLoadError | null>(null);
+  const [conversionError, setConversionError] = useState<ViewerConversionError | null>(null);
 
   const [html, setHtml] = useState<string | null>(null);
   const [isConverting, setIsConverting] = useState<boolean>(false);
@@ -270,7 +281,11 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
       setResolvedFile(null);
       fetch(fileOrUrlOrBuffer)
         .then((res) => {
-          if (!res.ok) throw new Error(`Belge yüklenemedi (${res.status})`);
+          if (!res.ok) {
+            const err = new Error(String(res.status)) as Error & { httpStatus?: number };
+            err.httpStatus = res.status;
+            throw err;
+          }
           return res.blob();
         })
         .then((blob) => {
@@ -280,9 +295,13 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
             );
           }
         })
-        .catch((err: Error) => {
+        .catch((err: Error & { httpStatus?: number }) => {
           if (!cancelled) {
-            setLoadError(err.message || 'Belge okunamadı.');
+            if (typeof err.httpStatus === 'number') {
+              setLoadError({ kind: 'fetch_status', status: err.httpStatus });
+            } else {
+              setLoadError({ kind: 'read_failed', detail: err.message || undefined });
+            }
           }
         });
       return () => {
@@ -291,7 +310,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
     }
 
     setResolvedFile(null);
-    setLoadError('Geçersiz belge biçimi.');
+    setLoadError({ kind: 'invalid_format' });
   }, [fileOrUrlOrBuffer, fileName]);
 
   // Keep pre-pagination page dimensions synced with parser hints (paperSize/orientation)
@@ -350,10 +369,9 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
       })
       .catch((err: unknown) => {
         if (reqId !== requestIdRef.current) return;
-        const message =
-          err instanceof Error ? err.message : 'Belge önizlemeye dönüştürülemedi.';
+        const detail = err instanceof Error ? err.message : undefined;
         setIsConverting(false);
-        setConversionError(message);
+        setConversionError({ kind: 'convert_failed', detail });
       });
 
     return () => {
@@ -854,13 +872,32 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
   }, [currentPage, handleGoToPage, totalPages]);
 
   const handlePaginationError = useCallback((err: Error) => {
-    setConversionError(err.message || 'Sayfa düzeni oluşturulamadı.');
+    setConversionError({ kind: 'layout_failed', detail: err.message || undefined });
   }, []);
 
+  const resolvedLoadError = loadError
+    ? loadError.kind === 'fetch_status'
+      ? pickLang(
+          lang,
+          `Belge yüklenemedi (${loadError.status})`,
+          `Failed to load document (${loadError.status})`
+        )
+      : loadError.kind === 'invalid_format'
+      ? t.viewer.invalidFormat
+      : loadError.detail || t.viewer.loadError
+    : null;
+
+  const resolvedConversionError = conversionError
+    ? conversionError.detail ||
+      (conversionError.kind === 'layout_failed'
+        ? t.viewer.layoutFailed
+        : t.viewer.conversionFailed)
+    : null;
+
   const activeError =
-    loadError ||
-    conversionError ||
-    (runtime.error ? `Önizleme motoru başlatılamadı: ${runtime.error.message}` : null);
+    resolvedLoadError ||
+    resolvedConversionError ||
+    (runtime.error ? `${t.viewer.engineInitFailed}: ${runtime.error.message}` : null);
 
   if (activeError) {
     return (
@@ -870,12 +907,12 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
     );
   }
 
-  // Determine accurate Turkish loading status stage
+  // Determine accurate localized loading status stage
   const loadingMessage = runtime.isLoading
-    ? 'Önizleme motoru yükleniyor...'
+    ? pickLang(lang, 'Önizleme motoru yükleniyor...', 'Loading preview engine...')
     : isConverting || !html
-    ? 'Belge işleniyor...'
-    : 'Sayfa düzeni hazırlanıyor...';
+    ? pickLang(lang, 'Belge işleniyor...', 'Processing document...')
+    : t.viewer.preparingLayout;
 
   const viewerHeight = measuredHeight ?? estimatedOnePageHeight;
   const roundedZoomPercent = Math.round(zoomPercent);
@@ -952,18 +989,28 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
             <button
               type="button"
               onClick={resetZoom}
-              title="Genişliğe Sığdır (%100)"
-              aria-label={`Yakınlaştırma %${roundedZoomPercent}, Genişliğe Sığdır`}
+              title={pickLang(lang, 'Genişliğe Sığdır (%100)', 'Fit to Width (100%)')}
+              aria-label={pickLang(
+                lang,
+                `Yakınlaştırma %${roundedZoomPercent}, Genişliğe Sığdır`,
+                `Zoom ${roundedZoomPercent}%, Fit to Width`
+              )}
               className="absolute top-3 left-3 z-10 inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-white/95 dark:bg-[#161D2B]/95 border border-slate-200/90 dark:border-[#232D3F] text-xs font-medium tabular-nums text-[#1E3A5F] dark:text-[#9FC0E6] hover:bg-[#F3F5F8] dark:hover:bg-[#1E283A] shadow-md backdrop-blur-xs transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                %{roundedZoomPercent} · <span className="hidden xs:inline">Genişliğe </span>Sığdır
-              </span>
+              {lang === 'tr' ? (
+                <span>
+                  %{roundedZoomPercent} · <span className="hidden xs:inline">Genişliğe </span>Sığdır
+                </span>
+              ) : (
+                <span>
+                  {roundedZoomPercent}% · Fit<span className="hidden xs:inline"> Width</span>
+                </span>
+              )}
             </button>
           )}
 
-          {/* Top-aligned theme-matched Turkish loading surface until PaginatedDocument completes */}
+          {/* Top-aligned theme-matched loading surface until PaginatedDocument completes */}
           {showOverlay && (
             <div
               aria-live="polite"
@@ -979,7 +1026,7 @@ const DocxDocumentViewerInner: React.FC<DocxDocumentViewerInnerProps> = ({
                 </p>
                 {estimatedPageCount !== null && estimatedPageCount > 0 && (
                   <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums bg-[#1E3A5F]/[0.08] text-[#1E3A5F] dark:bg-[#284B7A]/30 dark:text-[#9FC0E6]">
-                    ~{estimatedPageCount} sayfa
+                    {pickLang(lang, `~${estimatedPageCount} sayfa`, `~${estimatedPageCount} pages`)}
                   </span>
                 )}
               </div>

@@ -17,6 +17,7 @@ import {
   normalizeCaseRule,
   normalizePageNumStyle,
 } from '../auditor/ruleNormalizer';
+import type { AuditLocale } from '../auditor/distributionFormatter';
 import {
   WORD_PROCESSING_ML_NS,
   RELATIONSHIPS_NS,
@@ -458,11 +459,13 @@ function resolveTargetFontSizePair(
 export async function autoFixDocxWithRules(
   fileOrBlob: File | Blob | ArrayBuffer,
   rules: DocumentRules,
-  customFileName?: string
+  customFileName?: string,
+  locale: AuditLocale = 'tr'
 ): Promise<AutoFixResult> {
+  const isEn = locale === 'en';
   const appliedFixes: string[] = [];
   const originalFileName =
-    (fileOrBlob as File).name || customFileName || 'belge.docx';
+    (fileOrBlob as File).name || customFileName || (isEn ? 'document.docx' : 'belge.docx');
 
   const baseBlob =
     fileOrBlob instanceof ArrayBuffer
@@ -486,7 +489,11 @@ export async function autoFixDocxWithRules(
   const docFile = zip.file('word/document.xml') || zip.file(/^word\/document\.xml$/i)[0];
   const docXmlStr = await docFile?.async('text');
   if (!docXmlStr) {
-    throw new Error('Geçerli bir DOCX belgesi bulunamadı (word/document.xml eksik).');
+    throw new Error(
+      isEn
+        ? 'No valid DOCX document found (word/document.xml is missing).'
+        : 'Geçerli bir DOCX belgesi bulunamadı (word/document.xml eksik).'
+    );
   }
 
   const xmlDoc = parser.parseFromString(docXmlStr, 'text/xml');
@@ -733,23 +740,49 @@ export async function autoFixDocxWithRules(
 
   const marginsUpdatedParts: string[] = [];
   if (targetLeftMm !== null)
-    marginsUpdatedParts.push(`Sol ${targetLeftMm} mm (${(targetLeftMm / 10).toFixed(1)} cm)`);
-  if (targetRightMm !== null) marginsUpdatedParts.push(`Sağ ${targetRightMm} mm`);
-  if (targetTopMm !== null) marginsUpdatedParts.push(`Üst ${targetTopMm} mm`);
-  if (targetBottomMm !== null) marginsUpdatedParts.push(`Alt ${targetBottomMm} mm`);
-  if (targetGutterMm !== null) marginsUpdatedParts.push(`Cilt Payı ${targetGutterMm} mm`);
-  if (targetHeaderMm !== null) marginsUpdatedParts.push(`Üstbilgi ${targetHeaderMm} mm`);
-  if (targetFooterMm !== null) marginsUpdatedParts.push(`Altbilgi ${targetFooterMm} mm`);
+    marginsUpdatedParts.push(
+      isEn
+        ? `Left ${targetLeftMm} mm (${(targetLeftMm / 10).toFixed(1)} cm)`
+        : `Sol ${targetLeftMm} mm (${(targetLeftMm / 10).toFixed(1)} cm)`
+    );
+  if (targetRightMm !== null)
+    marginsUpdatedParts.push(isEn ? `Right ${targetRightMm} mm` : `Sağ ${targetRightMm} mm`);
+  if (targetTopMm !== null)
+    marginsUpdatedParts.push(isEn ? `Top ${targetTopMm} mm` : `Üst ${targetTopMm} mm`);
+  if (targetBottomMm !== null)
+    marginsUpdatedParts.push(isEn ? `Bottom ${targetBottomMm} mm` : `Alt ${targetBottomMm} mm`);
+  if (targetGutterMm !== null)
+    marginsUpdatedParts.push(
+      isEn ? `Gutter ${targetGutterMm} mm` : `Cilt Payı ${targetGutterMm} mm`
+    );
+  if (targetHeaderMm !== null)
+    marginsUpdatedParts.push(
+      isEn ? `Header ${targetHeaderMm} mm` : `Üstbilgi ${targetHeaderMm} mm`
+    );
+  if (targetFooterMm !== null)
+    marginsUpdatedParts.push(
+      isEn ? `Footer ${targetFooterMm} mm` : `Altbilgi ${targetFooterMm} mm`
+    );
 
   if (marginsUpdatedParts.length > 0) {
-    appliedFixes.push(`Sayfa Kenar Boşlukları: ${marginsUpdatedParts.join(', ')} olarak eşitlendi.`);
+    appliedFixes.push(
+      isEn
+        ? `Page Margins: standardized to ${marginsUpdatedParts.join(', ')}.`
+        : `Sayfa Kenar Boşlukları: ${marginsUpdatedParts.join(', ')} olarak eşitlendi.`
+    );
   }
   if (targetPaper) {
-    appliedFixes.push(`Sayfa Boyutu: ${targetPaper} standardına uyarlandı.`);
+    appliedFixes.push(
+      isEn
+        ? `Paper Size: adjusted to ${targetPaper}.`
+        : `Sayfa Boyutu: ${targetPaper} standardına uyarlandı.`
+    );
   }
   if (targetOrient) {
     appliedFixes.push(
-      `Sayfa Yönelimi: ${targetOrient === 'landscape' ? 'Yatay' : 'Dikey'} olarak güncellendi.`
+      isEn
+        ? `Page Orientation: updated to ${targetOrient === 'landscape' ? 'Landscape' : 'Portrait'}.`
+        : `Sayfa Yönelimi: ${targetOrient === 'landscape' ? 'Yatay' : 'Dikey'} olarak güncellendi.`
     );
   }
 
@@ -908,20 +941,38 @@ export async function autoFixDocxWithRules(
     const styleDetails: string[] = [];
     if (primaryFont) {
       styleDetails.push(
-        `Yazı Tipi: ${chosenFontSizePair ? primaryFont : allowedFonts!.join(' / ')}`
+        isEn
+          ? `Font: ${chosenFontSizePair ? primaryFont : allowedFonts!.join(' / ')}`
+          : `Yazı Tipi: ${chosenFontSizePair ? primaryFont : allowedFonts!.join(' / ')}`
       );
     }
     if (targetFontSizePt) styleDetails.push(`${targetFontSizePt} pt`);
-    if (targetLineSpacing) styleDetails.push(`${targetLineSpacing} satır aralığı`);
-    if (targetFirstLineCm !== null) styleDetails.push(`${targetFirstLineCm} cm girinti`);
+    if (targetLineSpacing) {
+      styleDetails.push(
+        isEn ? `${targetLineSpacing} line spacing` : `${targetLineSpacing} satır aralığı`
+      );
+    }
+    if (targetFirstLineCm !== null) {
+      styleDetails.push(
+        isEn ? `${targetFirstLineCm} cm indent` : `${targetFirstLineCm} cm girinti`
+      );
+    }
     if (targetSpaceBeforePt !== null || targetSpaceAfterPt !== null) {
       const parts: string[] = [];
-      if (targetSpaceBeforePt !== null) parts.push(`${targetSpaceBeforePt} pt önce`);
-      if (targetSpaceAfterPt !== null) parts.push(`${targetSpaceAfterPt} pt sonra`);
-      styleDetails.push(`${parts.join(' / ')} boşluk`);
+      if (targetSpaceBeforePt !== null) {
+        parts.push(isEn ? `${targetSpaceBeforePt} pt before` : `${targetSpaceBeforePt} pt önce`);
+      }
+      if (targetSpaceAfterPt !== null) {
+        parts.push(isEn ? `${targetSpaceAfterPt} pt after` : `${targetSpaceAfterPt} pt sonra`);
+      }
+      styleDetails.push(isEn ? `${parts.join(' / ')} spacing` : `${parts.join(' / ')} boşluk`);
     }
     if (styleDetails.length > 0) {
-      appliedFixes.push(`Ana Metin Stilleri: ${styleDetails.join(', ')} olarak güncellendi.`);
+      appliedFixes.push(
+        isEn
+          ? `Body Styles: updated to ${styleDetails.join(', ')}.`
+          : `Ana Metin Stilleri: ${styleDetails.join(', ')} olarak güncellendi.`
+      );
     }
   }
 
@@ -1352,16 +1403,32 @@ export async function autoFixDocxWithRules(
   });
 
   if (coverEndIdx > 0 || (rules.options?.protect_first_page && sectPrNodes.length > 1)) {
-    appliedFixes.push('İlk Sayfa (Kapak) korundu: Kapak sayfasının özel sayfa düzeni ve metin yerleşimi korundu.');
+    appliedFixes.push(
+      isEn
+        ? 'First Page (Cover) Protected: custom cover page layout and text formatting were preserved.'
+        : 'İlk Sayfa (Kapak) korundu: Kapak sayfasının özel sayfa düzeni ve metin yerleşimi korundu.'
+    );
   }
   if (headingsFixedCount > 0) {
-    appliedFixes.push(`Başlık Hiyerarşisi: ${headingsFixedCount} adet başlık kural standardına uyarlandı.`);
+    appliedFixes.push(
+      isEn
+        ? `Heading Hierarchy: ${headingsFixedCount} ${headingsFixedCount === 1 ? 'heading' : 'headings'} standardized to rule settings.`
+        : `Başlık Hiyerarşisi: ${headingsFixedCount} adet başlık kural standardına uyarlandı.`
+    );
   }
   if (bodyParagraphsFixedCount > 0) {
-    appliedFixes.push(`Gövde Metni ve Paragraflar: ${bodyParagraphsFixedCount} adet paragraf kural standardına uyarlandı.`);
+    appliedFixes.push(
+      isEn
+        ? `Body Text & Paragraphs: ${bodyParagraphsFixedCount} ${bodyParagraphsFixedCount === 1 ? 'paragraph' : 'paragraphs'} standardized to rule settings.`
+        : `Gövde Metni ve Paragraflar: ${bodyParagraphsFixedCount} adet paragraf kural standardına uyarlandı.`
+    );
   }
   if (mixedFontRunsFixed > 0 && primaryFont) {
-    appliedFixes.push(`Yazı Tipi Eşitleme: ${mixedFontRunsFixed} aykırı metin parçası '${primaryFont}' fontuna çevrildi.`);
+    appliedFixes.push(
+      isEn
+        ? `Font Standardization: ${mixedFontRunsFixed} non-compliant text ${mixedFontRunsFixed === 1 ? 'run' : 'runs'} converted to '${primaryFont}'.`
+        : `Yazı Tipi Eşitleme: ${mixedFontRunsFixed} aykırı metin parçası '${primaryFont}' fontuna çevrildi.`
+    );
   }
 
   // ================= 4. TABLES (Table & Cell Borders + Typography) =================
@@ -1456,11 +1523,21 @@ export async function autoFixDocxWithRules(
     });
 
     if (tableNoVertical || tableAllBorders || tableFontSizePt !== null) {
-      appliedFixes.push(
-        `Tablo Formatı: ${tables.length} adet tablo ${
-          tableNoVertical ? 'dikey çizgisiz' : tableAllBorders ? 'tam kenarlıklı' : ''
-        } ${tableFontSizePt ? `${tableFontSizePt} pt puntoya` : ''} uyarlandı.`
-      );
+      if (isEn) {
+        const tblParts: string[] = [];
+        if (tableNoVertical) tblParts.push('no vertical borders');
+        else if (tableAllBorders) tblParts.push('all borders');
+        if (tableFontSizePt !== null) tblParts.push(`${tableFontSizePt} pt`);
+        appliedFixes.push(
+          `Table Formatting: ${tables.length} ${tables.length === 1 ? 'table' : 'tables'} updated (${tblParts.join(', ')}).`
+        );
+      } else {
+        appliedFixes.push(
+          `Tablo Formatı: ${tables.length} adet tablo ${
+            tableNoVertical ? 'dikey çizgisiz' : tableAllBorders ? 'tam kenarlıklı' : ''
+          } ${tableFontSizePt ? `${tableFontSizePt} pt puntoya` : ''} uyarlandı.`
+        );
+      }
     }
   }
 
@@ -1481,7 +1558,9 @@ export async function autoFixDocxWithRules(
       );
       if (relocatedCaptions > 0) {
         appliedFixes.push(
-          `Başlık Konumu: ${relocatedCaptions} adet bitişik tablo/şekil başlığı hedef konuma taşındı.`
+          isEn
+            ? `Caption Position: ${relocatedCaptions} adjacent table/figure ${relocatedCaptions === 1 ? 'caption' : 'captions'} moved to target position.`
+            : `Başlık Konumu: ${relocatedCaptions} adet bitişik tablo/şekil başlığı hedef konuma taşındı.`
         );
       }
     }
@@ -1544,11 +1623,20 @@ export async function autoFixDocxWithRules(
     if (userFootnotesTouched > 0) {
       zip.file(fnFile?.name || 'word/footnotes.xml', serializer.serializeToString(fnDoc));
       if (footnoteTargetSizePt !== null || footnoteLineSpacing !== null) {
-        appliedFixes.push(
-          `Dipnot Formatı: Dipnotlar ${
-            footnoteTargetSizePt ? `${footnoteTargetSizePt} pt` : ''
-          } ${footnoteLineSpacing ? `${footnoteLineSpacing} satır aralığı` : ''} olarak düzenlendi.`
-        );
+        if (isEn) {
+          const fnParts: string[] = [];
+          if (footnoteTargetSizePt !== null) fnParts.push(`${footnoteTargetSizePt} pt`);
+          if (footnoteLineSpacing !== null) fnParts.push(`${footnoteLineSpacing} line spacing`);
+          appliedFixes.push(
+            `Footnote Formatting: footnotes updated to ${fnParts.join(', ')}.`
+          );
+        } else {
+          appliedFixes.push(
+            `Dipnot Formatı: Dipnotlar ${
+              footnoteTargetSizePt ? `${footnoteTargetSizePt} pt` : ''
+            } ${footnoteLineSpacing ? `${footnoteLineSpacing} satır aralığı` : ''} olarak düzenlendi.`
+          );
+        }
       }
     }
   }
@@ -1658,7 +1746,7 @@ export async function autoFixDocxWithRules(
         const pgNumType = getOrCreateChildInSectPr(xmlDoc, sectPr, 'w:pgNumType');
         pgNumType.setAttribute('w:fmt', ooxmlFmt);
       });
-      pnParts.push(`Stil: ${ooxmlFmt}`);
+      pnParts.push(isEn ? `Style: ${ooxmlFmt}` : `Stil: ${ooxmlFmt}`);
     }
 
     // 6b. Hide Page Number on First Page (<w:titlePg/>) while preserving first-page logos/titles
@@ -1690,11 +1778,11 @@ export async function autoFixDocxWithRules(
             }
           }
         }
-        pnParts.push('İlk Sayfada Gizli');
+        pnParts.push(isEn ? 'Hidden on First Page' : 'İlk Sayfada Gizli');
       } else {
         const titlePg = getDirectChild(firstSectPr, 'w:titlePg');
         if (titlePg) firstSectPr.removeChild(titlePg);
-        pnParts.push('İlk Sayfada Görünür');
+        pnParts.push(isEn ? 'Visible on First Page' : 'İlk Sayfada Görünür');
       }
     }
 
@@ -1833,7 +1921,7 @@ export async function autoFixDocxWithRules(
         }
       }
 
-      pnParts.push(`Konum: ${targetPosRaw}`);
+      pnParts.push(isEn ? `Position: ${targetPosRaw}` : `Konum: ${targetPosRaw}`);
     }
 
     if (ctDoc && ctModified) {
@@ -1844,7 +1932,11 @@ export async function autoFixDocxWithRules(
     }
 
     if (pnParts.length > 0) {
-      appliedFixes.push(`Sayfa Numaralandırma: ${pnParts.join(', ')} olarak ayarlandı.`);
+      appliedFixes.push(
+        isEn
+          ? `Page Numbering: configured as ${pnParts.join(', ')}.`
+          : `Sayfa Numaralandırma: ${pnParts.join(', ')} olarak ayarlandı.`
+      );
     }
   }
 
@@ -1858,8 +1950,10 @@ export async function autoFixDocxWithRules(
     compressionOptions: { level: 6 }
   });
 
-  const baseName = originalFileName.replace(/\.docx$/i, '');
-  const fixedFileName = `${baseName}_duzeltilmis.docx`;
+  const baseName = originalFileName
+    .replace(/\.docx$/i, '')
+    .replace(/_(duzeltilmis|fixed)$/i, '');
+  const fixedFileName = isEn ? `${baseName}_fixed.docx` : `${baseName}_duzeltilmis.docx`;
 
   return {
     fixedBlob,

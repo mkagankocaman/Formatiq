@@ -1,5 +1,6 @@
 import React from 'react';
 import { ManualRuleFormState } from '../../../types/document';
+import { pickLang, useLanguage } from '../../../i18n';
 import { SwitchToggle } from './SwitchToggle';
 import { AnimatedSubPanel } from './CollapsibleSection';
 
@@ -12,6 +13,8 @@ const INPUT_CLS =
   'w-full h-11 rounded-md border border-slate-200/90 dark:border-[#232D3F] bg-white dark:bg-[#161D2B] px-3 text-base text-[#141A23] dark:text-[#E6ECF5] placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-[#1E3A5F] dark:focus:border-[#6B93C6] focus:outline-none transition-colors tabular-nums';
 
 export const WordLimitRules: React.FC<WordLimitRulesProps> = ({ form, onChange }) => {
+  const { resolvedLanguage: lang } = useLanguage();
+
   const handleNumChange = (field: keyof ManualRuleFormState, val: string) => {
     if (val === '') {
       onChange({ [field]: '' });
@@ -27,8 +30,12 @@ export const WordLimitRules: React.FC<WordLimitRulesProps> = ({ form, onChange }
     <div className="space-y-3">
       <SwitchToggle
         id="wordLimitEnabled"
-        label="Kelime sınırını denetle"
-        description="Toplam kelime sayısı alt ve üst limitlerini kontrol eder."
+        label={pickLang(lang, 'Kelime sınırını denetle', 'Audit word count limits')}
+        description={pickLang(
+          lang,
+          'Toplam kelime sayısı alt ve üst limitlerini kontrol eder.',
+          'Checks minimum and maximum total document word count.'
+        )}
         checked={form.wordLimitEnabled}
         onChange={(checked) => onChange({ wordLimitEnabled: checked })}
       />
@@ -36,7 +43,9 @@ export const WordLimitRules: React.FC<WordLimitRulesProps> = ({ form, onChange }
       <AnimatedSubPanel isOpen={form.wordLimitEnabled}>
         <div className="rounded-lg border border-slate-200/90 dark:border-[#232D3F] bg-[#F3F5F8]/80 dark:bg-[#161D2B]/55 p-3.5 grid grid-cols-2 gap-3">
           <div>
-            <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">En Az</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
+              {pickLang(lang, 'En Az', 'Minimum')}
+            </span>
             <input
               type="number"
               inputMode="numeric"
@@ -50,7 +59,9 @@ export const WordLimitRules: React.FC<WordLimitRulesProps> = ({ form, onChange }
           </div>
 
           <div>
-            <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">En Fazla</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400 mb-1 block">
+              {pickLang(lang, 'En Fazla', 'Maximum')}
+            </span>
             <input
               type="number"
               inputMode="numeric"

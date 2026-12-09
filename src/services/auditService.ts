@@ -3,7 +3,7 @@ import {
   DocumentAnalysisState,
   AuditReportResult,
 } from '../types/document';
-import { runDocumentAuditEngine } from '../core/auditor';
+import { AuditLocale, runDocumentAuditEngine } from '../core/auditor';
 import { AutoFixResult } from '../core/autofixer';
 import { parseDocxWithWorker, autoFixDocxWithWorker } from './docxWorkerService';
 
@@ -26,9 +26,10 @@ export class AuditService {
    */
   static computeAuditReport(
     state: DocumentAnalysisState,
-    rules: DocumentRules | null
+    rules: DocumentRules | null,
+    locale: AuditLocale = 'tr'
   ): AuditReportResult {
-    return runDocumentAuditEngine(state, rules);
+    return runDocumentAuditEngine(state, rules, locale);
   }
 
   /**
@@ -37,8 +38,9 @@ export class AuditService {
   static async autoFix(
     targetInput: File | Blob | ArrayBuffer,
     rules: DocumentRules,
-    fileName: string
+    fileName: string,
+    locale: AuditLocale = 'tr'
   ): Promise<AutoFixResult> {
-    return autoFixDocxWithWorker(targetInput, rules, fileName);
+    return autoFixDocxWithWorker(targetInput, rules, fileName, locale);
   }
 }

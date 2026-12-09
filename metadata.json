@@ -1,6 +1,6 @@
 {
   "name": "Formatiq",
-  "description": "Herhangi bir Word (.docx) belgesini kullanıcı tanımlı biçimlendirme kurallarına göre denetleyen, raporlayan ve kayıpsız otomatik düzelten %100 istemci taraflı platform.",
+  "description": "100% client-side platform that audits Microsoft Word (.docx) documents against custom formatting rules, reports compliance metrics, and losslessly auto-fixes OpenXML.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }

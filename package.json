@@ -2,6 +2,29 @@
   "name": "formatiq",
   "private": true,
   "version": "1.0.0",
+  "description": "100% client-side Microsoft Word (.docx) format auditor, lossless OpenXML auto-fixer, and live WASM preview studio.",
+  "license": "MIT",
+  "homepage": "https://github.com/mkagankocaman/Formatiq#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mkagankocaman/Formatiq.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mkagankocaman/Formatiq/issues"
+  },
+  "keywords": [
+    "docx",
+    "word",
+    "openxml",
+    "academic-formatting",
+    "apa7",
+    "ieee",
+    "mla9",
+    "wasm",
+    "react",
+    "client-side",
+    "privacy-first"
+  ],
   "type": "module",
   "scripts": {
     "dev": "vite",

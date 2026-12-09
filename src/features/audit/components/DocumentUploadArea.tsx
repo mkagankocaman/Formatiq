@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { Upload, Loader2, AlertCircle, X } from 'lucide-react';
 import type { UploadPhase } from '../../../store/useDocumentStore';
+import { pickLang, useLanguage } from '../../../i18n';
 
 export interface DocumentUploadAreaProps {
   isUploading: boolean;
@@ -19,6 +20,7 @@ export const DocumentUploadArea: React.FC<DocumentUploadAreaProps> = ({
   errorMessage,
   onClearError,
 }) => {
+  const { resolvedLanguage: lang, t } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = React.useState(false);
 
@@ -61,26 +63,34 @@ export const DocumentUploadArea: React.FC<DocumentUploadAreaProps> = ({
 
   const statusTitle = isUploading
     ? uploadPhase === 'analyzing'
-      ? 'Belge işleniyor...'
-      : 'Belge yükleniyor...'
+      ? pickLang(lang, 'Belge işleniyor...', 'Analyzing document...')
+      : pickLang(lang, 'Belge yükleniyor...', 'Uploading document...')
     : isDragOver
-    ? 'Dosyayı bırakın'
-    : 'Belge seçmek için dokunun';
+    ? pickLang(lang, 'Dosyayı bırakın', 'Drop file here')
+    : pickLang(lang, 'Belge seçmek için dokunun', 'Click or drop a document');
 
   const statusSubtext = isUploading
     ? uploadPhase === 'analyzing'
-      ? 'Sayfa düzeni, yazı tipleri ve kurallar inceleniyor'
-      : 'Dosya yerel belleğe aktarılıyor'
+      ? pickLang(
+          lang,
+          'Sayfa düzeni, yazı tipleri ve kurallar inceleniyor',
+          'Inspecting page layout, typography, and formatting rules'
+        )
+      : pickLang(lang, 'Dosya yerel belleğe aktarılıyor', 'Loading file into local browser memory')
     : 'Microsoft Word (.docx)';
 
   return (
     <div className="max-w-xl mx-auto w-full pt-4 sm:pt-12 space-y-4">
       <div className="space-y-1.5 text-center px-2">
         <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-          Word belgesi yükleyin
+          {pickLang(lang, 'Word belgesi yükleyin', 'Upload a Word document')}
         </h1>
         <p className="text-[13px] text-slate-500 dark:text-slate-400 leading-relaxed">
-          Üstteki Kurallar menüsünden belirlediğiniz ölçütlere göre `.docx` belgenizi denetleyin ve otomatik düzeltin.
+          {pickLang(
+            lang,
+            'Kurallar panelinden belirlediğiniz ölçütlere göre `.docx` belgenizi denetleyin ve otomatik düzeltin.',
+            'Audit and automatically fix your .docx document against the rules configured in the Rules panel.'
+          )}
         </p>
       </div>
 
@@ -98,7 +108,7 @@ export const DocumentUploadArea: React.FC<DocumentUploadAreaProps> = ({
             <button
               type="button"
               onClick={onClearError}
-              aria-label="Uyarıyı kapat"
+              aria-label={t.common.closeAlertAria}
               className="w-6 h-6 -mr-1 -mt-0.5 rounded inline-flex items-center justify-center text-rose-500 hover:text-rose-800 dark:text-rose-400 dark:hover:text-rose-200 hover:bg-rose-100/80 dark:hover:bg-rose-900/40 cursor-pointer shrink-0 transition-colors"
             >
               <X className="w-3.5 h-3.5" />
@@ -153,7 +163,13 @@ export const DocumentUploadArea: React.FC<DocumentUploadAreaProps> = ({
 
       {/* Subtle Local Processing Line */}
       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-slate-400 dark:text-slate-500">
-        <span>Tüm işlemler cihazınızda yerel yapılır</span>
+        <span>
+          {pickLang(
+            lang,
+            'Tüm işlemler cihazınızda yerel yapılır',
+            'All processing runs locally on your device'
+          )}
+        </span>
         {onOpenLegal && (
           <>
             <span>·</span>
@@ -162,7 +178,7 @@ export const DocumentUploadArea: React.FC<DocumentUploadAreaProps> = ({
               onClick={() => onOpenLegal('kvkk')}
               className="py-1 hover:text-slate-700 dark:hover:text-slate-300 underline underline-offset-2 cursor-pointer transition-colors"
             >
-              KVKK & Gizlilik
+              {pickLang(lang, 'KVKK & Gizlilik', 'Privacy & Data Protection')}
             </button>
           </>
         )}
