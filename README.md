@@ -1,11 +1,12 @@
 # Formatiq
 
+[![CI](https://github.com/mkagankocaman/Formatiq/actions/workflows/ci.yml/badge.svg)](https://github.com/mkagankocaman/Formatiq/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-1E3A5F.svg)](./LICENSE)
 [![Languages: English | Türkçe](https://img.shields.io/badge/Languages-English%20%7C%20T%C3%BCrk%C3%A7e-2563EB.svg)](./README.tr.md)
 [![100% Client-Side](https://img.shields.io/badge/Architecture-100%25%20Client--Side%20%7C%20Zero%20Server-059669.svg)](#privacy--security-architecture)
 [![Stack: Vite + React 19 + TypeScript](https://img.shields.io/badge/Stack-Vite%206%20%2B%20React%2019%20%2B%20TypeScript-646CFF.svg)](#tech-stack)
 
-**[🇹🇷 Türkçe Dokümantasyon (README.tr.md)](./README.tr.md)**
+**[Live Demo -> formatiq.vercel.app](https://formatiq.vercel.app)** · **[🇹🇷 Türkçe Dokümantasyon (README.tr.md)](./README.tr.md)**
 
 **Formatiq** is a **100% client-side** Web Studio for auditing Microsoft Word (`.docx`) documents against formatting rules, visualizing categorized compliance metrics, and losslessly repairing OpenXML structures directly in the browser.
 

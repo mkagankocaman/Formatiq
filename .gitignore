@@ -7,3 +7,8 @@ coverage/
 .env*
 !.env.example
 public/docxodus/
+
+# Local agent & session working notes
+.agents/
+memory-bank/
+assets/.aistudio/

@@ -1,0 +1,34 @@
+name: Feature Request
+description: Suggest a new academic preset, formatting audit rule, OpenXML auto-fix capability, or UX improvement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for proposing an improvement to **Formatiq**! Please describe the use case and any exact formatting specifications.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Use Case
+      description: What formatting workflow, academic standard, or OpenXML gap does this solve?
+      placeholder: e.g., Need Chicago 17th Edition preset or specific footnote hanging-indent rule...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed_solution
+    attributes:
+      label: Proposed Solution
+      description: How should this feature behave in the UI, rule builder, auditor, or auto-fixer?
+    validations:
+      required: true
+
+  - type: textarea
+    id: preset_or_rule_details
+    attributes:
+      label: Preset / Rule Specifications (Optional)
+      description: If requesting an academic preset or formatting rule, include exact measurements (paper size, margins in mm/in, font-size pairs, line spacing, heading styles, etc.) and reference link if applicable.
+    validations:
+      required: false

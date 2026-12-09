@@ -1,6 +1,0 @@
-{
-  "name": "Formatiq",
-  "description": "100% client-side platform that audits Microsoft Word (.docx) documents against custom formatting rules, reports compliance metrics, and losslessly auto-fixes OpenXML.",
-  "requestFramePermissions": [],
-  "majorCapabilities": []
-}

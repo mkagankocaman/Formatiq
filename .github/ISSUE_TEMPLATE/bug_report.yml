@@ -1,0 +1,69 @@
+name: Bug Report
+description: Report a formatting audit, OpenXML auto-fix, WASM preview, or UI bug in Formatiq.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping improve **Formatiq**!
+        > **Privacy Reminder:** Never attach confidential, personal, or proprietary `.docx` documents to public GitHub issues. If a document reproduces an OpenXML bug, please create a minimal, anonymized sample `.docx` containing dummy text.
+
+  - type: input
+    id: summary
+    attributes:
+      label: Bug Summary
+      description: A concise summary of what went wrong.
+      placeholder: e.g., Auto-fixer resets line spacing on protected cover page
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Browser & Operating System
+      description: Which browser, version, and OS did you observe this on?
+      placeholder: e.g., Chrome 134 on Linux / Safari 18 on macOS / Edge on Windows 11
+    validations:
+      required: true
+
+  - type: dropdown
+    id: language_mode
+    attributes:
+      label: Language Mode
+      description: Which UI language setting was active?
+      options:
+        - Auto-detected (Auto)
+        - English (EN)
+        - Turkish (TR)
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Clear, numbered steps to reproduce the behavior.
+      placeholder: |
+        1. Select academic preset (e.g., APA 7) or configure rules...
+        2. Upload a sanitized sample .docx file...
+        3. Click "Fix" or open "Document Preview"...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_vs_actual
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: What did you expect to happen, and what happened instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs_and_screenshots
+    attributes:
+      label: Console Errors & Screenshots
+      description: Paste any browser DevTools console errors or attach redacted screenshots (no confidential .docx files).
+      render: text
+    validations:
+      required: false

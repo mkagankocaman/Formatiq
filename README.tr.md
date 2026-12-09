@@ -1,11 +1,12 @@
 # Formatiq
 
+[![CI](https://github.com/mkagankocaman/Formatiq/actions/workflows/ci.yml/badge.svg)](https://github.com/mkagankocaman/Formatiq/actions/workflows/ci.yml)
 [![Lisans: MIT](https://img.shields.io/badge/Lisans-MIT-1E3A5F.svg)](./LICENSE)
 [![Diller: English | Türkçe](https://img.shields.io/badge/Diller-English%20%7C%20T%C3%BCrk%C3%A7e-2563EB.svg)](./README.md)
 [![%100 İstemci Taraflı](https://img.shields.io/badge/Mimari-%25100%20%C4%B0stemci%20Tarafl%C4%B1%20%7C%20S%C4%B1f%C4%B1r%20Sunucu-059669.svg)](#gizlilik-ve-güvenlik-mimarisi)
 [![Yığın: Vite + React 19 + TypeScript](https://img.shields.io/badge/Y%C4%B1%C4%9F%C4%B1n-Vite%206%20%2B%20React%2019%20%2B%20TypeScript-646CFF.svg)](#teknoloji-yığını)
 
-**[🇬🇧 English Documentation (README.md)](./README.md)**
+**[Canlı Önizleme -> formatiq.vercel.app](https://formatiq.vercel.app)** · **[🇬🇧 English Documentation (README.md)](./README.md)**
 
 **Formatiq**, Microsoft Word (`.docx`) belgelerini tarayıcınız üzerinde **%100 yerel olarak** biçim kurallarına göre denetleyen, tespit edilen tüm uyumsuzlukları kategorize edip metriklerle karşılaştıran ve tek tıkla OpenXML yapısını kayıpsız onaran modern bir Web Studio uygulamasıdır.
 
